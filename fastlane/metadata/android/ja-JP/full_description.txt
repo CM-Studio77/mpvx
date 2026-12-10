@@ -1,0 +1,22 @@
+MPVX: 4K動画 & メディアプレーヤーは、AndroidX Media3 ExoPlayerとネイティブlibmpvを融合した、広告なしの4K HDR動画プレーヤー・MKVプレーヤー・ネットワークストリーマー・ハイレゾ音楽プレーヤーです（スマホ・タブレット・Android TV対応）。
+
+デュアルエンジン 4K HDR再生
+- インテリジェント切替：Media3 ExoPlayer（HDR10+、Dolby Vision、AV1 dav1d、HEVC）とlibmpv（gpu-next、Vulkan、Anime4Kシェーダー、mpv.conf）を自動・手動切替。
+- 幅広い形式：MKV、MP4、MOV、AVI、WebM、TS、FLAC、ALAC、Opusに対応。
+- 高精度UI：カスタマイズ可能なGlass/Classic HUD、ジェスチャー操作、PiP、A-Bリピート、コマ送り、TVキャスト。
+
+AI字幕・単語辞書・一括翻訳
+- ASS/SSA (libass)、SRT、WebVTT、PGS、デュアル字幕表示、オンライン字幕検索に対応。
+- 字幕単語タップ辞書＆フラッシュカード：再生中に字幕の単語をタップして意味を調べ、単語帳に保存。
+- .srt/.vttファイル一括翻訳＆リアルタイム字幕翻訳。
+
+TORRENTストリーミング・NAS・JELLYFIN・SYNCPLAY
+- ユーザー指定のマグネットリンクや.torrent動画ファイルをダウンロード完了を待たずに順次再生。
+- SMB、FTP、SFTP、WebDAV、Jellyfin、Emby、Navidrome、Audiobookshelf、M3U/IPTVと連携。
+- Syncplay同時視聴：ライブチャット、リアクション、QRコード招待に対応。
+
+音楽スタジオ・ドライブモード・プライベートVault
+- スムーズな0-8秒クロスフェード、車載向けDrive Mode、10バンドEQ、LRC歌詞同期、オーディオブックしおり。
+- 通常のPrivate Vaultに加えダミーが開くDecoy Vault PIN、フォルダ別自動再生プロファイル、AES-256暗号化バックアップ／WebDAV同期を完全広告なし・トラッキングなしで提供。
+
+ご注意：MPVX Playerはユーザー自身のローカルファイル・サーバー・リンクを再生するプレーヤーアプリであり、コンテンツの提供は行いません。

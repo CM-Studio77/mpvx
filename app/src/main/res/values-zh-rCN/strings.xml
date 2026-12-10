@@ -8,8 +8,6 @@
     <string name="video_orientation_sensor">自动旋转</string>
     <string name="onboarding_open_title">选择要播放的视频</string>
     <string name="onboarding_open_description">点按可打开视频文件。长按可加载外部字幕。</string>
-    <string name="onboarding_key_title">添加 TMDB 密钥</string>
-    <string name="onboarding_key_description">设置在这里。有了免费的 TMDB 密钥，才能查找片名、海报、字幕和片头标记。</string>
     <string name="open_subtitles">加载字幕</string>
     <string name="error_title">无法播放</string>
     <string name="error_share">分享详细信息</string>
@@ -64,40 +62,11 @@
     <string name="pref_file_access_home">主页浏览器</string>
     <string name="pref_file_access_legacy">旧版</string>
     <string name="mediastore_empty">未找到视频文件</string>
-    <string name="pref_online_header">在线信息</string>
     <string name="pref_identify_auto">自动 \u2022 实验性</string>
     <string name="pref_identify_manual">仅在我要求时</string>
     <string name="pref_identify">识别影片</string>
     <string name="pref_auto_search">自动搜索</string>
-    <string name="pref_setup_phone">用手机设置</string>
-    <string name="pref_setup_phone_summary">在同一网络的手机上输入密钥，不必用遥控器</string>
-    <string name="pref_setup_phone_title">在手机上打开此页面</string>
-    <string name="pref_setup_phone_body">在手机上访问
-
-%1$s
-
-并在提示时输入此 PIN：
-
-%2$s
-
-输入 PIN 之前，手机上不会显示任何内容。按下方按钮或离开此界面后，页面即会停止。</string>
-    <string name="pref_setup_phone_stop">停止页面</string>
-    <string name="pref_setup_phone_failed">无法启动页面。此设备可能不允许，或者未连接网络——请改为在此处输入密钥。</string>
-    <string name="pref_online_note">信息卡、跳过标记和字幕搜索都需要 TMDB 密钥。</string>
-    <string name="pref_key_tmdb">TMDB 密钥</string>
-    <string name="pref_key_tmdb_dialog">可在 themoviedb.org → 设置 → API 免费获取。</string>
-    <string name="pref_key_opensubtitles">OpenSubtitles 密钥</string>
-    <string name="pref_key_opensubtitles_dialog">在 opensubtitles.com → My Account → API Consumers 获取。每天可下载 5 次，登录后 10 次。</string>
-    <string name="pref_key_opensubtitles_user">OpenSubtitles 用户名</string>
-    <string name="pref_key_opensubtitles_password">OpenSubtitles 密码</string>
-    <string name="pref_key_subdl">SubDL 密钥</string>
-    <string name="pref_key_subdl_dialog">可在 subdl.com/panel/api 免费获取。</string>
-    <string name="pref_key_wyzie">Wyzie 密钥</string>
-    <string name="pref_key_wyzie_dialog">可在 sub.wyzie.io/redeem 免费获取。</string>
     <string name="pref_reopens_file">更改此项会重新打开正在播放的内容。</string>
-    <string name="pref_key_checking">正在检查密钥…</string>
-    <string name="pref_key_set">已设置</string>
-    <string name="pref_key_not_set">未设置</string>
     <string name="pref_subtitle_language">搜索语言</string>
     <string name="pref_link_titles">两者共用一个标题</string>
     <string name="pref_link_titles_on">信息卡和字幕搜索使用同一个标题</string>
@@ -106,11 +75,8 @@
     <string name="pref_overlay_background_summary">信息卡的不透明度</string>
     <string name="pref_skip">跳过片头和片尾</string>
     <string name="quick_skip">跳过片头和片尾</string>
-    <string name="online_search_subtitles">搜索在线字幕…</string>
     <string name="subtitle_source_title">字幕</string>
     <string name="subtitle_source_file">加载字幕文件…</string>
-    <string name="online_needs_tmdb">请先在“设置”中添加 TMDB 密钥——有了它，才能把文件名变成字幕源可以查询的内容。</string>
-    <string name="online_needs_source">尚未设置字幕源。请在“设置”中添加 Stremio 插件，或 OpenSubtitles、SubDL、Wyzie 的密钥。</string>
     <string name="online_identify_title">这是哪一部？</string>
     <string name="online_searching">正在搜索…</string>
     <string name="online_identifying">正在识别…</string>
@@ -212,8 +178,6 @@
     <string name="intro_open_settings">打开设置</string>
     <string name="intro_folders_title">您的影片和文件夹</string>
     <string name="intro_folders_body">顶部的“最近播放”会记住您看过的内容和停下的位置。长按影片可置顶、从头播放、查看信息或移除。\n\n下方是存有视频的文件夹。给文件夹加星标可让它保持在顶部。上方的搜索栏可按名称搜索所有文件，并提供四种排序方式。</string>
-    <string name="intro_key_title">一个免费密钥即可开启其余功能</string>
-    <string name="intro_key_body">播放无需任何设置。海报、片名、字幕搜索和跳过片头则需要 TMDB 密钥，它是免费的，一分钟就能获取。\n\n在您添加密钥之前，播放器绝不会联网。用遥控器输入密钥非常麻烦，所以可以在设置中改为向手机提供一个网页来输入。</string>
     <string name="intro_gestures_title">画面就是控制器</string>
     <string name="intro_gestures_body">双击画面左侧或右侧三分之一处可后退或前进，双击中间可播放或暂停。\n\n在任意位置长按可两倍速播放，松开即恢复。在左半边上下拖动可调节亮度，在右半边上下拖动可调节音量，拖过最大值还能继续增强。左右拖动可调整进度。</string>
     <string name="intro_holds_title">长按按钮查看更多</string>
@@ -296,11 +260,6 @@
     <string name="pref_language_subtitle_priority">语言顺序</string>
     <string name="pref_language_subtitle_priority_summary">在搜索语言之前尝试</string>
     <string name="pref_language_priority_hint">用逗号分隔各语言，最想要的放在最前面——例如：jpn, eng, spa。会播放文件中实际包含的第一种语言。</string>
-    <string name="pref_check_all">测试密钥和插件</string>
-    <string name="pref_check_all_summary">询问每项服务是否仍有响应</string>
-    <string name="pref_checking_all">正在检查…</string>
-    <string name="pref_check_all_title">响应情况</string>
-    <string name="pref_check_all_none">尚未设置任何内容</string>
     <string name="pref_about_header">关于</string>
     <string name="pref_about_title">开发者</string>
     <string name="pref_about_version">版本 %1$s</string>
@@ -318,9 +277,6 @@
     <plurals name="pref_folders_summary">
         <item quantity="other">%d 个文件夹</item>
     </plurals>
-    <plurals name="pref_addons_summary_count">
-        <item quantity="other">%d 个插件</item>
-    </plurals>
     <plurals name="pref_history_summary">
         <item quantity="other">%d 个 URL</item>
     </plurals>
@@ -336,7 +292,6 @@
     <string name="pref_backup_import_summary">恢复文件中保存的所有内容</string>
     <string name="pref_backup_choose">要包含哪些内容？</string>
     <string name="pref_backup_part_settings">设置</string>
-    <string name="pref_backup_part_keys">密钥和插件</string>
     <string name="pref_backup_part_history">历史记录和记住的标题</string>
     <string name="pref_backup_part_per_file">各文件的延迟和速度</string>
     <string name="pref_backup_export_go">导出</string>
@@ -399,27 +354,6 @@
     <string name="osd_subtitle_typeface_bold">粗体</string>
     <string name="osd_subtitle_embedded_styles_title">内嵌样式</string>
     <string name="osd_subtitle_caption_preferences_title">@string/pref_captioning_preferences</string>
-    <string name="pref_addons">Stremio 字幕插件</string>
-    <string name="pref_addons_summary">最多 5 个</string>
-    <string name="pref_addons_note">粘贴 Stremio 字幕插件的链接——即插件配置页面提供给您的 URL，带不带 /manifest.json 均可。无需 API 密钥，每个插件在保存前都会用一部已知影片进行检测。
-
-插件 1 默认设为官方 OpenSubtitles 插件，可直接使用。其余的由您自行填写——人们常添加的是 OpenSubtitles PRO、SubSource Subtitles 和 SubSense。</string>
-    <string name="pref_addon_slot">插件 %1$d</string>
-    <string name="pref_addon_dialog_message">粘贴插件 URL，或留空以将其移除。</string>
-    <string name="pref_addon_empty">未设置</string>
-    <string name="pref_addon_unnamed">插件</string>
-    <string name="pref_addon_checking">正在检查插件…</string>
-    <string name="pref_addon_ok">已添加 %1$s——%3$d 种语言，共 %2$d 条字幕。</string>
-    <string name="pref_addon_ok_unverified">测试下载受到限速，因此无法确认。</string>
-    <string name="pref_addon_invalid">这不是可用的插件 URL。</string>
-    <string name="pref_addon_unreachable">插件没有响应。</string>
-    <string name="pref_addon_not_an_addon">该 URL 不是 Stremio 插件。</string>
-    <string name="pref_addon_no_subtitles_resource">该插件不提供字幕。</string>
-    <string name="pref_addon_needs_configuration">该插件需要先配置——请打开它的配置页面，并粘贴页面提供的 URL。</string>
-    <string name="pref_addon_fetch_failed">插件拒绝了字幕请求。</string>
-    <string name="pref_addon_no_subtitles">对于一部到处都有字幕的影片，该插件没有返回任何结果，因此对您的文件也不会返回任何结果。</string>
-    <string name="pref_addon_no_usable_url">插件返回的字幕没有可用链接。</string>
-    <string name="pref_addon_not_downloadable">插件提供的链接未能下载到字幕文件。</string>
     <string name="key_check_cleared">已清除</string>
     <string name="key_check_saved">已保存</string>
     <string name="key_check_accepted">%1$s 已接受该密钥</string>
@@ -427,23 +361,6 @@
     <string name="key_check_rate_limited">%1$s 正在限制请求频率，请稍后重试</string>
     <string name="key_check_no_answer">%1$s 没有响应——请检查网络连接</string>
     <string name="key_check_http">%1$s 返回 HTTP %2$d</string>
-    <string name="setup_enter_pin">请输入播放器上显示的 PIN。</string>
-    <string name="setup_pin">PIN</string>
-    <string name="setup_continue">继续</string>
-    <string name="setup_wrong_pin">该 PIN 与播放器上显示的不一致。</string>
-    <string name="setup_saved">已保存：%1$s。播放器已收到——您现在可以关闭此页面了。</string>
-    <string name="setup_not_saved">未保存：%1$s</string>
-    <string name="setup_keys">密钥</string>
-    <string name="setup_keys_note">已设置的密钥不会显示。留空即可保留原密钥。</string>
-    <string name="setup_already_set">%1$s——已设置</string>
-    <string name="setup_test">测试</string>
-    <string name="setup_two_letter_code">双字母代码</string>
-    <string name="setup_addons_note">这些不属于机密信息，因此会显示出来。</string>
-    <string name="setup_check_and_save">检查并保存</string>
-    <string name="setup_gone">播放器已停止监听</string>
-    <string name="setup_nothing_to_test">没有可测试的内容</string>
-    <string name="setup_nothing_entered">未输入任何内容</string>
-    <string name="setup_addon_works">%1$s 可用——%3$d 种语言，共 %2$d 条字幕。</string>
     <string name="pref_appearance_header">外观</string>
     <string name="pref_app_language">语言</string>
     <string name="pref_app_language_system">系统默认</string>
@@ -541,10 +458,6 @@
     <string name="set_hub_audio">%1$s \u2022 音量增强：%2$s</string>
     <string name="set_hub_gestures">双击 %1$d 秒 \u2022 控制栏 %2$d 秒后隐藏</string>
     <string name="set_hub_subtitles">搜索语言：%1$s</string>
-    <string name="set_hub_online_set">已设置 TMDB 密钥 \u2022 %1$s</string>
-    <string name="set_hub_online_unset">尚未设置 TMDB 密钥</string>
-    <string name="set_anilist">更全面的动画识别</string>
-    <string name="set_anilist_summary">向 AniList 查询动画名称和季数。免费，无需账号</string>
     <string name="set_hub_storage">文件夹、播放过的链接、备份</string>
     <string name="set_hub_advanced">解码器、文件访问、隧道模式</string>
     <string name="set_hub_about">v%1$s</string>

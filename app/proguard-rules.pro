@@ -11,8 +11,12 @@
     private android.graphics.drawable.Drawable pauseButtonDrawable;
 }
 
-# libmpv native JNI callbacks
+# libmpv & libtorrent4j native JNI callbacks
+-keepclasseswithmembernames class * {
+    native <methods>;
+}
 -keep class is.xyz.mpv.** { *; }
+-keep class org.libtorrent4j.** { *; }
 
 # Keep dynamic reflection & annotation handlers for SMBJ / MBassy / JSch / Commons-Net / NanoHTTPD
 -keep class com.hierynomus.** { *; }
@@ -41,3 +45,21 @@
 -dontwarn com.sun.jna.**
 -dontwarn org.apache.logging.log4j.**
 -dontwarn org.newsclub.net.unix.**
+
+# Preserve runtime metadata needed by reflection, Compose, OkHttp, ASS JNI, and Commons-Net
+-keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations
+-keep class com.cmstudio.player.BuildConfig { *; }
+-keep class io.github.peerless2012.ass.** { *; }
+-keep class org.apache.commons.net.** { *; }
+-keepclasseswithmembers class * {
+    @androidx.annotation.Keep <methods>;
+}
+-keepclasseswithmembers class * {
+    @androidx.annotation.Keep <fields>;
+}
+-dontwarn org.apache.commons.net.**
+-dontwarn javax.naming.**
+-dontwarn java.beans.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**

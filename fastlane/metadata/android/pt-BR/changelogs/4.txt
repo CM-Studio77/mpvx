@@ -1,0 +1,6 @@
+Novidades da v1.1.0:
+- Legendas: dicionário ao toque, flashcards e tradutor SRT/VTT em lote
+- Syncplay: chat ao vivo, reações rápidas e convites por QR Code
+- Música e Carro: crossfade 0-8s e Modo Direção em tela cheia
+- Audiolivros: velocidade salva por livro e marcadores
+- Privacidade: PIN Isca (Decoy), backup AES-256, WebDAV e perfis por pasta

@@ -24,11 +24,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Add
@@ -104,10 +112,13 @@ fun VaultScreen(
     val vaultEntryHidden by AppSettings.vaultEntryHidden.collectAsState()
     val vaultBiometricEnabled by AppSettings.vaultBiometricEnabled.collectAsState()
     val savedQuestion by AppSettings.vaultSecurityQuestion.collectAsState()
+    val isDecoySession by AppSettings.vaultDecoySessionActive.collectAsState()
+    val hasDecoyPin by AppSettings.hasDecoyVaultPin.collectAsState()
 
     val vaultVideos = remember(allVideos, vaultUriSet) {
         allVideos.filter { it.id in vaultUriSet }
     }
+    val visibleVaultVideos = if (isDecoySession) emptyList() else vaultVideos
 
     var pin by remember { mutableStateOf("") }
     var firstSetupPin by remember { mutableStateOf<String?>(null) }
@@ -120,6 +131,7 @@ fun VaultScreen(
     var showSecurityQuestionSetupDialog by remember { mutableStateOf(false) }
     var showAddMediaDialog by remember { mutableStateOf(false) }
     var showChangePinDialog by remember { mutableStateOf(false) }
+    var showDecoyPinDialog by remember { mutableStateOf(false) }
     var showVaultSettingsMenu by remember { mutableStateOf(false) }
 
     fun triggerShake(message: String) {
@@ -212,12 +224,20 @@ fun VaultScreen(
                     triggerShake("PINs did not match. Choose a 4-digit PIN.")
                 }
             } else {
-                if (AppSettings.verifyVaultPin(updated)) {
-                    pin = ""
-                    pinHint = null
-                    AppSettings.setVaultUnlocked(true)
-                } else {
-                    triggerShake("Incorrect PIN")
+                when (AppSettings.verifyVaultPinMode(updated)) {
+                    "REAL" -> {
+                        pin = ""
+                        pinHint = null
+                        AppSettings.setVaultUnlocked(true, isDecoySession = false)
+                    }
+                    "DECOY" -> {
+                        pin = ""
+                        pinHint = null
+                        AppSettings.setVaultUnlocked(true, isDecoySession = true)
+                    }
+                    else -> {
+                        triggerShake("Incorrect PIN")
+                    }
                 }
             }
         }
@@ -233,6 +253,7 @@ fun VaultScreen(
         Column(
             modifier = modifier
                 .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                 .background(MaterialTheme.colorScheme.background)
         ) {
             Row(
@@ -265,40 +286,51 @@ fun VaultScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = if (vaultVideos.size == 1) "1 hidden video" else "${vaultVideos.size} hidden videos",
+                        text = if (visibleVaultVideos.size == 1) "1 hidden video" else "${visibleVaultVideos.size} hidden videos",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                IconButton(onClick = { showAddMediaDialog = true }) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "Hide Media",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                Box {
-                    IconButton(onClick = { showVaultSettingsMenu = true }) {
+                if (!isDecoySession) {
+                    IconButton(onClick = { showAddMediaDialog = true }) {
                         Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Vault Options",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Hide Media",
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
-                    DropdownMenu(
-                        expanded = showVaultSettingsMenu,
-                        onDismissRequest = { showVaultSettingsMenu = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Change PIN") },
-                            leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
-                            onClick = {
-                                showVaultSettingsMenu = false
-                                showChangePinDialog = true
-                            }
-                        )
+
+                    Box {
+                        IconButton(onClick = { showVaultSettingsMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Vault Options",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showVaultSettingsMenu,
+                            onDismissRequest = { showVaultSettingsMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Change PIN") },
+                                leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+                                onClick = {
+                                    showVaultSettingsMenu = false
+                                    showChangePinDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(if (hasDecoyPin) "Decoy Stealth PIN (Active)" else "Set Decoy Stealth PIN")
+                                },
+                                leadingIcon = { Icon(Icons.Rounded.VisibilityOff, contentDescription = null) },
+                                onClick = {
+                                    showVaultSettingsMenu = false
+                                    showDecoyPinDialog = true
+                                }
+                            )
                         DropdownMenuItem(
                             text = {
                                 Text(if (savedQuestion.isBlank()) "Set Security Question" else "Update Security Question")
@@ -328,7 +360,7 @@ fun VaultScreen(
                                 AppSettings.setVaultBiometricEnabled(!vaultBiometricEnabled)
                             }
                         )
-                        DropdownMenuItem(
+                    DropdownMenuItem(
                             text = {
                                 Text(
                                     if (vaultEntryHidden) "Show Vault Tab in Nav Bar"
@@ -347,12 +379,13 @@ fun VaultScreen(
                                 AppSettings.setVaultEntryHidden(nextHidden)
                                 Toast.makeText(
                                     context,
-                                    if (nextHidden) "Vault tab hidden. Double-tap 'MPVX Player' on Home to open Vault."
+                                    if (nextHidden) "Vault tab hidden. Double-tap 'MPVX' on Home to open Vault."
                                     else "Vault tab restored to bottom bar.",
                                     Toast.LENGTH_LONG
                                 ).show()
                             }
                         )
+                    }
                     }
                 }
 
@@ -371,7 +404,7 @@ fun VaultScreen(
                 }
             }
 
-            if (vaultVideos.isEmpty()) {
+            if (visibleVaultVideos.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -381,9 +414,12 @@ fun VaultScreen(
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder)
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                     ) {
                         Column(
                             modifier = Modifier
@@ -421,13 +457,15 @@ fun VaultScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
-                            Button(
-                                onClick = { showAddMediaDialog = true },
-                                shape = RoundedCornerShape(24.dp)
-                            ) {
-                                Icon(imageVector = Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Hide Videos into Vault")
+                            if (!isDecoySession) {
+                                Button(
+                                    onClick = { showAddMediaDialog = true },
+                                    shape = RoundedCornerShape(24.dp)
+                                ) {
+                                    Icon(imageVector = Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Hide Videos into Vault")
+                                }
                             }
                         }
                     }
@@ -438,15 +476,18 @@ fun VaultScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(vaultVideos, key = { it.id }) { video ->
+                    items(visibleVaultVideos, key = { it.id }) { video ->
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onPlayVideo(video) },
                             shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
                             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder)
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                         ) {
                             Row(
                                 modifier = Modifier
@@ -585,6 +626,65 @@ fun VaultScreen(
                 )
             }
 
+            if (showDecoyPinDialog) {
+                var decoyDraft by remember { mutableStateOf("") }
+                var decoyErr by remember { mutableStateOf<String?>(null) }
+
+                AlertDialog(
+                    onDismissRequest = { showDecoyPinDialog = false },
+                    title = { Text("Decoy Stealth PIN", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "Entering your Decoy PIN opens an innocent empty Vault without revealing hidden media.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedTextField(
+                                value = decoyDraft,
+                                onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) { decoyDraft = it; decoyErr = null } },
+                                label = { Text("4-digit Decoy PIN") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (decoyErr != null) {
+                                Text(decoyErr!!, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            when {
+                                decoyDraft.length != 4 -> decoyErr = "Decoy PIN must be 4 digits"
+                                AppSettings.verifyVaultPin(decoyDraft) -> decoyErr = "Must differ from your real Vault PIN"
+                                else -> {
+                                    AppSettings.setDecoyVaultPin(decoyDraft)
+                                    showDecoyPinDialog = false
+                                    Toast.makeText(context, "Decoy Stealth PIN saved", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }) {
+                            Text("Save Decoy PIN")
+                        }
+                    },
+                    dismissButton = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (hasDecoyPin) {
+                                TextButton(onClick = {
+                                    AppSettings.clearDecoyVaultPin()
+                                    showDecoyPinDialog = false
+                                    Toast.makeText(context, "Decoy PIN disabled", Toast.LENGTH_SHORT).show()
+                                }) {
+                                    Text("Disable", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                            TextButton(onClick = { showDecoyPinDialog = false }) { Text("Cancel") }
+                        }
+                    }
+                )
+            }
+
             if (showChangePinDialog) {
                 var currentInput by remember { mutableStateOf("") }
                 var newInput by remember { mutableStateOf("") }
@@ -701,13 +801,15 @@ fun VaultScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
             .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 32.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 32.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -974,7 +1076,7 @@ private fun KeypadNumberButton(
         modifier = modifier
             .size(72.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.extendedColors.cardBackground)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(bounded = true, radius = 36.dp),

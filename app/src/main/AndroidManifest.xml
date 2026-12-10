@@ -12,11 +12,13 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <queries>
@@ -36,6 +38,7 @@
     <application
         android:name=".App"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:appCategory="video"
         android:banner="@mipmap/banner"
         android:icon="@mipmap/ic_launcher"
@@ -47,7 +50,7 @@
         android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.Player"
-        tools:replace="android:allowBackup"
+        tools:remove="package"
         tools:targetApi="n">
         <activity
             android:name=".ui.ModernHomeActivity"
@@ -60,6 +63,14 @@
 
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="mpvx" android:host="syncplay" />
             </intent-filter>
             <!-- shortcuts must sit on the MAIN/LAUNCHER activity -->
             <meta-data
@@ -81,7 +92,7 @@
         <activity
             android:name=".ui.player.ModernPlayerActivity"
             android:theme="@style/Theme.Player.Video"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|touchscreen"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|touchscreen|density|fontScale|locale|layoutDirection"
             android:exported="true"
             android:launchMode="singleTop"
             android:supportsPictureInPicture="true"
@@ -114,7 +125,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data android:scheme="" tools:ignore="AppLinkUrlError" /> <!-- external player compatibility in Kodi -->
+                <data android:scheme="" tools:ignore="AppLinkUrlError" /> <!-- empty scheme compatibility for external launchers -->
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:scheme="http" />
@@ -123,7 +134,6 @@
                 <data android:mimeType="video/*" />
 
                 <!-- streaming manifests are not video/* to Android -->
-                <data android:mimeType="application/x-mpegURL" />
                 <data android:mimeType="application/x-mpegurl" />
                 <data android:mimeType="application/vnd.apple.mpegurl" />
                 <data android:mimeType="audio/x-mpegurl" />
@@ -146,8 +156,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data android:scheme="http" />
-                <data android:scheme="https" />
+                <!-- Extension-based matching for local/content URIs without MIME types; avoids 1,152 unverified http/https App Link warnings -->
+                <data android:scheme="content" />
+                <data android:scheme="file" />
                 <data android:host="*" />
                 <data android:pathPattern=".*\\.3gp" />
                 <data android:pathPattern=".*\\..*\\.3gp" />
@@ -742,6 +753,21 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <service
+            android:name=".download.StreamDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
     </application>
 

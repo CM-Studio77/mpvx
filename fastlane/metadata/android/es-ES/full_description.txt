@@ -1,0 +1,22 @@
+MPVX: Reproductor Video 4K HDR combina Media3 ExoPlayer y libmpv nativo en un reproductor multimedia 4K UHD, MKV, de red y estudio de música sin anuncios para Android y Android TV.
+
+MOTOR DUAL 4K UHD Y HDR
+- Núcleo Dual Inteligente: alterna entre AndroidX Media3 ExoPlayer (HDR10, HDR10+, Dolby Vision, AV1 dav1d, HEVC) y libmpv (gpu-next, Vulkan, Anime4K y mpv.conf).
+- Compatibilidad Universal: reproduce MKV, MP4, MOV, AVI, WebM, TS, FLAC, ALAC y Opus.
+- Controles de Precisión: HUD personalizable Glass y Clásico, gestos táctiles, PiP, repetición A-B, paso por fotogramas y envío a TV.
+
+SUBTÍTULOS IA, DICCIONARIO Y TRADUCTOR SRT/VTT
+- Soporte ASS/SSA (libass), SRT, WebVTT, PGS y subtítulos duales con búsqueda online.
+- Diccionario y Tarjetas Vocab: toca cualquier palabra en los subtítulos para ver su significado y guardarla.
+- Traductor por Lotes SRT/VTT: traduce archivos completos o diálogos en tiempo real.
+
+TORRENT, NAS, JELLYFIN Y WATCH PARTY
+- Reproducción Torrent y Magnet: reproduce enlaces magnet y archivos .torrent proporcionados por el usuario de forma progresiva.
+- Servidores de Red: SMB v2/v3, FTP, SFTP, WebDAV, Jellyfin, Emby, Navidrome, Audiobookshelf y listas M3U/IPTV.
+- Syncplay Watch Party: mira vídeos sincronizados con chat en vivo, reacciones y código QR.
+
+MÚSICA HI-RES, MODO CONDUCCIÓN Y BÓVEDA PRIVADA
+- Crossfade fluido (0-8s), Modo Conducción, ecualizador de 10 bandas, letras LRC y marcadores de audiolibros.
+- Bóveda Privada con PIN real y PIN Señuelo (Decoy), perfiles automáticos por carpeta y copia de seguridad AES-256 / WebDAV sin anuncios ni rastreo.
+
+AVISO: MPVX Player es una herramienta multimedia para tus archivos locales, servidores y enlaces propios. No aloja ni distribuye contenido.

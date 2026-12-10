@@ -380,16 +380,16 @@ internal fun SupportedCodecsDetailScreen(onBack: () -> Unit) {
         }
 
         item {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 CodecTabFilter.entries.forEach { tab ->
                     FilterChip(
                         selected = activeFilter == tab,
                         onClick = { activeFilter = tab },
-                        label = { Text(tab.label, fontSize = 11.sp) }
+                        label = { Text(tab.label, fontSize = 11.sp, maxLines = 1, softWrap = false) }
                     )
                 }
             }
@@ -542,7 +542,9 @@ internal fun AboutAndSystemDetailScreen(
     val useVulkan by AppSettings.useVulkan.collectAsState()
     val useGpuNext by AppSettings.useGpuNext.collectAsState()
 
-    val sysInfo = remember(context) { collectSystemSpecs(context) }
+    val sysInfo by produceState<List<Pair<String, String>>>(initialValue = emptyList(), context) {
+        value = withContext(Dispatchers.IO) { collectSystemSpecs(context.applicationContext) }
+    }
 
     SettingsSubScreen(title = "About & System", subtitle = "Engines, hardware & open-source licenses", onBack = onBack) {
         item {
@@ -657,7 +659,7 @@ private fun collectSystemSpecs(context: Context): List<Pair<String, String>> {
     am?.getMemoryInfo(memInfo)
     val ramGb = String.format(Locale.US, "%.1f GB", memInfo.totalMem / (1024.0 * 1024.0 * 1024.0))
     val kernel = runCatching {
-        File("/proc/version").takeIf { it.canRead() }?.bufferedReader()?.readLine()?.take(72)
+        File("/proc/version").takeIf { it.canRead() }?.bufferedReader()?.use { it.readLine() }?.take(72)
     }.getOrNull() ?: (System.getProperty("os.version") ?: "Linux")
 
     return listOf(

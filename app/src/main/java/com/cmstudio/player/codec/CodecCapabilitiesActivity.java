@@ -15,6 +15,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.EdgeToEdge;
+import androidx.activity.SystemBarStyle;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
@@ -28,8 +30,11 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.cmstudio.player.AppTheme;
 import com.cmstudio.player.R;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class CodecCapabilitiesActivity extends AppCompatActivity {
 
@@ -43,6 +48,7 @@ public class CodecCapabilitiesActivity extends AppCompatActivity {
     private CodecInspector.InspectionResult inspectionResult;
     private final List<CodecCapabilitiesInfo> displayedList = new ArrayList<>();
     private CodecAdapter adapter;
+    private final ExecutorService inspectorExecutor = Executors.newSingleThreadExecutor();
 
     private TextView filterAll;
     private TextView filterHw;
@@ -53,6 +59,10 @@ public class CodecCapabilitiesActivity extends AppCompatActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         AppTheme.apply(this);
+        final SystemBarStyle systemBarStyle = AppTheme.isNight(this)
+                ? SystemBarStyle.dark(Color.TRANSPARENT)
+                : SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT);
+        EdgeToEdge.enable(this, systemBarStyle, systemBarStyle);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_codec_capabilities);
 
@@ -92,16 +102,28 @@ public class CodecCapabilitiesActivity extends AppCompatActivity {
         adapter = new CodecAdapter(displayedList);
         recyclerView.setAdapter(adapter);
 
-        // Run inspection in background
-        new Thread(() -> {
-            final CodecInspector.InspectionResult result = CodecInspector.inspect(this);
-            runOnUiThread(() -> {
-                inspectionResult = result;
-                populateMetrics(result);
-                populateKeyHighlights(result);
-                applyCurrentFilter();
+        // Run inspection in background using WeakReference + appContext to avoid Activity leak
+        final WeakReference<CodecCapabilitiesActivity> activityRef = new WeakReference<>(this);
+        final Context appCtx = getApplicationContext();
+        inspectorExecutor.execute(() -> {
+            final CodecInspector.InspectionResult result = CodecInspector.inspect(appCtx);
+            final CodecCapabilitiesActivity target = activityRef.get();
+            if (target == null || target.isFinishing() || target.isDestroyed()) return;
+            target.runOnUiThread(() -> {
+                final CodecCapabilitiesActivity uiActivity = activityRef.get();
+                if (uiActivity == null || uiActivity.isFinishing() || uiActivity.isDestroyed()) return;
+                uiActivity.inspectionResult = result;
+                uiActivity.populateMetrics(result);
+                uiActivity.populateKeyHighlights(result);
+                uiActivity.applyCurrentFilter();
             });
-        }).start();
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        inspectorExecutor.shutdownNow();
+        super.onDestroy();
     }
 
     private void populateMetrics(CodecInspector.InspectionResult result) {

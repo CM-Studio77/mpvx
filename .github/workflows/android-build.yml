@@ -54,7 +54,8 @@ jobs:
             cp "$apk_file" "release-apks/mpvx-player-$version-$abi.apk"
           done
           ./gradlew --no-daemon :app:assembleLatestUniversalRelease
-          cp app/build/outputs/apk/latestUniversal/release/mpvx-player-latest-universal-release.apk \
+          universal_apk="$(find app/build/outputs/apk/latestUniversal/release -name '*-universal-release*.apk' | head -1)"
+          cp "$universal_apk" \
              "release-apks/mpvx-player-$version-universal.apk"
           ls -la release-apks
 

@@ -6,6 +6,8 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import com.cmstudio.player.engine.MpvEngineController
 import com.cmstudio.player.ui.AppSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
@@ -16,14 +18,18 @@ import java.io.FileOutputStream
  */
 object SubtitleFontDirectorySync {
 
-    fun syncFromTreeUri(context: Context, treeUri: Uri): Int {
+    suspend fun syncFromTreeUri(context: Context, treeUri: Uri): Int = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
         runCatching {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
-            context.contentResolver.takePersistableUriPermission(treeUri, flags)
+            appCtx.contentResolver.takePersistableUriPermission(treeUri, flags)
         }
-        val targetDir = File(context.filesDir, "fonts").apply { mkdirs() }
+        val targetDir = File(appCtx.filesDir, "fonts").apply { mkdirs() }
         val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
-        val label = docId?.substringAfterLast(':')?.substringAfterLast('/')?.ifBlank { "Custom Fonts" } ?: "Custom Fonts"
+        if (docId.isNullOrBlank()) {
+            return@withContext 0
+        }
+        val label = docId.substringAfterLast(':').substringAfterLast('/').ifBlank { "Custom Fonts" }
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -35,9 +41,10 @@ object SubtitleFontDirectorySync {
         var firstFontName: String? = null
 
         runCatching {
-            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                val nameCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            appCtx.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                if (idCol < 0 || nameCol < 0) return@use
                 while (cursor.moveToNext() && copiedCount < 24) {
                     val childId = cursor.getString(idCol) ?: continue
                     val name = cursor.getString(nameCol) ?: continue
@@ -47,7 +54,7 @@ object SubtitleFontDirectorySync {
                     val safeName = name.replace(Regex("""[^A-Za-z0-9._-]"""), "_")
                     val dest = File(targetDir, safeName)
                     runCatching {
-                        context.contentResolver.openInputStream(docUri)?.use { input ->
+                        appCtx.contentResolver.openInputStream(docUri)?.use { input ->
                             FileOutputStream(dest).use { output -> input.copyTo(output) }
                         }
                         if (dest.isFile && dest.length() > 0L) {
@@ -68,13 +75,14 @@ object SubtitleFontDirectorySync {
         if (firstFont != null && !firstFontTitle.isNullOrBlank()) {
             AppSettings.setSubtitleCustomFont(firstFont.absolutePath, firstFontTitle)
         }
-        MpvEngineController.setSubtitleFontsDir(targetDir.absolutePath)
-        return copiedCount
+        MpvEngineController.setSubtitleFontsDirAsync(targetDir.absolutePath)
+        copiedCount
     }
 
-    fun clearFontsDirectory(context: Context) {
+    suspend fun clearFontsDirectory(context: Context) = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
         AppSettings.setSubFontsDir("", "App Default")
-        val targetDir = File(context.filesDir, "fonts")
+        val targetDir = File(appCtx.filesDir, "fonts")
         runCatching {
             targetDir.listFiles()?.forEach { file ->
                 if (!file.name.equals("custom_subtitle_font.ttf", ignoreCase = true)) {
@@ -82,6 +90,6 @@ object SubtitleFontDirectorySync {
                 }
             }
         }
-        MpvEngineController.setSubtitleFontsDir(targetDir.apply { mkdirs() }.absolutePath)
+        MpvEngineController.setSubtitleFontsDirAsync(targetDir.apply { mkdirs() }.absolutePath)
     }
 }

@@ -81,9 +81,9 @@ object DeepSettingsSearchIndex {
         IndexedSettingEntry("glass_effect", "Glass Effect", "Translucent frost treatment on floating dock and HUD", listOf("liquid glass", "blur", "frost", "translucent", "transparent"), SettingsDestinationPage.APPEARANCE, "Appearance"),
         IndexedSettingEntry("glass_opacity", "Glass Opacity", "Adjust frost alpha transparency for Liquid Glass", listOf("alpha", "opacity", "frost"), SettingsDestinationPage.APPEARANCE, "Appearance"),
         IndexedSettingEntry("frosted_sheets", "Frosted Player Sheets", "Translucent sheets inside the video player", listOf("sheets", "frosted", "modal"), SettingsDestinationPage.APPEARANCE, "Appearance"),
-        IndexedSettingEntry("theme_presets", "Theme Presets & Accent Palettes", "Choose MPV-EX, Material Dynamic, Catppuccin, Nord, Gruvbox, Dracula", listOf("palette", "accent", "color", "material you", "dynamic", "catppuccin"), SettingsDestinationPage.APPEARANCE, "Appearance", 1),
+        IndexedSettingEntry("theme_presets", "Theme Presets & Accent Palettes", "Choose MPVX, Material Dynamic, Catppuccin, Nord, Gruvbox, Dracula", listOf("palette", "accent", "color", "material you", "dynamic", "catppuccin"), SettingsDestinationPage.APPEARANCE, "Appearance", 1),
         IndexedSettingEntry("dynamic_color", "Material You Dynamic Color", "Sync Android 12+ wallpaper colors to theme", listOf("wallpaper", "monet", "material"), SettingsDestinationPage.APPEARANCE, "Appearance", 1),
-        IndexedSettingEntry("reset_appearance", "Reset Appearance Defaults", "Restore default MPV-EX theme without losing data", listOf("reset", "appearance", "default"), SettingsDestinationPage.APPEARANCE, "Appearance", 2),
+        IndexedSettingEntry("reset_appearance", "Reset Appearance Defaults", "Restore default MPVX theme without losing data", listOf("reset", "appearance", "default"), SettingsDestinationPage.APPEARANCE, "Appearance", 2),
 
         // NAVIGATION (15-20)
         IndexedSettingEntry("nav_tabs_visibility", "Show or Hide Navigation Tabs", "Toggle Music, Recents, Playlists, Streams, Network, Vault tabs", listOf("tabs", "bottom bar", "hide", "show"), SettingsDestinationPage.NAVIGATION, "Navigation"),
@@ -230,6 +230,7 @@ object DeepSettingsSearchIndex {
         IndexedSettingEntry("hidden_saf_folders", "Hidden Media Folders & SAF Permissions", "Show dot-folders and manage Storage Access Framework directories", listOf("hidden folders", "nomedia", "saf", "permissions", "sd card", "usb"), SettingsDestinationPage.MEDIA_LIBRARY, "Media Library"),
         IndexedSettingEntry("media_server_tabs", "Media Server Destinations (Jellyfin, Navidrome, Audiobookshelf)", "Show or hide connected media server tabs in navigation", listOf("jellyfin", "navidrome", "audiobookshelf", "audiobooks", "media server", "smb", "ftp", "sftp"), SettingsDestinationPage.NAVIGATION, "Navigation"),
         IndexedSettingEntry("system_specs_about", "System Specifications & MPV/Media3 Info", "Inspect libmpv, ExoPlayer, libass, Anime4K shaders & device kernel", listOf("system", "kernel", "abi", "ram", "mpv", "about", "license"), SettingsDestinationPage.ABOUT, "About & System"),
+        IndexedSettingEntry("verbose_logging", "Verbose Logging & Dump Logs", "Capture detailed engine, stream & crash logs and export mpvx_logs.txt", listOf("log", "logs", "verbose", "debug", "crash", "dump", "export", "bug"), SettingsDestinationPage.ADVANCED, "Advanced"),
         IndexedSettingEntry("open_source_licenses", "Open-Source Licenses Viewer", "Inspect bundled GPL-3.0, LGPL-2.1, Apache-2.0, MIT & ISC notices", listOf("license", "legal", "third party", "notices", "ffmpeg", "libmpv", "libass", "anime4k"), SettingsDestinationPage.OPEN_SOURCE_LICENSES, "Licenses")
     )
 

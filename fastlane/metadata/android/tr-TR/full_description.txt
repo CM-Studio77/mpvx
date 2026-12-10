@@ -1,0 +1,22 @@
+MPVX: 4K Video Oynatıcı HD, Android telefon, tablet ve Android TV için Media3 ExoPlayer ve libmpv motorlarını birleştiren reklamsız 4K HDR video, MKV, ağ akışı ve yüksek çözünürlüklü müzik oynatıcıdır.
+
+ÇİFT MOTORLU 4K UHD & HDR OYNATMA
+- Akıllı Geçiş: AndroidX Media3 (HDR10+, Dolby Vision, AV1 dav1d, HEVC) ve libmpv (gpu-next, Vulkan, Anime4K shaderları, mpv.conf).
+- Tüm Formatlar: MKV, MP4, MOV, AVI, WebM, TS, FLAC, ALAC ve Opus.
+- Gelişmiş Kontroller: Özelleştirilebilir Glass/Classic HUD, dokunmatik hareketler, PiP, A-B döngü, kare kare ilerleme ve TV yayını.
+
+AI ALTYAZI, SÖZLÜK VE TOPLU ÇEVİRİ
+- ASS/SSA (libass), SRT, WebVTT, PGS ve çift altyazı desteği.
+- İzlerken altyazıdaki herhangi bir kelimeye dokunarak anlamını görün ve kelime kartlarına ekleyin.
+- Canlı altyazı çevirisi ve .srt/.vtt dosyaları için toplu çeviri aracı.
+
+TORRENT YAYINI, NAS, JELLYFIN VE SYNCPLAY
+- Kullanıcı tarafından sağlanan magnet bağlantılarını ve .torrent videolarını indirmeyi beklemeden anında izleyin.
+- Ağ Sunucuları: SMB, FTP, SFTP, WebDAV, Jellyfin, Emby, Navidrome, Audiobookshelf ve M3U/IPTV.
+- Canlı sohbet, hızlı tepkiler ve QR davetli Syncplay birlikte izleme odaları.
+
+MÜZİK STÜDYOSU, SÜRÜŞ MODU VE GİZLİ KASA
+- Yumuşak 0-8 sn ses geçişi (crossfade), Sürüş Modu, 10 bant ekolayzer, senkronize şarkı sözü ve sesli kitap yer imleri.
+- Gizli Video Kasası + Sahte (Decoy) PIN, klasöre özel otomatik oynatma profilleri ve reklamsız/izlemesiz AES-256 şifreli WebDAV yedekleme.
+
+NOT: MPVX Player yalnızca yerel dosyalarınızı, sunucularınızı ve kendi bağlantılarınızı oynatan bir medya oynatıcıdır.

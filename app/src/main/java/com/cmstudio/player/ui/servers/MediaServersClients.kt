@@ -18,6 +18,8 @@ import java.util.concurrent.TimeUnit
 
 enum class MediaServerKind(val id: String, val label: String) {
     JELLYFIN("JELLYFIN", "Jellyfin"),
+    EMBY("EMBY", "Emby"),
+    JELLYSEERR("JELLYSEERR", "Jellyseerr"),
     NAVIDROME("NAVIDROME", "Navidrome"),
     AUDIOBOOKSHELF("AUDIOBOOKSHELF", "Audiobookshelf")
 }
@@ -239,9 +241,24 @@ object JellyfinClient {
                     "$baseUrl/Videos/$id/stream?static=true&MediaSourceId=$id&api_key=$token"
                 }
             } else null
+            val rawName = obj.optString("Name", "Media").trim().ifEmpty { "Media" }
+            val formattedName = if (type.equals("Episode", ignoreCase = true)) {
+                val series = obj.optString("SeriesName").trim()
+                val sNum = obj.optInt("ParentIndexNumber", 0)
+                val eNum = obj.optInt("IndexNumber", 0)
+                val epTag = if (sNum > 0 && eNum > 0) {
+                    String.format(Locale.US, "S%02dE%02d", sNum, eNum)
+                } else if (eNum > 0) {
+                    "E%02d".format(Locale.US, eNum)
+                } else ""
+                listOfNotNull(series.takeIf { it.isNotEmpty() }, epTag.takeIf { it.isNotEmpty() }, rawName)
+                    .joinToString(" - ")
+            } else {
+                rawName
+            }
             out += JellyfinMediaItem(
                 id = id,
-                name = obj.optString("Name", "Media"),
+                name = formattedName,
                 type = type,
                 isFolder = isFolder,
                 overview = obj.optString("Overview"),

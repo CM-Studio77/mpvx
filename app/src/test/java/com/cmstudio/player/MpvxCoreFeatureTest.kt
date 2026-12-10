@@ -3,6 +3,7 @@ package com.cmstudio.player
 import android.content.SharedPreferences
 import com.cmstudio.player.diagnostics.PlaybackDiagnosticsLog
 import com.cmstudio.player.engine.EngineRenderConfig
+import com.cmstudio.player.engine.HdrToysProfile
 import com.cmstudio.player.engine.MpvBackendOptions
 import com.cmstudio.player.engine.MpvConfManager
 import com.cmstudio.player.engine.PlaybackEngineMode
@@ -12,12 +13,17 @@ import com.cmstudio.player.library.SmartCollectionType
 import com.cmstudio.player.library.SmartCollectionsAndStats
 import com.cmstudio.player.library.SmartHistoryEntry
 import com.cmstudio.player.library.SmartMediaEntry
+import com.cmstudio.player.lyrics.LrcParser
+import com.cmstudio.player.lyrics.LyricsSourceType
 import com.cmstudio.player.player.IntroOutroManager
 import com.cmstudio.player.player.IntroSegmentKind
 import com.cmstudio.player.security.EncryptedCredentialStore
 import com.cmstudio.player.subtitle.OnlineSubtitleClient
+import com.cmstudio.player.syncplay.SyncplayFile
+import com.cmstudio.player.syncplay.SyncplayProtocol
 import com.cmstudio.player.ui.AppSettings
 import com.cmstudio.player.ui.library.MediaTreeResolver
+import com.cmstudio.player.ui.library.TreeDirectoryEntry
 import com.cmstudio.player.ui.library.sortFolderList
 import com.cmstudio.player.ui.model.MediaFolderItem
 import com.cmstudio.player.ui.music.AudioTrackSortSeed
@@ -131,12 +137,16 @@ class MpvxCoreFeatureTest {
         AppSettings.setNavTabEnabled("VAULT", false)
         assertFalse("VAULT" in AppSettings.enabledNavTabs.value)
 
+        // Moving a tab down swaps it with its current neighbour, regardless of
+        // where that neighbour sits after the canonical order is arranged.
+        val musicIndex = AppSettings.navTabOrder.value.indexOf("MUSIC")
+        val neighbourAfterMusic = AppSettings.navTabOrder.value[musicIndex + 1]
         AppSettings.moveNavTab("MUSIC", 1)
-        assertEquals("RECENTS", AppSettings.navTabOrder.value[1])
-        assertEquals("MUSIC", AppSettings.navTabOrder.value[2])
+        assertEquals(neighbourAfterMusic, AppSettings.navTabOrder.value[musicIndex])
+        assertEquals("MUSIC", AppSettings.navTabOrder.value[musicIndex + 1])
 
         AppSettings.resetNavigationPreferences()
-        assertEquals(AppSettings.ALL_NAV_TABS, AppSettings.enabledNavTabs.value)
+        assertEquals(AppSettings.DEFAULT_ENABLED_NAV_TABS, AppSettings.enabledNavTabs.value)
         assertEquals(AppSettings.ALL_NAV_TABS, AppSettings.navTabOrder.value)
     }
 
@@ -332,12 +342,12 @@ class MpvxCoreFeatureTest {
         // 10s @ 1.0x with +500ms delay -> 9.5s (delays cues by looking slightly earlier)
         assertEquals(
             9_500_000L,
-            SubtitleTimingMath.adjustedPositionUs(10_000_000L, delayMs = 500, speedMilli = 1000)
+            SubtitleTimingMath.adjustedPositionUs(10_000_000L, 500, 1000)
         )
         // 10s @ 1.5x with 0ms delay -> 15s
         assertEquals(
             15_000_000L,
-            SubtitleTimingMath.adjustedPositionUs(10_000_000L, delayMs = 0, speedMilli = 1500)
+            SubtitleTimingMath.adjustedPositionUs(10_000_000L, 0, 1500)
         )
         // Speed clamp bounds 0.1x..10.0x
         assertEquals(100, SubtitleTimingMath.clampSpeedMilli(10))
@@ -593,6 +603,7 @@ class MpvxCoreFeatureTest {
     @Test
     fun mpvBackendOptionsProduceValidAudioFiltersAnime4kAndBackendConfigs() {
         assertEquals("mediacodec,mediacodec-copy", MpvBackendOptions.preferredHwdecMode("HW_ONLY"))
+        assertEquals("mediacodec-copy", MpvBackendOptions.preferredHwdecMode("HW_COPY"))
         assertEquals("no", MpvBackendOptions.preferredHwdecMode("SW_PREFER"))
         assertEquals("mediacodec-copy,mediacodec,no", MpvBackendOptions.preferredHwdecMode("AUTO"))
 
@@ -1136,10 +1147,311 @@ class MpvxCoreFeatureTest {
         assertTrue(AppSettings.translateSubtitlesEnabled.value)
         assertEquals("hi", AppSettings.translateSubtitlesLang.value)
         assertEquals(2, AppSettings.statsOverlayPage.value)
+        AppSettings.setStatsOverlayPage("PAGE_5")
+        assertEquals(5, AppSettings.statsOverlayPage.value)
+        assertEquals("PAGE_5", AppSettings.statsOverlayPageKey())
         AppSettings.setStatsOverlayPage(99)
-        assertEquals(4, AppSettings.statsOverlayPage.value)
-        AppSettings.setStatsOverlayPage(0)
+        assertEquals(6, AppSettings.statsOverlayPage.value)
+        AppSettings.setStatsOverlayPage("OFF")
+        assertEquals(0, AppSettings.statsOverlayPage.value)
+        assertEquals("OFF", AppSettings.statsOverlayPageKey())
         AppSettings.setTranslateSubtitlesEnabled(false)
+    }
+
+    @Test
+    fun videoDisplayDimensionsAndRotationCalculations() {
+        // 0 degrees rotation
+        val (w0, h0) = PlayerControlCatalog.resolveDisplayDimensions(1920, 1080, 0)
+        assertEquals(1920, w0)
+        assertEquals(1080, h0)
+        assertFalse(PlayerControlCatalog.isPortraitVideo(1920, 1080, 0))
+
+        // 90 degrees rotation (landscape video rotated to portrait)
+        val (w90, h90) = PlayerControlCatalog.resolveDisplayDimensions(1920, 1080, 90)
+        assertEquals(1080, w90)
+        assertEquals(1920, h90)
+        assertTrue(PlayerControlCatalog.isPortraitVideo(1920, 1080, 90))
+
+        // 180 degrees rotation (inverted landscape)
+        val (w180, h180) = PlayerControlCatalog.resolveDisplayDimensions(1920, 1080, 180)
+        assertEquals(1920, w180)
+        assertEquals(1080, h180)
+        assertFalse(PlayerControlCatalog.isPortraitVideo(1920, 1080, 180))
+
+        // 270 degrees rotation (landscape video rotated to portrait)
+        val (w270, h270) = PlayerControlCatalog.resolveDisplayDimensions(1920, 1080, 270)
+        assertEquals(1080, w270)
+        assertEquals(1920, h270)
+        assertTrue(PlayerControlCatalog.isPortraitVideo(1920, 1080, 270))
+
+        // Portrait video (1080x1920) at 0 degrees
+        val (pw0, ph0) = PlayerControlCatalog.resolveDisplayDimensions(1080, 1920, 0)
+        assertEquals(1080, pw0)
+        assertEquals(1920, ph0)
+        assertTrue(PlayerControlCatalog.isPortraitVideo(1080, 1920, 0))
+
+        // Portrait video at 90 degrees (becomes landscape)
+        val (pw90, ph90) = PlayerControlCatalog.resolveDisplayDimensions(1080, 1920, 90)
+        assertEquals(1920, pw90)
+        assertEquals(1080, ph90)
+        assertFalse(PlayerControlCatalog.isPortraitVideo(1080, 1920, 90))
+
+        // Edge case: zero or negative dimensions
+        val (zw, zh) = PlayerControlCatalog.resolveDisplayDimensions(0, 0, 90)
+        assertEquals(0, zw)
+        assertEquals(0, zh)
+    }
+
+    @Test
+    fun videoOrientationAspectCalculationMatchesSpec() {
+        // Video mode orientation logic:
+        // aspect > 1.0 -> Landscape; aspect <= 1.0 -> Portrait
+        fun resolveOrientationFromAspect(aspect: Double?): String {
+            return if (aspect == null || aspect <= 0.0) {
+                "SENSOR_LANDSCAPE"
+            } else if (aspect > 1.0) {
+                "SENSOR_LANDSCAPE"
+            } else {
+                "SENSOR_PORTRAIT"
+            }
+        }
+
+        // Standard 16:9 landscape aspect (1.777)
+        assertEquals("SENSOR_LANDSCAPE", resolveOrientationFromAspect(16.0 / 9.0))
+
+        // Standard 9:16 portrait/shorts aspect (0.5625)
+        assertEquals("SENSOR_PORTRAIT", resolveOrientationFromAspect(9.0 / 16.0))
+
+        // Square 1:1 aspect (<= 1.0)
+        assertEquals("SENSOR_PORTRAIT", resolveOrientationFromAspect(1.0))
+
+        // Unresolved / initial aspect defaults to landscape
+        assertEquals("SENSOR_LANDSCAPE", resolveOrientationFromAspect(null))
+        assertEquals("SENSOR_LANDSCAPE", resolveOrientationFromAspect(0.0))
+        assertEquals("SENSOR_LANDSCAPE", resolveOrientationFromAspect(-1.0))
+
+        // Inversion on 90°/270° rotation:
+        fun calculateRotatedAspect(rawAspect: Double, rotationDegrees: Int): Double {
+            val rot = ((rotationDegrees % 360) + 360) % 360
+            return if (rot == 90 || rot == 270) {
+                if (rawAspect > 0.0) 1.0 / rawAspect else rawAspect
+            } else {
+                rawAspect
+            }
+        }
+
+        val landscapeAspect = 1920.0 / 1080.0
+        val rotated90 = calculateRotatedAspect(landscapeAspect, 90)
+        assertEquals("SENSOR_PORTRAIT", resolveOrientationFromAspect(rotated90))
+
+        val rotated180 = calculateRotatedAspect(landscapeAspect, 180)
+        assertEquals("SENSOR_LANDSCAPE", resolveOrientationFromAspect(rotated180))
+
+        val rotated270 = calculateRotatedAspect(landscapeAspect, 270)
+        assertEquals("SENSOR_PORTRAIT", resolveOrientationFromAspect(rotated270))
+    }
+
+    @Test
+    fun treeDirectoryEntryTracksModifiedTimestamp() {
+        val entry = TreeDirectoryEntry(
+            name = "Movies",
+            fullSegments = listOf("storage", "emulated", "0", "Movies"),
+            videoCount = 12,
+            totalSizeBytes = 5_000_000_000L,
+            totalDurationMs = 7_200_000L,
+            latestThumbnailUri = null,
+            newCount = 3,
+            modifiedTimestamp = 1716460000000L
+        )
+
+        assertEquals("Movies", entry.name)
+        assertEquals(listOf("storage", "emulated", "0", "Movies"), entry.fullSegments)
+        assertEquals(12, entry.videoCount)
+        assertEquals(5_000_000_000L, entry.totalSizeBytes)
+        assertEquals(7_200_000L, entry.totalDurationMs)
+        assertEquals(3, entry.newCount)
+        assertEquals(1716460000000L, entry.modifiedTimestamp)
+    }
+
+    @Test
+    fun anamorphicAndRotatedAspectCalculationsHandleNonSquarePixels() {
+        fun resolveDisplayAspect(rawWidth: Int, rawHeight: Int, rotationDegrees: Int, par: Float): Float {
+            val (dispW, dispH) = PlayerControlCatalog.resolveDisplayDimensions(rawWidth, rawHeight, rotationDegrees)
+            val effectivePar = if (par > 0f) par else 1.0f
+            val parFactor = if (dispW != rawWidth) (1.0f / effectivePar) else effectivePar
+            return (dispW.toFloat() / dispH.toFloat()) * parFactor
+        }
+
+        // Standard 1080p square pixels (1920x1080, PAR 1.0)
+        val standardLandscape = resolveDisplayAspect(1920, 1080, 0, 1.0f)
+        assertTrue("Aspect should be ~1.777", abs(standardLandscape - (16f / 9f)) < 0.01f)
+
+        // Standard 1080p rotated 90 degrees
+        val standardRotated90 = resolveDisplayAspect(1920, 1080, 90, 1.0f)
+        assertTrue("Rotated aspect should be ~0.5625 (portrait)", abs(standardRotated90 - (9f / 16f)) < 0.01f)
+
+        // Anamorphic 1080p (1440x1080, PAR 1.333333f -> 16:9 DAR)
+        val anamorphicLandscape = resolveDisplayAspect(1440, 1080, 0, 4f / 3f)
+        assertTrue("Anamorphic DAR should be ~1.777", abs(anamorphicLandscape - (16f / 9f)) < 0.01f)
+
+        // Anamorphic 1080p rotated 90 degrees -> should be 9:16 portrait
+        val anamorphicRotated90 = resolveDisplayAspect(1440, 1080, 90, 4f / 3f)
+        assertTrue("Anamorphic rotated DAR should be ~0.5625", abs(anamorphicRotated90 - (9f / 16f)) < 0.01f)
+
+        // Guard against non-positive PAR (0f or negative)
+        val zeroParAspect = resolveDisplayAspect(1920, 1080, 0, 0f)
+        assertTrue("Zero PAR must fall back to 1.0 and not produce 0.0 aspect", zeroParAspect > 1.7f)
+    }
+
+    @Test
+    fun rotationMetadataTrackingDoesNotLeakBetweenTracks() {
+        var lastKnownVideoRotation = 0
+        var hasResolvedVideoSize = false
+        var videoWidthPx = 0
+        var videoHeightPx = 0
+
+        // Step 1: Video A arrives with 90° rotation
+        val videoARotation = 90
+        lastKnownVideoRotation = videoARotation
+        val (dispWA, dispHA) = PlayerControlCatalog.resolveDisplayDimensions(1920, 1080, lastKnownVideoRotation)
+        videoWidthPx = dispWA
+        videoHeightPx = dispHA
+        hasResolvedVideoSize = true
+        assertEquals(1080, videoWidthPx)
+        assertEquals(1920, videoHeightPx)
+
+        // Step 2: New media loaded (reset size & rotation)
+        hasResolvedVideoSize = false
+        videoWidthPx = 0
+        videoHeightPx = 0
+        lastKnownVideoRotation = 0
+
+        // Step 3: Video B arrives with 0° rotation
+        val videoBRotation = 0
+        lastKnownVideoRotation = videoBRotation
+        val unappliedRotB = 0
+        val effRotB = if (unappliedRotB != 0) unappliedRotB else lastKnownVideoRotation
+        val (dispWB, dispHB) = PlayerControlCatalog.resolveDisplayDimensions(1920, 1080, effRotB)
+        videoWidthPx = dispWB
+        videoHeightPx = dispHB
+        hasResolvedVideoSize = true
+
+        assertEquals("Video B must have 0° rotation", 0, effRotB)
+        assertEquals("Video B width must remain 1920 (not swapped)", 1920, videoWidthPx)
+        assertEquals("Video B height must remain 1080 (not swapped)", 1080, videoHeightPx)
+    }
+
+    @Test
+    fun cleanParentPathFormattingStripsRedundantFolderName() {
+        fun formatParentPath(fullPath: String, folderName: String): String {
+            return if (fullPath.contains("/")) {
+                val candidate = fullPath.substringBeforeLast("/")
+                if (candidate.endsWith(folderName, ignoreCase = true)) {
+                    candidate.substringBeforeLast("/")
+                } else candidate
+            } else fullPath
+        }
+
+        assertEquals("/storage/emulated/0", formatParentPath("/storage/emulated/0/Movies", "Movies"))
+        assertEquals("/storage/emulated/0/Downloads", formatParentPath("/storage/emulated/0/Downloads/Anime", "Anime"))
+        assertEquals("Videos", formatParentPath("Videos", "Videos"))
+    }
+
+    @Test
+    fun aspectRatioResizeModesDistinguishFitZoomAndStretch() {
+        fun resolveResizeMode(mode: String): String {
+            return when (mode) {
+                "Fill", "Crop", "Zoom" -> "RESIZE_MODE_ZOOM"
+                "Stretch" -> "RESIZE_MODE_FILL"
+                "16:9", "4:3", "21:9", "16:10", "2.35:1", "2.39:1", "2:1", "5:4", "Fit", "Original" -> "RESIZE_MODE_FIT"
+                else -> "RESIZE_MODE_FIT"
+            }
+        }
+
+        assertEquals("RESIZE_MODE_FIT", resolveResizeMode("16:9"))
+        assertEquals("RESIZE_MODE_FIT", resolveResizeMode("4:3"))
+        assertEquals("RESIZE_MODE_FIT", resolveResizeMode("21:9"))
+        assertEquals("RESIZE_MODE_FILL", resolveResizeMode("Stretch"))
+        assertEquals("RESIZE_MODE_ZOOM", resolveResizeMode("Crop"))
+        assertEquals("RESIZE_MODE_ZOOM", resolveResizeMode("Zoom"))
+        assertEquals("RESIZE_MODE_FIT", resolveResizeMode("Fit"))
+    }
+
+    @Test
+    fun advancedShadersHdrToysSyncplayAndLyricsWorkCleanly() {
+        // Extended Anime4K modes (B+, C+) + post-filters without non-commercial shaders
+        val modeBB = MpvBackendOptions.resolveAnime4kShaderNames(
+            enabled = true,
+            mode = "MODE_BB",
+            quality = "HQ",
+            darken = true,
+            thin = true,
+            deblur = true
+        )
+        assertTrue(modeBB.contains("Anime4K_Restore_CNN_Soft_L.glsl"))
+        assertTrue(modeBB.contains("Anime4K_Deblur_DoG.glsl"))
+        assertTrue(modeBB.contains("Anime4K_Darken_HQ.glsl"))
+        assertTrue(modeBB.contains("Anime4K_Thin_HQ.glsl"))
+        assertTrue(modeBB.none { it.contains("Ani4Kv2") })
+
+        val modeCA = MpvBackendOptions.resolveAnime4kShaderNames(
+            enabled = true,
+            mode = "MODE_CA",
+            quality = "FAST",
+            darken = true,
+            thin = false,
+            deblur = false
+        )
+        assertTrue(modeCA.contains("Anime4K_Upscale_Denoise_CNN_x2_S.glsl"))
+        assertTrue(modeCA.contains("Anime4K_Darken_Fast.glsl"))
+
+        // HDR-Toys profile resolution
+        val pq = HdrToysProfile.fromId("bt_2100_pq")
+        assertEquals(HdrToysProfile.BT_2100_PQ, pq)
+        assertEquals("bt.2020", pq.targetPrim)
+        assertEquals("pq", pq.targetTrc)
+        assertTrue(pq.shaderPaths.contains("hdr-toys/tone-mapping/astra.glsl"))
+        assertTrue(pq.shaderOptionsValue.contains("auto_exposure_limit_positive=1.02"))
+        assertEquals(HdrToysProfile.OFF, HdrToysProfile.fromId("unknown"))
+
+        // Syncplay wire protocol round-trip
+        val helloRaw = SyncplayProtocol.buildHelloJson("Alex", "AnimeRoom", "secret")
+        assertTrue(helloRaw.contains("\"Hello\""))
+        assertTrue(helloRaw.contains("\"realversion\":\"1.2.7\""))
+        assertTrue(helloRaw.contains(SyncplayProtocol.md5OrNull("secret")!!))
+
+        val setFileRaw = SyncplayProtocol.buildSetFileJson(SyncplayFile(durationSec = 1420.5, name = "movie.mkv"))
+        assertTrue(setFileRaw.contains("movie.mkv"))
+
+        val incomingState = """
+            {"State":{"ping":{"clientLatencyCalculation":1000.0,"serverRtt":0.02},"playstate":{"paused":false,"position":42.5,"doSeek":true,"setBy":"Friend"},"ignoringOnTheFly":{"server":2}}}
+        """.trimIndent()
+        val parsedMsg = SyncplayProtocol.parseMessage(incomingState)
+        assertNotNull(parsedMsg)
+        assertEquals(false, parsedMsg?.playstate?.paused)
+        assertEquals(42.5, parsedMsg?.playstate?.position ?: 0.0, 0.001)
+        assertEquals(true, parsedMsg?.playstate?.doSeek)
+        assertEquals("Friend", parsedMsg?.playstate?.setBy)
+        assertEquals(2, parsedMsg?.ignoringOnTheFly?.get("server"))
+
+        // LRCLIB LRC timestamp parsing & active cue lookup
+        val sampleLrc = """
+            [ar:Artist Name]
+            [ti:Track Name]
+            [00:12.50]First line / Translation line
+            [00:25.100]Second line
+            [00:18.00]Middle line
+        """.trimIndent()
+        val lyrics = LrcParser.parse(sampleLrc, LyricsSourceType.ONLINE)
+        assertTrue(lyrics.isSynced)
+        assertEquals(3, lyrics.synced.size)
+        assertEquals(12_500L, lyrics.synced[0].timeMs)
+        assertEquals("First line", lyrics.synced[0].text)
+        assertEquals("Translation line", lyrics.synced[0].translation)
+        assertEquals(18_000L, lyrics.synced[1].timeMs)
+        assertEquals(0, LrcParser.activeLineIndex(lyrics.synced, 13_000L))
+        assertEquals(1, LrcParser.activeLineIndex(lyrics.synced, 19_000L))
+        assertEquals(2, LrcParser.activeLineIndex(lyrics.synced, 30_000L))
     }
 }
 

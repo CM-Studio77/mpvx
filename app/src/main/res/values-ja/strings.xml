@@ -8,8 +8,6 @@
     <string name="video_orientation_sensor">自動回転</string>
     <string name="onboarding_open_title">再生する動画を選択</string>
     <string name="onboarding_open_description">タップすると動画ファイルを開きます。長押しすると外部字幕を読み込めます。</string>
-    <string name="onboarding_key_title">TMDBキーを追加</string>
-    <string name="onboarding_key_description">設定はここにあります。無料のTMDBキーがあれば、タイトル、ポスター、字幕、OPの位置を見つけられます。</string>
     <string name="open_subtitles">字幕を読み込む</string>
     <string name="error_title">再生できませんでした</string>
     <string name="error_share">詳細を共有</string>
@@ -64,40 +62,11 @@
     <string name="pref_file_access_home">ホーム画面</string>
     <string name="pref_file_access_legacy">従来方式</string>
     <string name="mediastore_empty">動画ファイルがありません</string>
-    <string name="pref_online_header">オンライン情報</string>
     <string name="pref_identify_auto">自動 \u2022 試験運用版</string>
     <string name="pref_identify_manual">手動のみ</string>
     <string name="pref_identify">作品の特定</string>
     <string name="pref_auto_search">自動で検索</string>
-    <string name="pref_setup_phone">スマートフォンで設定</string>
-    <string name="pref_setup_phone_summary">リモコンの代わりに、同じネットワーク上のスマートフォンでキーを入力します</string>
-    <string name="pref_setup_phone_title">スマートフォンで開いてください</string>
-    <string name="pref_setup_phone_body">次のアドレスにアクセスして
-
-%1$s
-
-求められたら次のPINを入力してください:
-
-%2$s
-
-PINを入力するまで、スマートフォンには何も表示されません。下のボタンを押すか、この画面を離れるとページは停止します。</string>
-    <string name="pref_setup_phone_stop">ページを停止</string>
-    <string name="pref_setup_phone_failed">ページを開始できませんでした。この端末で許可されていないか、ネットワークに接続されていません。代わりにここでキーを入力してください。</string>
-    <string name="pref_online_note">情報カード、スキップ位置、字幕検索にはすべてTMDBキーが必要です。</string>
-    <string name="pref_key_tmdb">TMDBキー</string>
-    <string name="pref_key_tmdb_dialog">themoviedb.org → 設定 → API で無料で取得できます。</string>
-    <string name="pref_key_opensubtitles">OpenSubtitlesキー</string>
-    <string name="pref_key_opensubtitles_dialog">opensubtitles.com → My Account → API Consumers で取得できます。ダウンロードは1日5回、ログイン時は10回までです。</string>
-    <string name="pref_key_opensubtitles_user">OpenSubtitlesのユーザー名</string>
-    <string name="pref_key_opensubtitles_password">OpenSubtitlesのパスワード</string>
-    <string name="pref_key_subdl">SubDLキー</string>
-    <string name="pref_key_subdl_dialog">subdl.com/panel/api から無料で取得</string>
-    <string name="pref_key_wyzie">Wyzieキー</string>
-    <string name="pref_key_wyzie_dialog">sub.wyzie.io/redeem から無料で取得</string>
     <string name="pref_reopens_file">変更すると再生中のファイルが開き直されます。</string>
-    <string name="pref_key_checking">キーを確認中…</string>
-    <string name="pref_key_set">設定済み</string>
-    <string name="pref_key_not_set">未設定</string>
     <string name="pref_subtitle_language">検索する言語</string>
     <string name="pref_link_titles">タイトルを共通にする</string>
     <string name="pref_link_titles_on">情報カードと字幕検索で同じタイトルを使います</string>
@@ -106,11 +75,8 @@ PINを入力するまで、スマートフォンには何も表示されませ�
     <string name="pref_overlay_background_summary">カードの不透明度</string>
     <string name="pref_skip">OPとEDをスキップ</string>
     <string name="quick_skip">OPとEDをスキップ</string>
-    <string name="online_search_subtitles">オンラインで字幕を検索…</string>
     <string name="subtitle_source_title">字幕</string>
     <string name="subtitle_source_file">字幕ファイルを読み込む…</string>
-    <string name="online_needs_tmdb">先に設定でTMDBキーを追加してください。ファイル名を、字幕ソースに問い合わせられる作品情報に変換するために必要です。</string>
-    <string name="online_needs_source">字幕ソースが設定されていません。設定でStremioアドオン、またはOpenSubtitles、SubDL、Wyzieのキーを追加してください。</string>
     <string name="online_identify_title">どの作品ですか？</string>
     <string name="online_searching">検索中…</string>
     <string name="online_identifying">特定中…</string>
@@ -212,8 +178,6 @@ PINを入力するまで、スマートフォンには何も表示されませ�
     <string name="intro_open_settings">設定を開く</string>
     <string name="intro_folders_title">動画とフォルダ</string>
     <string name="intro_folders_body">上部の「最近の動画」には、再生した動画と停止した位置が残ります。動画を長押しすると、固定、最初から再生、情報の表示、一覧から外すことができます。\n\nその下には、動画が入っているフォルダが表示されます。星を付けたフォルダは一番上に表示されます。上のバーでは、すべてのファイルを名前で検索し、4通りに並べ替えられます。</string>
-    <string name="intro_key_title">無料のキーで他の機能も使えます</string>
-    <string name="intro_key_body">再生には何も必要ありません。ポスター、タイトル、字幕検索、OPのスキップにはTMDBキーが必要です。キーは無料で、1分で取得できます。\n\nキーを追加するまで、プレーヤーはネットワークに一切接続しません。リモコンでのキー入力は大変なので、設定からスマートフォンにページを表示して入力することもできます。</string>
     <string name="intro_gestures_title">映像そのものが操作パネルです</string>
     <string name="intro_gestures_body">左右の3分の1をダブルタップすると戻る/進む、中央をダブルタップすると再生/一時停止します。\n\nどこかを長押しすると2倍速になり、指を離すと元に戻ります。左半分を上下にドラッグすると明るさ、右半分では音量を調整でき、最大を超えてドラッグするとブーストされます。左右にドラッグするとシークします。</string>
     <string name="intro_holds_title">ボタンの長押しも使えます</string>
@@ -296,11 +260,6 @@ PINを入力するまで、スマートフォンには何も表示されませ�
     <string name="pref_language_subtitle_priority">言語の優先順位</string>
     <string name="pref_language_subtitle_priority_summary">検索言語より先に試します</string>
     <string name="pref_language_priority_hint">言語をカンマで区切り、優先する順に入力します — 例: jpn, eng, spa。ファイルに実際に含まれている最初の言語が再生されます。</string>
-    <string name="pref_check_all">キーとアドオンをテスト</string>
-    <string name="pref_check_all_summary">各サービスがまだ応答するか確認します</string>
-    <string name="pref_checking_all">確認中…</string>
-    <string name="pref_check_all_title">応答結果</string>
-    <string name="pref_check_all_none">まだ何も設定されていません</string>
     <string name="pref_about_header">このアプリについて</string>
     <string name="pref_about_title">開発者</string>
     <string name="pref_about_version">バージョン%1$s</string>
@@ -318,9 +277,6 @@ PINを入力するまで、スマートフォンには何も表示されませ�
     <plurals name="pref_folders_summary">
         <item quantity="other">フォルダ%d個</item>
     </plurals>
-    <plurals name="pref_addons_summary_count">
-        <item quantity="other">アドオン%d個</item>
-    </plurals>
     <plurals name="pref_history_summary">
         <item quantity="other">URL%d件</item>
     </plurals>
@@ -336,7 +292,6 @@ PINを入力するまで、スマートフォンには何も表示されませ�
     <string name="pref_backup_import_summary">ファイルに含まれる内容を復元します</string>
     <string name="pref_backup_choose">何を含めますか？</string>
     <string name="pref_backup_part_settings">設定</string>
-    <string name="pref_backup_part_keys">キーとアドオン</string>
     <string name="pref_backup_part_history">履歴と記憶したタイトル</string>
     <string name="pref_backup_part_per_file">ファイルごとの遅延と速度</string>
     <string name="pref_backup_export_go">エクスポート</string>
@@ -399,27 +354,6 @@ PINを入力するまで、スマートフォンには何も表示されませ�
     <string name="osd_subtitle_typeface_bold">太字</string>
     <string name="osd_subtitle_embedded_styles_title">埋め込みスタイル</string>
     <string name="osd_subtitle_caption_preferences_title">@string/pref_captioning_preferences</string>
-    <string name="pref_addons">Stremio字幕アドオン</string>
-    <string name="pref_addons_summary">最大5個</string>
-    <string name="pref_addons_note">Stremio字幕アドオンのリンクを貼り付けてください — アドオンの設定ページに表示されるURLです（/manifest.jsonの有無は問いません）。APIキーは不要で、各アドオンは保存前に既知の作品で確認されます。
-
-アドオン1には公式のOpenSubtitlesアドオンが設定済みで、そのまま使えます。他は自由に設定できます — よく追加されるのはOpenSubtitles PRO、SubSource Subtitles、SubSenseです。</string>
-    <string name="pref_addon_slot">アドオン%1$d</string>
-    <string name="pref_addon_dialog_message">アドオンのURLを貼り付けてください。空欄にすると削除されます。</string>
-    <string name="pref_addon_empty">未設定</string>
-    <string name="pref_addon_unnamed">アドオン</string>
-    <string name="pref_addon_checking">アドオンを確認中…</string>
-    <string name="pref_addon_ok">%1$sを追加しました — %3$d言語で%2$d件の字幕。</string>
-    <string name="pref_addon_ok_unverified">テストダウンロードが制限されたため、確認できませんでした。</string>
-    <string name="pref_addon_invalid">使用できるアドオンのURLではありません。</string>
-    <string name="pref_addon_unreachable">アドオンが応答しませんでした。</string>
-    <string name="pref_addon_not_an_addon">このURLはStremioアドオンではありません。</string>
-    <string name="pref_addon_no_subtitles_resource">このアドオンは字幕を提供していません。</string>
-    <string name="pref_addon_needs_configuration">このアドオンは先に設定が必要です — 設定ページを使い、表示されたURLを貼り付けてください。</string>
-    <string name="pref_addon_fetch_failed">アドオンが字幕のリクエストを拒否しました。</string>
-    <string name="pref_addon_no_subtitles">どこにでも字幕がある作品に対してアドオンが何も返さなかったため、お使いのファイルでも何も返さないと考えられます。</string>
-    <string name="pref_addon_no_usable_url">アドオンが返した字幕に、使用できるリンクがありません。</string>
-    <string name="pref_addon_not_downloadable">アドオンのリンクから字幕ファイルを取得できませんでした。</string>
     <string name="key_check_cleared">消去済み</string>
     <string name="key_check_saved">保存済み</string>
     <string name="key_check_accepted">%1$sがキーを承認しました</string>
@@ -427,23 +361,6 @@ PINを入力するまで、スマートフォンには何も表示されませ�
     <string name="key_check_rate_limited">%1$sがリクエストを制限しています。しばらくしてからお試しください</string>
     <string name="key_check_no_answer">%1$sから応答がありません — 接続を確認してください</string>
     <string name="key_check_http">%1$sの応答: HTTP %2$d</string>
-    <string name="setup_enter_pin">プレーヤーに表示されているPINを入力してください。</string>
-    <string name="setup_pin">PIN</string>
-    <string name="setup_continue">続行</string>
-    <string name="setup_wrong_pin">PINがプレーヤーに表示されているものと一致しません。</string>
-    <string name="setup_saved">保存しました: %1$s。プレーヤーに反映されました — このページは閉じてかまいません。</string>
-    <string name="setup_not_saved">保存されていません: %1$s</string>
-    <string name="setup_keys">キー</string>
-    <string name="setup_keys_note">設定済みのキーは表示されません。空欄のままにすると、そのまま保持されます。</string>
-    <string name="setup_already_set">%1$s — 設定済み</string>
-    <string name="setup_test">テスト</string>
-    <string name="setup_two_letter_code">2文字のコード</string>
-    <string name="setup_addons_note">これらは秘密情報ではないため表示されています。</string>
-    <string name="setup_check_and_save">確認して保存</string>
-    <string name="setup_gone">プレーヤーはもう待ち受けていません</string>
-    <string name="setup_nothing_to_test">テストするものがありません</string>
-    <string name="setup_nothing_entered">入力されていません</string>
-    <string name="setup_addon_works">%1$sは使用できます — %3$d言語で%2$d件の字幕。</string>
     <string name="pref_appearance_header">外観</string>
     <string name="pref_app_language">言語</string>
     <string name="pref_app_language_system">システムのデフォルト</string>
@@ -541,10 +458,6 @@ PINを入力するまで、スマートフォンには何も表示されませ�
     <string name="set_hub_audio">%1$s \u2022 ブースト: %2$s</string>
     <string name="set_hub_gestures">ダブルタップ%1$d秒 \u2022 %2$d秒で非表示</string>
     <string name="set_hub_subtitles">%1$sで検索</string>
-    <string name="set_hub_online_set">TMDBキー設定済み \u2022 %1$s</string>
-    <string name="set_hub_online_unset">TMDBキー未設定</string>
-    <string name="set_anilist">アニメの対応範囲を拡大</string>
-    <string name="set_anilist_summary">AniListにアニメの名前とシーズンを問い合わせます。無料、アカウント不要</string>
     <string name="set_hub_storage">フォルダ、履歴、バックアップ</string>
     <string name="set_hub_advanced">デコーダー、ファイルアクセス他</string>
     <string name="set_hub_about">v%1$s</string>

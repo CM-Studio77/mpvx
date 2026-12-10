@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.coroutines.FlowPreview::class)
+
 package com.cmstudio.player.ui.player
 
 import android.app.PendingIntent
@@ -17,6 +19,7 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.Icon
 import android.media.AudioManager
+import android.media.MediaMetadataRetriever
 import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
@@ -37,11 +40,16 @@ import android.view.Surface
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,6 +95,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
@@ -107,27 +116,45 @@ import com.cmstudio.player.SubtitleFiles
 import com.cmstudio.player.SubtitleUtils
 import com.cmstudio.player.diagnostics.PlaybackDiagnosticsLog
 import com.cmstudio.player.engine.EngineRenderConfig
+import com.cmstudio.player.engine.ExoResizeBehavior
+import com.cmstudio.player.engine.ExoVideoFilterEffects
+import com.cmstudio.player.engine.MpvBackendOptions
 import com.cmstudio.player.engine.MpvEngineController
 import com.cmstudio.player.engine.MpvPlayerMedia3Adapter
+import com.cmstudio.player.engine.MpvRuntimeSnapshot
+import com.cmstudio.player.engine.BufferingDebouncePolicy
+import com.cmstudio.player.engine.NativeRecoveryDecision
 import com.cmstudio.player.engine.PatientLoadControl
 import com.cmstudio.player.engine.PlaybackEngineMode
+import com.cmstudio.player.engine.PlaybackEngineRecoveryPolicy
 import com.cmstudio.player.engine.PlaybackEngineResolver
+import com.cmstudio.player.engine.PlayerGeometryMath
 import io.github.peerless2012.ass.media.AssHandler
 import io.github.peerless2012.ass.media.kt.withAssMkvSupport
 import io.github.peerless2012.ass.media.kt.withAssSupport
 import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
 import io.github.peerless2012.ass.media.type.AssRenderType
 import io.github.peerless2012.ass.media.widget.AssSubtitleView
+import com.cmstudio.player.net.MpvxMedia3Cache
+import com.cmstudio.player.net.MpvxOkHttpDataSource
 import com.cmstudio.player.net.NetworkSpeed
+import com.cmstudio.player.net.StreamProbeClient
+import com.cmstudio.player.net.StreamTitleResolver
 import com.cmstudio.player.render.DelayRenderersFactory
 import com.cmstudio.player.service.MediaPlaybackService
+import com.cmstudio.player.subtitle.OnlineSubtitleClient
 import com.cmstudio.player.subtitle.WebmVttExtractorsFactory
 import com.cmstudio.player.subtitle.parser.EnhancedSubtitleParserFactory
 import com.cmstudio.player.ui.AppSettings
+import com.cmstudio.player.ui.QueueTransferStore
 import com.cmstudio.player.ui.network.NetworkBrowserClient
 import com.cmstudio.player.ui.theme.MpvxTheme
+import com.cmstudio.player.ytdlp.YtdlpManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.sample
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -149,21 +176,49 @@ class ModernPlayerActivity : ComponentActivity() {
     private var mpvSurfaceView: SurfaceView? = null
     private var mpvMedia3Adapter: MpvPlayerMedia3Adapter? = null
     private var assHandlerRef: AssHandler? = null
+    private var boundAssSubtitleView: SubtitleView? = null
+    private var boundAssHandlerObj: AssHandler? = null
     private var trackSelector: DefaultTrackSelector? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var equalizer: Equalizer? = null
     private var dynamicsProcessing: DynamicsProcessing? = null
     private var activeAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+    private var boundVideoAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+    private var intentIoJob: Job? = null
+    private var mpvLoadJob: Job? = null
+    private var subtitleFileJob: Job? = null
+    private var secondarySubJob: Job? = null
+    private var audioFileJob: Job? = null
+    private var customFontJob: Job? = null
+    private var resolvingIntentMedia: Boolean = false
+    private var mediaPrepGeneration: Long = 0L
+    private val ioPersistScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    @Volatile private var cachedCustomFontPath: String? = null
+    @Volatile private var cachedCustomFontTypeface: Typeface? = null
     private var enhancedSubtitleParserFactory: EnhancedSubtitleParserFactory? = null
 
     private var activeEngineMode by mutableStateOf(PlaybackEngineMode.NATIVE)
     private var perVideoEngineOverride by mutableStateOf<PlaybackEngineMode?>(null)
     private var loadedMpvInitial: Boolean = false
+    private var isSwitchingEngineState by mutableStateOf(false)
+    @Volatile
+    private var pendingAutoPlayOnSwitch: Boolean = true
+    private var lastKnownVideoRotation by mutableIntStateOf(0)
+    private var orientationModeState by mutableStateOf("Auto-Rotate")
+
+    private var surfaceContainer: FrameLayout? = null
+    private var lastAttachedEngineMode: PlaybackEngineMode? = null
+    private var lastAttachedSurfaceType: String? = null
 
     private val subtitleDelayAtomic = AtomicInteger(0)
     private val subtitleSpeedAtomic = AtomicInteger(1000)
     private val audioDelayAtomic = AtomicInteger(0)
     private val audioChannelModeAtomic = AtomicReference(ChannelMixMath.MODE_AUTO)
+
+    @Volatile private var syncplayPosMsVolatile: Long = 0L
+    @Volatile private var syncplayDurMsVolatile: Long = 0L
+    @Volatile private var syncplayPausedVolatile: Boolean = true
+    @Volatile private var syncplayTitleVolatile: String = "MPVX Player"
 
     // Compose-observed playback & telemetry states
     private var currentUriState by mutableStateOf<Uri?>(null)
@@ -178,6 +233,7 @@ class ModernPlayerActivity : ComponentActivity() {
     private var currentPositionMsState by mutableLongStateOf(0L)
     private var durationMsState by mutableLongStateOf(0L)
     private var bufferedPositionMsState by mutableLongStateOf(0L)
+    private val playerProgressState = PlayerProgressState()
     private var activePlaybackError by mutableStateOf<String?>(null)
     private var activePlaybackErrorDetails by mutableStateOf<String?>(null)
     private var networkSpeedMonitor: NetworkSpeed? = null
@@ -216,6 +272,7 @@ class ModernPlayerActivity : ComponentActivity() {
     private var addedSubtitles by mutableStateOf<List<MediaItem.SubtitleConfiguration>>(emptyList())
     private var addedExternalAudioUris by mutableStateOf<List<Uri>>(emptyList())
     private var activeMediaSourceFactory: DefaultMediaSourceFactory? = null
+    private var activeCachedMediaSourceFactory: DefaultMediaSourceFactory? = null
 
     private var chaptersState by mutableStateOf<List<VideoChapterItem>>(emptyList())
     private var currentChapterIndexState by mutableIntStateOf(-1)
@@ -233,7 +290,17 @@ class ModernPlayerActivity : ComponentActivity() {
     private var screenshotSuccessText by mutableStateOf<String?>(null)
 
     private var pendingResumePositionMs: Long = -1L
+    @Volatile
+    private var resolvingYtdlpForUri: String? = null
+    @Volatile
+    private var nativeFallbackAttemptedForUri: String? = null
     private var intentHttpHeadersState: Map<String, String> = emptyMap()
+    private var probedMimeTypeState by mutableStateOf<String?>(null)
+    private var hasExplicitIntentTitleState by mutableStateOf(false)
+    private var sourceStreamUrlState by mutableStateOf<String?>(null)
+    private var streamArtworkUrlState by mutableStateOf<String?>(null)
+    private var lastResolvedIsLandscape: Boolean? = null
+    private var folderProfileState by mutableStateOf<com.cmstudio.player.ui.FolderPlaybackProfile?>(null)
 
     private val subtitlePickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -340,10 +407,16 @@ class ModernPlayerActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
         super.onCreate(savedInstanceState)
         AppSettings.init(this)
         hideSystemUI()
-        applyOrientationPreference(AppSettings.screenOrientation.value)
+        val initialOrient = AppSettings.screenOrientation.value
+        orientationModeState = if (initialOrient == "Auto") "Auto-Rotate" else initialOrient
+        applyOrientationPreference(if (orientationModeState == "Auto-Rotate") "Auto" else orientationModeState)
         ContextCompat.registerReceiver(
             this,
             pipActionReceiver,
@@ -361,7 +434,7 @@ class ModernPlayerActivity : ComponentActivity() {
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_USER_PRESENT)
             },
-            ContextCompat.RECEIVER_EXPORTED
+            ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
         subtitleDelayAtomic.set(AppSettings.subtitleDelayMs.value)
@@ -439,6 +512,16 @@ class ModernPlayerActivity : ComponentActivity() {
             val anime4kEnabled by AppSettings.anime4k.collectAsState()
             val anime4kMode by AppSettings.anime4kMode.collectAsState()
             val anime4kQuality by AppSettings.anime4kQuality.collectAsState()
+            val anime4kDarken by AppSettings.anime4kDarken.collectAsState()
+            val anime4kThin by AppSettings.anime4kThin.collectAsState()
+            val anime4kDeblur by AppSettings.anime4kDeblur.collectAsState()
+            val hdrToysProfile by AppSettings.hdrToysProfile.collectAsState()
+            val filterContrast by AppSettings.filterContrast.collectAsState()
+            val filterBrightness by AppSettings.filterBrightness.collectAsState()
+            val filterSaturation by AppSettings.filterSaturation.collectAsState()
+            val filterGamma by AppSettings.filterGamma.collectAsState()
+            val filterHue by AppSettings.filterHue.collectAsState()
+            val filterSharpness by AppSettings.filterSharpness.collectAsState()
             val audioBoostSetting by AppSettings.audioBoost.collectAsState()
             val eqPresetSetting by AppSettings.eqPreset.collectAsState()
             val eqCustomBandsSetting by AppSettings.eqCustomBandsDb.collectAsState()
@@ -469,34 +552,181 @@ class ModernPlayerActivity : ComponentActivity() {
             val showSysNavBar by AppSettings.showSystemNavBar.collectAsState()
             val translateSubsEnabled by AppSettings.translateSubtitlesEnabled.collectAsState()
             val translateSubsLang by AppSettings.translateSubtitlesLang.collectAsState()
+            val subtitleAiEnabled by AppSettings.subtitleAiEnabled.collectAsState()
+            val subtitleAiEndpoint by AppSettings.subtitleAiEndpoint.collectAsState()
+            val subtitleAiModel by AppSettings.subtitleAiModel.collectAsState()
+            val autoDownloadOnlineSubs by AppSettings.autoDownloadOnlineSubtitles.collectAsState()
+            val autoFetchStreamSubs by AppSettings.autoFetchStreamSubtitles.collectAsState()
+            val onlineSubPreferredLang by AppSettings.onlineSubPreferredLang.collectAsState()
+            val onlineSubSearchMode by AppSettings.onlineSubSearchMode.collectAsState()
 
             var isLocked by remember { mutableStateOf(false) }
-            var orientationMode by remember {
-                mutableStateOf(
-                    when (AppSettings.screenOrientation.value) {
-                        "Auto" -> "Auto-Rotate"
-                        else -> AppSettings.screenOrientation.value
-                    }
-                )
-            }
 
             // Live sync of subtitle speed, channel mixing & system bars without rebuilding ExoPlayer
             LaunchedEffect(subSpeedMilli) { subtitleSpeedAtomic.set(subSpeedMilli) }
             LaunchedEffect(audioChannelMode) { audioChannelModeAtomic.set(audioChannelMode) }
             LaunchedEffect(showSysStatusBar, showSysNavBar) { hideSystemUI() }
-            LaunchedEffect(hasResolvedVideoSize, videoWidthPx, videoHeightPx, orientationMode) {
-                applyOrientationPreference(if (orientationMode == "Auto-Rotate") "Auto" else orientationMode)
+            LaunchedEffect(hasResolvedVideoSize, videoWidthPx, videoHeightPx, naturalVideoAspect, orientationModeState, activeEngineMode, currentUriState) {
+                applyOrientationPreference(if (orientationModeState == "Auto-Rotate") "Auto" else orientationModeState)
             }
-            LaunchedEffect(translateSubsEnabled, translateSubsLang, activePrimaryCueTextState, subtitlesDisabledState) {
-                if (!translateSubsEnabled || subtitlesDisabledState || activePrimaryCueTextState.isBlank()) {
+            LaunchedEffect(hasResolvedVideoSize, videoWidthPx, videoHeightPx, lastKnownVideoRotation, isPlayingState, activeEngineMode) {
+                updatePipAspectParams()
+            }
+            // Watchdog for stalled HTTP/CDN streams on ExoPlayer in AUTO mode: switch cleanly to MPV
+            LaunchedEffect(
+                activeEngineMode,
+                isNativeBufferingState,
+                isPlayingState,
+                currentUriState,
+                perVideoEngineOverride,
+                resolvingIntentMedia,
+                activePlaybackError,
+                defaultEngineSetting
+            ) {
+                val uriStr = currentUriState?.toString().orEmpty()
+                val isAutoMode = defaultEngineSetting.equals("AUTO", ignoreCase = true) && perVideoEngineOverride == null
+                val stuckAtStart = currentPositionMsState <= 0L && !isPlayingState
+                if (activeEngineMode == PlaybackEngineMode.NATIVE &&
+                    isAutoMode &&
+                    PlaybackEngineResolver.isNetworkStreamUri(uriStr) &&
+                    isNativeBufferingState &&
+                    stuckAtStart &&
+                    !resolvingIntentMedia &&
+                    resolvingYtdlpForUri == null &&
+                    activePlaybackError == null &&
+                    nativeFallbackAttemptedForUri != uriStr
+                ) {
+                    delay(8500L)
+                    val stillStuck = exoPlayer?.let { p ->
+                        p.playbackState == Player.STATE_BUFFERING &&
+                            !p.isPlaying &&
+                            p.currentPosition <= 0L
+                    } ?: false
+                    if (isActive &&
+                        activeEngineMode == PlaybackEngineMode.NATIVE &&
+                        currentUriState?.toString() == uriStr &&
+                        stillStuck &&
+                        activePlaybackError == null &&
+                        nativeFallbackAttemptedForUri != uriStr
+                    ) {
+                        nativeFallbackAttemptedForUri = uriStr
+                        PlaybackDiagnosticsLog.warn(
+                            engine = "EXO",
+                            category = "STALL_FALLBACK",
+                            message = "ExoPlayer buffered >8.5s at 0ms on stream; switching cleanly to MPV"
+                        )
+                        Toast.makeText(
+                            this@ModernPlayerActivity,
+                            "Stream slow on Exo; switching to MPV...",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        switchEngineInternal(
+                            targetMode = PlaybackEngineMode.MPV,
+                            resumePosMs = currentPositionMsState.coerceAtLeast(0L),
+                            autoPlay = true
+                        )
+                    }
+                }
+            }
+            LaunchedEffect(
+                translateSubsEnabled,
+                folderProfileState,
+                translateSubsLang,
+                subtitleAiEnabled,
+                subtitleAiEndpoint,
+                subtitleAiModel,
+                activePrimaryCueTextState,
+                subtitlesDisabledState
+            ) {
+                val effectiveTranslateEnabled = folderProfileState?.translateSubtitles ?: translateSubsEnabled
+                if (!effectiveTranslateEnabled || subtitlesDisabledState || activePrimaryCueTextState.isBlank()) {
                     translatedCueTextState = ""
                 } else {
-                    val cueSnapshot = activePrimaryCueTextState
-                    translatedCueTextState = com.cmstudio.player.subtitle.OnlineSubtitleClient.translateCueCached(
-                        cueSnapshot,
-                        translateSubsLang
+                    val cueSnapshot = com.cmstudio.player.subtitle.OnlineSubtitleClient.sanitizeSubtitleCue(activePrimaryCueTextState)
+                    if (cueSnapshot.isBlank()) {
+                        translatedCueTextState = ""
+                    } else {
+                        val aiKey = if (subtitleAiEnabled) AppSettings.getSubtitleAiApiKey() else ""
+                        val providerTag = if (aiKey.isNotBlank()) "ai:${subtitleAiModel.ifBlank { "default" }}" else "auto"
+                        val cached = com.cmstudio.player.subtitle.OnlineSubtitleClient.peekCachedTranslation(
+                            text = cueSnapshot,
+                            targetLang = translateSubsLang,
+                            providerTag = providerTag
+                        )
+                        if (cached != null) {
+                            translatedCueTextState = cached
+                        } else {
+                            // Clear previous cue's translation immediately so stale dialogue never lingers on screen
+                            translatedCueTextState = ""
+                            val outcome = com.cmstudio.player.subtitle.OnlineSubtitleClient.translateCueSmart(
+                                text = cueSnapshot,
+                                targetLang = translateSubsLang,
+                                aiApiKey = aiKey,
+                                aiEndpoint = subtitleAiEndpoint,
+                                aiModel = subtitleAiModel
+                            )
+                            val latestClean = com.cmstudio.player.subtitle.OnlineSubtitleClient.sanitizeSubtitleCue(activePrimaryCueTextState)
+                            if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == true && latestClean == cueSnapshot) {
+                                translatedCueTextState = outcome.text
+                            }
+                        }
+                    }
+                }
+            }
+
+            LaunchedEffect(currentPositionMsState, durationMsState, isPlayingState, videoTitleState) {
+                syncplayPosMsVolatile = currentPositionMsState.coerceAtLeast(0L)
+                syncplayDurMsVolatile = durationMsState.coerceAtLeast(0L)
+                syncplayPausedVolatile = !isPlayingState
+                syncplayTitleVolatile = videoTitleState
+            }
+
+            // Watch Together (Syncplay) live state binding
+            androidx.compose.runtime.DisposableEffect(Unit) {
+                com.cmstudio.player.syncplay.SyncplayManager.init(this@ModernPlayerActivity)
+                com.cmstudio.player.syncplay.SyncplayManager.playbackStateProvider = {
+                    com.cmstudio.player.syncplay.SyncplayPlaybackState(
+                        positionSec = syncplayPosMsVolatile.coerceAtLeast(0L) / 1000.0,
+                        paused = syncplayPausedVolatile
                     )
                 }
+                com.cmstudio.player.syncplay.SyncplayManager.fileInfoProvider = {
+                    com.cmstudio.player.syncplay.SyncplayFile(
+                        durationSec = syncplayDurMsVolatile.takeIf { it > 0L }?.let { it / 1000.0 },
+                        name = syncplayTitleVolatile.ifBlank { null }
+                    )
+                }
+                com.cmstudio.player.syncplay.SyncplayManager.onRemotePause = { shouldPause ->
+                    runOnUiThread {
+                        if (activeEngineMode == PlaybackEngineMode.MPV) {
+                            if (shouldPause) MpvEngineController.pause() else MpvEngineController.play()
+                        } else {
+                            exoPlayer?.let { p -> if (shouldPause) p.pause() else p.play() }
+                        }
+                    }
+                }
+                com.cmstudio.player.syncplay.SyncplayManager.onRemoteSeek = { targetSec ->
+                    val targetMs = (targetSec * 1000.0).toLong().coerceAtLeast(0L)
+                    runOnUiThread {
+                        if (activeEngineMode == PlaybackEngineMode.MPV) {
+                            MpvEngineController.seekTo(targetMs)
+                        } else {
+                            exoPlayer?.seekTo(targetMs)
+                        }
+                        currentPositionMsState = targetMs
+                    }
+                }
+                onDispose {
+                    com.cmstudio.player.syncplay.SyncplayManager.clearPlayerBindings()
+                }
+            }
+            LaunchedEffect(videoTitleState, durationMsState) {
+                com.cmstudio.player.syncplay.SyncplayManager.updateFileInfo(
+                    com.cmstudio.player.syncplay.SyncplayFile(
+                        durationSec = durationMsState.takeIf { it > 0L }?.let { it / 1000.0 },
+                        name = videoTitleState.ifBlank { null }
+                    )
+                )
             }
 
             // Load Matroska chapters asynchronously whenever media URI or duration changes
@@ -524,7 +754,7 @@ class ModernPlayerActivity : ComponentActivity() {
             }
 
             // Sleep timer countdown + final 5s audio fade
-            LaunchedEffect(sleepTimerRemainingMsState, isPlayingState, activeEngineMode) {
+            LaunchedEffect(sleepTimerRemainingMsState > 0L, isPlayingState, activeEngineMode) {
                 while (sleepTimerRemainingMsState > 0L) {
                     delay(1000L)
                     val next = (sleepTimerRemainingMsState - 1000L).coerceAtLeast(0L)
@@ -589,14 +819,94 @@ class ModernPlayerActivity : ComponentActivity() {
                 }
             }
 
-            // Live MPV snapshot sync & MediaPlaybackService notification refresh
-            val mpvSnap by MpvEngineController.snapshot.collectAsState()
+            // Live MPV snapshot sync & MediaPlaybackService notification refresh.
+            //
+            // libmpv emits a snapshot for every time-pos tick. Collecting that raw
+            // flow as composition state recomposes the whole player at clock rate
+            // and re-runs the metadata sync below for every tick. Instead we:
+            //   1. sample the clock at ~10Hz into the dedicated PlayerProgressState
+            //      (only seekbar / time labels observe it), and
+            //   2. promote the snapshot to composition state only when something
+            //      other than the clock changes (tracks, title, dimensions, cues,
+            //      buffering, play state, errors).
+            val mpvSnapshotState = remember { mutableStateOf(MpvRuntimeSnapshot()) }
+            val mpvSnap = mpvSnapshotState.value
+
+            LaunchedEffect(activeEngineMode) {
+                if (activeEngineMode != PlaybackEngineMode.MPV) return@LaunchedEffect
+                MpvEngineController.snapshot
+                    .sample(100L)
+                    .collect { snap ->
+                        val effectivePos = if (snap.positionMs > 0L) {
+                            snap.positionMs
+                        } else if (isSwitchingEngineState && pendingResumePositionMs > 0L) {
+                            pendingResumePositionMs
+                        } else {
+                            currentPositionMsState
+                        }
+                        val effectiveDur = if (snap.durationMs > 0L) snap.durationMs else durationMsState
+                        if (!isSwitchingEngineState || snap.isFileLoaded) {
+                            isPlayingState = snap.isPlaying
+                        }
+                        currentPositionMsState = effectivePos
+                        durationMsState = effectiveDur
+                        bufferedPositionMsState = snap.bufferedMs
+                        playerProgressState.update(effectivePos, effectiveDur, snap.bufferedMs)
+                        if (chaptersState.isNotEmpty() && snap.chapters.isEmpty()) {
+                            currentChapterIndexState =
+                                chaptersState.indexOfLast { snap.positionMs >= it.startMs }
+                        }
+                        updateSecondarySubAndAbLoop(snap.positionMs)
+                        mpvMedia3Adapter?.notifyStateChanged()
+                    }
+            }
+
+            LaunchedEffect(Unit) {
+                MpvEngineController.snapshot.collect { snap ->
+                    if (mpvSnapshotState.value.uiDiffersFrom(snap)) {
+                        mpvSnapshotState.value = snap
+                    }
+                }
+            }
+
             LaunchedEffect(mpvSnap, activeEngineMode, dualSubtitlesEnabled, secondaryCuesState, chaptersState, abLoopActiveState, abLoopStartMsState, abLoopEndMsState) {
                 if (activeEngineMode == PlaybackEngineMode.MPV) {
-                    isPlayingState = mpvSnap.isPlaying
-                    currentPositionMsState = mpvSnap.positionMs
-                    durationMsState = mpvSnap.durationMs
+                    if (mpvSnap.isFileLoaded && isSwitchingEngineState) {
+                        isSwitchingEngineState = false
+                        applyAspectAndSurfaceZoom()
+                        Toast.makeText(this@ModernPlayerActivity, "Active Engine: MPV", Toast.LENGTH_SHORT).show()
+                    }
+                    val effectivePos = if (mpvSnap.positionMs > 0L) {
+                        mpvSnap.positionMs
+                    } else if (isSwitchingEngineState && pendingResumePositionMs > 0L) {
+                        pendingResumePositionMs
+                    } else {
+                        currentPositionMsState
+                    }
+                    val effectiveDur = if (mpvSnap.durationMs > 0L) {
+                        mpvSnap.durationMs
+                    } else {
+                        durationMsState
+                    }
+                    if (!isSwitchingEngineState || mpvSnap.isFileLoaded) {
+                        isPlayingState = mpvSnap.isPlaying
+                    }
+                    currentPositionMsState = effectivePos
+                    durationMsState = effectiveDur
                     bufferedPositionMsState = mpvSnap.bufferedMs
+                    playerProgressState.update(effectivePos, effectiveDur, mpvSnap.bufferedMs)
+                    if (mpvSnap.mediaTitle.isNotBlank() &&
+                        !hasExplicitIntentTitleState &&
+                        StreamTitleResolver.isOpaqueStreamToken(videoTitleState)
+                    ) {
+                        val cleanMpvTitle = StreamTitleResolver.cleanDisplayTitle(mpvSnap.mediaTitle)
+                        if (cleanMpvTitle.isNotBlank() && !StreamTitleResolver.isOpaqueStreamToken(cleanMpvTitle)) {
+                            videoTitleState = cleanMpvTitle
+                            if (queueUrisState.size == 1) {
+                                queueTitlesState = listOf(cleanMpvTitle)
+                            }
+                        }
+                    }
                     if (mpvSnap.videoWidth > 0 && mpvSnap.videoHeight > 0) {
                         val (dispW, dispH) = PlayerControlCatalog.resolveDisplayDimensions(
                             mpvSnap.videoWidth,
@@ -605,10 +915,11 @@ class ModernPlayerActivity : ComponentActivity() {
                         )
                         videoWidthPx = dispW
                         videoHeightPx = dispH
+                        lastKnownVideoRotation = mpvSnap.videoRotate
                         hasResolvedVideoSize = true
-                        naturalVideoAspect = dispW.toFloat() / dispH.toFloat()
+                        val outAspect = MpvEngineController.getVideoOutAspect()?.toFloat()
+                        naturalVideoAspect = if (outAspect != null && outAspect > 0f) outAspect else (dispW.toFloat() / dispH.toFloat())
                         resolutionTextState = "${dispW}x${dispH}"
-                        updatePipAspectParams()
                     }
                     codecNameState = mpvSnap.codecName.ifBlank { "MPV" }
                     activeDecoderNameState = mpvSnap.hwdecCurrent.ifBlank { mpvSnap.voName }
@@ -631,6 +942,7 @@ class ModernPlayerActivity : ComponentActivity() {
                     subtitlesDisabledState = mpvSnap.subtitleTracks.none { it.selected }
                     activePrimaryCueTextState = if (subtitlesDisabledState) "" else mpvSnap.currentSubText
                     if (mpvSnap.lastError != null && activePlaybackError == null) {
+                        isSwitchingEngineState = false
                         activePlaybackError = mpvSnap.lastError
                         activePlaybackErrorDetails = "Engine: libmpv\nVO: ${mpvSnap.voName}\nError: ${mpvSnap.lastError}"
                     }
@@ -639,14 +951,18 @@ class ModernPlayerActivity : ComponentActivity() {
                 }
             }
 
+            val effectiveDecoderPriority = folderProfileState?.decoderPriority?.takeIf { it != "INHERIT" } ?: decoderPriority
+            val effectiveHdrToysProfile = folderProfileState?.hdrPreset?.takeIf { it != "INHERIT" } ?: hdrToysProfile
+
             // Live MPV render/shader/audio DSP synchronization
             val renderConfig = EngineRenderConfig(
                 mpvProfile = mpvProfile,
-                decoderPriority = decoderPriority,
+                decoderPriority = effectiveDecoderPriority,
                 useGpuNext = useGpuNext,
                 useVulkan = useVulkan,
                 useYuv420p = useYuv420p,
                 hdrTonemapping = hdrTonemap,
+                hdrToysProfile = effectiveHdrToysProfile,
                 debanding = mpvDebanding,
                 debandIterations = debandIterations,
                 debandThreshold = debandThreshold,
@@ -654,23 +970,134 @@ class ModernPlayerActivity : ComponentActivity() {
                 debandGrain = debandGrain,
                 anime4kEnabled = anime4kEnabled,
                 anime4kMode = anime4kMode,
-                anime4kQuality = anime4kQuality
+                anime4kQuality = anime4kQuality,
+                anime4kDarken = anime4kDarken,
+                anime4kThin = anime4kThin,
+                anime4kDeblur = anime4kDeblur
             )
             LaunchedEffect(renderConfig, activeEngineMode) {
                 if (activeEngineMode == PlaybackEngineMode.MPV) {
                     if (MpvEngineController.needsReinitForRenderConfig(renderConfig)) {
                         val pos = currentPositionMsState.coerceAtLeast(0L)
                         val play = isPlayingState
-                        MpvEngineController.releaseEngine()
-                        loadCurrentMediaIntoMpv(this@ModernPlayerActivity, pos, play)
+                        val sv = mpvSurfaceView
+                        val ok = MpvEngineController.reinitializeForRenderConfigAsync(
+                            context = applicationContext,
+                            config = renderConfig,
+                            surface = sv?.holder?.surface,
+                            width = sv?.width ?: 0,
+                            height = sv?.height ?: 0
+                        )
+                        if (ok) {
+                            loadCurrentMediaIntoMpv(applicationContext, pos, play)
+                        } else {
+                            switchEngineInternal(PlaybackEngineMode.NATIVE, pos, play)
+                        }
                     } else {
-                        MpvEngineController.applyRenderAndShaderConfig(this@ModernPlayerActivity, renderConfig)
+                        MpvEngineController.applyRenderAndShaderConfigAsync(applicationContext, renderConfig)
                     }
+                }
+            }
+
+            LaunchedEffect(
+                activeEngineMode,
+                mpvSnap.isFileLoaded,
+                filterContrast,
+                filterBrightness,
+                filterSaturation,
+                filterGamma,
+                filterHue,
+                filterSharpness
+            ) {
+                if (activeEngineMode == PlaybackEngineMode.MPV && mpvSnap.isFileLoaded) {
+                    MpvEngineController.setVideoFilter("contrast", filterContrast)
+                    MpvEngineController.setVideoFilter("brightness", filterBrightness)
+                    MpvEngineController.setVideoFilter("saturation", filterSaturation)
+                    MpvEngineController.setVideoFilter("gamma", filterGamma)
+                    MpvEngineController.setVideoFilter("hue", filterHue)
+                    MpvEngineController.setVideoFilter("sharpen", filterSharpness)
+                } else if (activeEngineMode == PlaybackEngineMode.NATIVE) {
+                    // Exo applies the same colour filters through Media3 GPU effects.
+                    applyExoVideoFilters()
                 }
             }
 
             LaunchedEffect(audioBoostSetting, eqPresetSetting, eqCustomBandsSetting, nightCompressorSetting, audioChannelMode, volumeNormalization, volumeBoostCap, activeEngineMode) {
                 applyAudioEffects(activeAudioSessionId)
+            }
+
+            // Auto-download preferred online subtitle once per clean title/language if no matching subtitle track exists
+            LaunchedEffect(
+                autoDownloadOnlineSubs,
+                autoFetchStreamSubs,
+                onlineSubPreferredLang,
+                onlineSubSearchMode,
+                currentUriState,
+                videoTitleState,
+                durationMsState,
+                activeEngineMode,
+                mpvSnap.isFileLoaded,
+                subtitleTrackOptionsState.size
+            ) {
+                val mediaUri = currentUriState ?: return@LaunchedEffect
+                val isNetworkStream = PlaybackEngineResolver.isNetworkStreamUri(mediaUri.toString())
+                if (!autoDownloadOnlineSubs && !(autoFetchStreamSubs && isNetworkStream)) return@LaunchedEffect
+                val mediaReady = if (activeEngineMode == PlaybackEngineMode.MPV) {
+                    mpvSnap.isFileLoaded
+                } else {
+                    durationMsState > 0L
+                }
+                if (!mediaReady) return@LaunchedEffect
+
+                delay(450L)
+                val rawCandidate = videoTitleState.ifBlank { resolveDisplayName(mediaUri) }
+                val searchTitleWithExt = StreamTitleResolver.cleanSubtitleSearchQuery(rawCandidate)
+                if (searchTitleWithExt.isBlank()) return@LaunchedEffect
+                val queryTitle = searchTitleWithExt
+                    .replace(Regex("""\.(?:mp4|mkv|webm|avi|mov|flv|ts|m2ts|mpg|mpeg|m4v)$""", RegexOption.IGNORE_CASE), "")
+                    .trim()
+                if (queryTitle.length < 2 || StreamTitleResolver.isOpaqueStreamToken(queryTitle)) return@LaunchedEffect
+
+                val prefNorm = OnlineSubtitleClient.normalizeLanguageCode(onlineSubPreferredLang)
+                val prefLocaleName = if (prefNorm != "all") {
+                    Locale.forLanguageTag(prefNorm).getDisplayLanguage(Locale.ENGLISH).lowercase(Locale.ROOT)
+                } else {
+                    ""
+                }
+                val hasMatchingTrack = subtitleTrackOptionsState.any { opt ->
+                    if (opt.label.equals("Off", ignoreCase = true) || opt.label.equals("None", ignoreCase = true)) {
+                        false
+                    } else if (prefNorm == "all") {
+                        true
+                    } else {
+                        val lower = opt.label.lowercase(Locale.ROOT)
+                        Regex("""\b${Regex.escape(prefNorm)}\b""").containsMatchIn(lower) ||
+                            (prefLocaleName.length >= 3 && prefLocaleName in lower)
+                    }
+                }
+                if (hasMatchingTrack) return@LaunchedEffect
+
+                if (AppSettings.hasAttemptedAutoSubDownload(queryTitle, prefNorm)) {
+                    return@LaunchedEffect
+                }
+                AppSettings.markAutoSubDownloadAttempted(queryTitle, prefNorm)
+
+                val downloadedUri = OnlineSubtitleClient.autoDownloadBestSubtitleToCache(
+                    context = applicationContext,
+                    title = queryTitle,
+                    preferredLang = prefNorm,
+                    searchMode = onlineSubSearchMode,
+                    subdlApiKey = AppSettings.getSubdlApiKey(),
+                    wyzieApiKey = AppSettings.getWyzieApiKey()
+                )
+                if (downloadedUri != null && isActive && currentUriState == mediaUri) {
+                    attachExternalSubtitleUri(downloadedUri)
+                    Toast.makeText(
+                        this@ModernPlayerActivity,
+                        "Auto-loaded ${prefNorm.uppercase(Locale.US)} subtitle",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
 
             // Apply SubtitleView / MPV styles in real time
@@ -679,8 +1106,58 @@ class ModernPlayerActivity : ComponentActivity() {
             }
 
             // Apply Aspect Ratio, Mirror/Flip & Zoom/Pan cleanly for both engines
-            LaunchedEffect(currentAspectRatioMode, zoomScaleState, panOffsetXState, panOffsetYState, isMirroredState, isFlippedVerticalState, naturalVideoAspect, videoWidthPx, videoHeightPx, playerView, mpvSurfaceView, activeEngineMode) {
+            LaunchedEffect(
+                currentAspectRatioMode,
+                zoomScaleState,
+                panOffsetXState,
+                panOffsetYState,
+                isMirroredState,
+                isFlippedVerticalState,
+                naturalVideoAspect,
+                videoWidthPx,
+                videoHeightPx,
+                hasResolvedVideoSize,
+                mpvSnap.isFileLoaded,
+                playerView,
+                mpvSurfaceView,
+                activeEngineMode
+            ) {
                 applyAspectAndSurfaceZoom()
+            }
+
+            // Capture a real frame thumbnail once playback stabilizes for online streams
+            LaunchedEffect(currentUriState, sourceStreamUrlState, hasResolvedVideoSize, isPlayingState, activeEngineMode) {
+                val mediaUri = currentUriState ?: return@LaunchedEffect
+                val scheme = mediaUri.scheme?.lowercase(Locale.ROOT).orEmpty()
+                if (scheme !in setOf("http", "https", "rtsp", "rtmp", "udp", "rtp")) return@LaunchedEffect
+                if (!isPlayingState || !hasResolvedVideoSize) return@LaunchedEffect
+                val uriStr = mediaUri.toString()
+                val appCtx = applicationContext
+                val alreadyCaptured = withContext(Dispatchers.IO) {
+                    com.cmstudio.player.net.StreamThumbnailStore.hasCapturedFrame(appCtx, uriStr)
+                }
+                if (alreadyCaptured) return@LaunchedEffect
+                delay(2200L)
+                if (!isActive || currentUriState != mediaUri || !isPlayingState) return@LaunchedEffect
+                captureStreamThumbnailFrameIfNeeded(uriStr, sourceStreamUrlState)
+            }
+
+            // Sync playback session & resume progress back to Jellyfin / Emby servers
+            LaunchedEffect(currentUriState) {
+                val reporter = com.cmstudio.player.ui.servers.JellyfinProgressReporter.fromStreamUrl(
+                    currentUriState?.toString()
+                ) ?: return@LaunchedEffect
+                reporter.reportStart(currentPositionMsState)
+                try {
+                    while (isActive) {
+                        delay(15_000L)
+                        reporter.reportProgress(currentPositionMsState, isPaused = !isPlayingState)
+                    }
+                } finally {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                        reporter.reportStop(currentPositionMsState)
+                    }
+                }
             }
 
             // ExoPlayer Polling Loop (when NATIVE engine is active)
@@ -689,28 +1166,43 @@ class ModernPlayerActivity : ComponentActivity() {
                 while (activeEngineMode == PlaybackEngineMode.NATIVE) {
                     val player = exoPlayer
                     if (player != null) {
-                        val pos = player.currentPosition.coerceAtLeast(0L)
-                        val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+                        val rawPos = player.currentPosition.coerceAtLeast(0L)
+                        val rawDur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
                         val buf = player.bufferedPosition.coerceAtLeast(0L)
-                        currentPositionMsState = pos
-                        durationMsState = dur
+
+                        val effectivePos = if (rawPos > 0L) {
+                            rawPos
+                        } else if (isSwitchingEngineState && pendingResumePositionMs > 0L) {
+                            pendingResumePositionMs
+                        } else {
+                            currentPositionMsState
+                        }
+                        val effectiveDur = if (rawDur > 0L) {
+                            rawDur
+                        } else {
+                            durationMsState
+                        }
+
+                        currentPositionMsState = effectivePos
+                        durationMsState = effectiveDur
                         bufferedPositionMsState = buf
+                        playerProgressState.update(effectivePos, effectiveDur, buf)
                         isPlayingState = player.isPlaying
 
                         if (chaptersState.isNotEmpty()) {
-                            currentChapterIndexState = chaptersState.indexOfLast { pos >= it.startMs }
+                            currentChapterIndexState = chaptersState.indexOfLast { effectivePos >= it.startMs }
                         } else {
                             currentChapterIndexState = -1
                         }
 
-                        updateSecondarySubAndAbLoop(pos)
+                        updateSecondarySubAndAbLoop(effectivePos)
                     }
                     delay(180L)
                 }
             }
 
-            // Switch to TextureView automatically if Mirror or Vertical Flip is toggled on
-            val effectiveSurfaceType = if (isMirroredState || isFlippedVerticalState) "TEXTURE_VIEW" else videoSurfaceType
+            // Switch to TextureView automatically if Mirror or Vertical Flip is toggled on (Native ExoPlayer only)
+            val effectiveSurfaceType = computeEffectiveSurfaceType(videoSurfaceType)
 
             MpvxTheme(
                 darkTheme = effectiveDark,
@@ -722,83 +1214,110 @@ class ModernPlayerActivity : ComponentActivity() {
                 customSurfaceArgb = customSurface,
                 showCustomThemeBackdrop = false
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    key(activeEngineMode, if (activeEngineMode == PlaybackEngineMode.NATIVE) effectiveSurfaceType else "MPV_SURFACE") {
-                        if (activeEngineMode == PlaybackEngineMode.MPV) {
-                            AndroidView(
-                                factory = { ctx ->
-                                    val sv = MpvEngineController.createSurfaceView(ctx)
-                                    mpvSurfaceView = sv
-                                    if (!loadedMpvInitial) {
-                                        loadedMpvInitial = true
-                                        loadCurrentMediaIntoMpv(
-                                            ctx = ctx,
-                                            resumePosMs = pendingResumePositionMs.coerceAtLeast(0L),
-                                            autoPlay = true
-                                        )
-                                    }
-                                    sv
-                                },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            AndroidView(
-                                factory = { ctx ->
-                                    val layoutId = if (effectiveSurfaceType == "TEXTURE_VIEW") {
-                                        R.layout.activity_player_textureview
-                                    } else {
-                                        R.layout.activity_player_surfaceview
-                                    }
-                                    val pv = LayoutInflater.from(ctx).inflate(layoutId, null) as PlayerView
-                                    pv.useController = false
-                                    pv.clipChildren = true
-                                    pv.clipToPadding = true
-                                    playerView = pv
-                                    applySubtitleStyling(pv.subtitleView)
-
-                                    if (exoPlayer == null) {
-                                        createAndPreparePlayer(ctx, pv)
-                                    } else {
-                                        pv.player = exoPlayer
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(androidx.compose.ui.graphics.Color.Black)
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            FrameLayout(ctx).apply {
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                surfaceContainer = this
+                                attachActivePlaybackSurface(this, effectiveSurfaceType)
+                            }
+                        },
+                        update = { container ->
+                            surfaceContainer = container
+                            if (lastAttachedEngineMode != activeEngineMode || lastAttachedSurfaceType != effectiveSurfaceType) {
+                                attachActivePlaybackSurface(container, effectiveSurfaceType)
+                            } else {
+                                if (activeEngineMode == PlaybackEngineMode.NATIVE) {
+                                    val pv = playerView
+                                    if (pv != null) {
+                                        if (pv.player !== exoPlayer && exoPlayer != null) {
+                                            pv.player = exoPlayer
+                                        }
                                         assHandlerRef?.let { bindAssSubtitleOverlay(pv.subtitleView, it) }
-                                        pv.post { applyAspectAndSurfaceZoom() }
                                     }
-                                    pv
-                                },
-                                update = { pv ->
-                                    if (pv.player !== exoPlayer && exoPlayer != null) {
-                                        pv.player = exoPlayer
-                                    }
-                                    assHandlerRef?.let { bindAssSubtitleOverlay(pv.subtitleView, it) }
-                                },
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
+                                }
+                            }
+                        },
+                        onRelease = { container ->
+                            container.removeAllViews()
+                            surfaceContainer = null
+                            boundAssSubtitleView = null
+                            boundAssHandlerObj = null
+                            lastAttachedEngineMode = null
+                            lastAttachedSurfaceType = null
+                            val preserveForBackgroundOrConfig = !isFinishing &&
+                                (isChangingConfigurations || AppSettings.backgroundPlayback.value)
+                            if (activeEngineMode == PlaybackEngineMode.MPV) {
+                                MpvEngineController.detachSurface()
+                                if (!preserveForBackgroundOrConfig) {
+                                    MpvEngineController.enqueueEngineCommand { MpvEngineController.releaseEngine() }
+                                    loadedMpvInitial = false
+                                }
+                                mpvSurfaceView = null
+                            } else {
+                                playerView?.player = null
+                                if (!preserveForBackgroundOrConfig) {
+                                    releaseEffectsAndPlayer()
+                                }
+                                playerView = null
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    val rawStreamBuffering = if (activeEngineMode == PlaybackEngineMode.MPV) {
+                        val remoteLoading = !mpvSnap.isFileLoaded &&
+                            activePlaybackError == null &&
+                            MpvEngineController.isRemoteStreamUriString(currentUriState?.toString())
+                        mpvSnap.isBuffering || remoteLoading
+                    } else {
+                        isNativeBufferingState
+                    }
+                    var debouncedStreamBuffering by remember { mutableStateOf(false) }
+                    LaunchedEffect(rawStreamBuffering) {
+                        if (debouncedStreamBuffering == rawStreamBuffering) return@LaunchedEffect
+                        delay(
+                            if (rawStreamBuffering) BufferingDebouncePolicy.SHOW_DELAY_MS
+                            else BufferingDebouncePolicy.HIDE_DELAY_MS
+                        )
+                        debouncedStreamBuffering = rawStreamBuffering
                     }
 
                     VideoPlayerScreen(
+                        mediaUri = currentUriState,
                         videoTitle = videoTitleState,
                         isPlaying = isPlayingState,
-                        isBuffering = if (activeEngineMode == PlaybackEngineMode.MPV) mpvSnap.isBuffering else isNativeBufferingState,
+                        isBuffering = isSwitchingEngineState ||
+                            resolvingYtdlpForUri != null ||
+                            debouncedStreamBuffering,
                         currentPositionMs = currentPositionMsState,
                         durationMs = durationMsState,
                         bufferedPositionMs = bufferedPositionMsState,
+                        progressState = playerProgressState,
                         isHwDecoder = isHwDecoderState,
                         decoderPriority = decoderPriority,
                         activeDecoderName = activeDecoderNameState,
                         isLocked = isLocked,
                         isInPipMode = isInPipState,
-                        orientationMode = orientationMode,
+                        orientationMode = orientationModeState,
                         onToggleOrientation = {
-                            val next = when (orientationMode) {
+                            val next = when (orientationModeState) {
                                 "Auto-Rotate", "Auto" -> "Landscape"
                                 "Landscape" -> "Portrait"
                                 else -> "Auto-Rotate"
                             }
-                            orientationMode = next
+                            orientationModeState = next
                             applyOrientationPreference(if (next == "Auto-Rotate") "Auto" else next)
                         },
-                        activeEngine = activeEngineMode.id,
+                        activeEngine = if (activeEngineMode == PlaybackEngineMode.MPV) "MPV" else "Native",
                         onEngineSwitch = { targetEngineId ->
                             switchEngineLive(PlaybackEngineMode.fromId(targetEngineId))
                         },
@@ -854,22 +1373,35 @@ class ModernPlayerActivity : ComponentActivity() {
                         secondarySubtitleText = activeSecondarySubTextState,
                         secondarySubtitleTitle = secondarySubTitleState,
                         translatedSubtitleText = translatedCueTextState,
+                        primarySubtitleText = activePrimaryCueTextState,
                         onSelectVideoQualityTrack = { g, t -> selectTrack(C.TRACK_TYPE_VIDEO, g, t) },
                         onResetVideoQualityAuto = { resetVideoQualityToAuto() },
                         onSelectAudioTrack = { g, t -> selectTrack(C.TRACK_TYPE_AUDIO, g, t) },
-                        onRequestExternalAudioFile = { audioPickerLauncher.launch(arrayOf("audio/*", "*/*")) },
+                        onRequestExternalAudioFile = {
+                            runCatching { audioPickerLauncher.launch(arrayOf("audio/*", "*/*")) }
+                                .onFailure { Toast.makeText(this@ModernPlayerActivity, "No file picker available", Toast.LENGTH_SHORT).show() }
+                        },
                         onSelectSubtitleTrack = { g, t -> selectTrack(C.TRACK_TYPE_TEXT, g, t) },
                         onSelectSecondarySubtitleTrack = { sub -> selectSecondarySubtitleOption(sub) },
                         onDisableSubtitles = { disableTrackType(C.TRACK_TYPE_TEXT) },
-                        onRequestSubtitleFile = { subtitlePickerLauncher.launch(arrayOf("*/*")) },
+                        onRequestSubtitleFile = {
+                            runCatching { subtitlePickerLauncher.launch(arrayOf("*/*")) }
+                                .onFailure { Toast.makeText(this@ModernPlayerActivity, "No file picker available", Toast.LENGTH_SHORT).show() }
+                        },
                         onAttachExternalSubtitleUri = { subUri -> attachExternalSubtitleUri(subUri) },
-                        onRequestSecondarySubtitleFile = { secondarySubtitlePickerLauncher.launch(arrayOf("*/*")) },
+                        onRequestSecondarySubtitleFile = {
+                            runCatching { secondarySubtitlePickerLauncher.launch(arrayOf("*/*")) }
+                                .onFailure { Toast.makeText(this@ModernPlayerActivity, "No file picker available", Toast.LENGTH_SHORT).show() }
+                        },
                         onClearSecondarySubtitle = {
                             secondaryCuesState = emptyList()
                             activeSecondarySubTextState = ""
                             secondarySubTitleState = ""
                         },
-                        onRequestCustomSubtitleFont = { customFontPickerLauncher.launch(arrayOf("*/*")) },
+                        onRequestCustomSubtitleFont = {
+                            runCatching { customFontPickerLauncher.launch(arrayOf("*/*")) }
+                                .onFailure { Toast.makeText(this@ModernPlayerActivity, "No file picker available", Toast.LENGTH_SHORT).show() }
+                        },
                         onClearCustomSubtitleFont = { AppSettings.setSubtitleCustomFont("", "System Default") },
                         onSubtitleDelayChange = { ms ->
                             subtitleDelayAtomic.set(ms)
@@ -935,25 +1467,36 @@ class ModernPlayerActivity : ComponentActivity() {
                             Toast.makeText(this@ModernPlayerActivity, toastText, Toast.LENGTH_SHORT).show()
                         },
                         onPlayPauseClick = {
+                            val pausedAfter: Boolean
                             if (activeEngineMode == PlaybackEngineMode.MPV) {
                                 if (MpvEngineController.snapshot.value.isEnded) {
                                     MpvEngineController.seekTo(0L)
                                     MpvEngineController.play()
+                                    pausedAfter = false
                                 } else {
+                                    pausedAfter = MpvEngineController.snapshot.value.isPlaying
                                     MpvEngineController.togglePlayPause()
                                 }
                             } else {
-                                exoPlayer?.let { p ->
-                                    if (p.isPlaying) {
-                                        p.pause()
-                                    } else {
-                                        p.volume = 1.0f
-                                        if (p.playbackState == Player.STATE_ENDED) p.seekTo(0L)
-                                        if (p.playbackState == Player.STATE_IDLE) p.prepare()
-                                        p.play()
+                                val p = exoPlayer
+                                if (p != null && p.isPlaying) {
+                                    p.pause()
+                                    pausedAfter = true
+                                } else {
+                                    p?.let {
+                                        it.volume = 1.0f
+                                        if (it.playbackState == Player.STATE_ENDED) it.seekTo(0L)
+                                        if (it.playbackState == Player.STATE_IDLE) it.prepare()
+                                        it.play()
                                     }
+                                    pausedAfter = false
                                 }
                             }
+                            com.cmstudio.player.syncplay.SyncplayManager.updatePlayerState(
+                                positionSec = currentPositionMsState.coerceAtLeast(0L) / 1000.0,
+                                paused = pausedAfter,
+                                doSeek = null
+                            )
                         },
                         onPreviousTrack = { jumpToQueueIndex(currentQueueIndexState - 1) },
                         onNextTrack = { jumpToQueueIndex(currentQueueIndexState + 1) },
@@ -966,11 +1509,17 @@ class ModernPlayerActivity : ComponentActivity() {
                                 exoPlayer?.seekTo(target)
                             }
                             currentPositionMsState = target
+                            com.cmstudio.player.syncplay.SyncplayManager.updatePlayerState(
+                                positionSec = target / 1000.0,
+                                paused = !isPlayingState,
+                                doSeek = true
+                            )
                         },
                         onFrameStep = { stepSign -> stepFrames(stepSign) },
                         onToggleDecoder = {
                             val next = when (decoderPriority) {
-                                "AUTO" -> "HW_ONLY"
+                                "AUTO" -> "HW_COPY"
+                                "HW_COPY" -> "HW_ONLY"
                                 "HW_ONLY" -> "SW_PREFER"
                                 else -> "AUTO"
                             }
@@ -1050,6 +1599,7 @@ class ModernPlayerActivity : ComponentActivity() {
                         },
                         onVolumeChange = { volPct -> applyVolumeAndBoost(volPct) },
                         onCaptureScreenshot = { captureLosslessScreenshot() },
+                        onDownloadStream = { triggerCurrentStreamDownload() },
                         onRetryPlayback = { rebuildAndPrepareAtCurrentPos() },
                         onSwitchToSoftwareAndRetry = { switchDecoderPriorityAndRebuild("SW_PREFER") },
                         onPipClick = { enterPiPMode() },
@@ -1066,6 +1616,44 @@ class ModernPlayerActivity : ComponentActivity() {
                             }
                         }
                     )
+                }
+            }
+        }
+    }
+
+    private fun extractMediaDimensionsAndOrientation(ctx: Context, uri: Uri) {
+        val appCtx = ctx.applicationContext
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
+                if (scheme == "http" || scheme == "https" || scheme == "rtsp" || scheme == "rtmp") {
+                    return@runCatching
+                }
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(appCtx, uri)
+                    val rotStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                    val widthStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                    val heightStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                    val rot = rotStr?.toIntOrNull() ?: 0
+                    val rawW = widthStr?.toIntOrNull() ?: 0
+                    val rawH = heightStr?.toIntOrNull() ?: 0
+                    if (rawW > 0 && rawH > 0) {
+                        val (dispW, dispH) = PlayerControlCatalog.resolveDisplayDimensions(rawW, rawH, rot)
+                        withContext(Dispatchers.Main) {
+                            lastKnownVideoRotation = rot
+                            if (!hasResolvedVideoSize || (videoWidthPx == 0 && videoHeightPx == 0)) {
+                                videoWidthPx = dispW
+                                videoHeightPx = dispH
+                                naturalVideoAspect = dispW.toFloat() / dispH.toFloat()
+                                hasResolvedVideoSize = true
+                                resolutionTextState = "${dispW}x${dispH}"
+                                applyOrientationPreference(if (orientationModeState == "Auto-Rotate") "Auto" else orientationModeState)
+                            }
+                        }
+                    }
+                } finally {
+                    runCatching { retriever.release() }
                 }
             }
         }
@@ -1098,61 +1686,70 @@ class ModernPlayerActivity : ComponentActivity() {
             return
         }
 
+        val queueToken = intent.getStringExtra("queue_token")
+        val tokenEntries = queueToken?.let { QueueTransferStore.getQueue(it) }
+            ?.takeIf { it.first.isNotEmpty() }
         val urisExtra = intent.getStringArrayListExtra("queue_uris")
         val titlesExtra = intent.getStringArrayListExtra("queue_titles")
-        if (!urisExtra.isNullOrEmpty()) {
+        val rawExplicitTitle = listOfNotNull(
+            intent.getStringExtra("video_title"),
+            intent.getStringExtra("title"),
+            intent.getStringExtra("name"),
+            intent.getStringExtra("filename"),
+            intent.getStringExtra(Intent.EXTRA_TITLE),
+            intent.getStringExtra(Intent.EXTRA_SUBJECT)
+        ).firstOrNull { it.isNotBlank() }?.trim()
+        val initialResolvedTitle = StreamTitleResolver.resolveBestTitle(
+            explicitTitle = rawExplicitTitle,
+            uriString = extractedUri.toString(),
+            contentDisposition = null,
+            fallback = "Video"
+        )
+        hasExplicitIntentTitleState = !rawExplicitTitle.isNullOrBlank() &&
+            !StreamTitleResolver.isOpaqueStreamToken(rawExplicitTitle)
+        if (tokenEntries != null) {
+            queueUrisState = tokenEntries.first
+            queueTitlesState = tokenEntries.second
+            currentQueueIndexState = intent.getIntExtra("queue_index", 0).coerceIn(0, tokenEntries.first.lastIndex)
+        } else if (!urisExtra.isNullOrEmpty()) {
             queueUrisState = urisExtra
-            queueTitlesState = titlesExtra ?: urisExtra.map { resolveTitleFromUri(Uri.parse(it), null) }
+            queueTitlesState = titlesExtra ?: urisExtra.map { raw ->
+                StreamTitleResolver.resolveBestTitle(null, raw, null, fallback = "Video")
+            }
             currentQueueIndexState = intent.getIntExtra("queue_index", 0).coerceIn(0, urisExtra.lastIndex)
         } else {
-            val resolvedTitle = resolveTitleFromUri(extractedUri, intent.getStringExtra("video_title"))
             queueUrisState = listOf(extractedUri.toString())
-            queueTitlesState = listOf(resolvedTitle)
+            queueTitlesState = listOf(initialResolvedTitle)
             currentQueueIndexState = 0
         }
 
+        val isSameUri = currentUriState?.toString() == extractedUri.toString()
+        val uriChanged = !isSameUri
+        if (!isSameUri) {
+            lastResolvedIsLandscape = null
+        }
+        probedMimeTypeState = null
         currentUriState = extractedUri
-        videoTitleState = resolveTitleFromUri(extractedUri, intent.getStringExtra("video_title"))
+        extractMediaDimensionsAndOrientation(this, extractedUri)
+        videoTitleState = initialResolvedTitle
         PlaybackDiagnosticsLog.info(
             engine = "PLAYER",
             category = "OPEN",
             message = "Opening '${videoTitleState}' (${extractedUri.scheme ?: "file"})"
         )
         val rawScheme = extractedUri.scheme?.lowercase(Locale.ROOT).orEmpty()
-        if (rawScheme in setOf("smb", "ftp", "sftp")) {
-            lifecycleScope.launch(Dispatchers.IO) {
-                val shares = AppSettings.networkShares.value
-                val rawStr = extractedUri.toString()
-                val matched = shares.firstOrNull { rawStr.startsWith(it.baseUrl, ignoreCase = true) }
-                    ?: shares.firstOrNull {
-                        it.protocol.equals(rawScheme, ignoreCase = true) &&
-                            !extractedUri.host.isNullOrBlank() &&
-                            it.baseUrl.contains(extractedUri.host!!, ignoreCase = true)
-                    }
-                val shareCfg = matched ?: com.cmstudio.player.ui.model.NetworkShareConfig(
-                    id = "intent_${rawScheme}",
-                    name = extractedUri.host ?: "Remote",
-                    protocol = rawScheme.uppercase(Locale.ROOT),
-                    baseUrl = rawStr
-                )
-                val pwd = matched?.let { AppSettings.getNetworkSharePassword(it.id) }.orEmpty()
-                val resolved = runCatching {
-                    NetworkBrowserClient.resolvePlaybackUrl(shareCfg, rawStr, pwd)
-                }.getOrDefault(rawStr)
-                if (resolved != rawStr && currentUriState?.toString() == rawStr) {
-                    withContext(Dispatchers.Main) {
-                        currentUriState = Uri.parse(resolved)
-                        if (activeEngineMode == PlaybackEngineMode.MPV) {
-                            loadedMpvInitial = true
-                            loadCurrentMediaIntoMpv(this@ModernPlayerActivity, pendingResumePositionMs.coerceAtLeast(0L), autoPlay = true)
-                        } else {
-                            exoPlayer?.let { p -> prepareCurrentMediaOnPlayer(p, pendingResumePositionMs.coerceAtLeast(0L)) }
-                        }
-                    }
+        val parsedHeaders = linkedMapOf<String, String>()
+        intent.getStringExtra("http_headers_json")?.takeIf { it.isNotBlank() }?.let { rawJson ->
+            runCatching {
+                val obj = org.json.JSONObject(rawJson)
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.optString(k)
+                    if (k.isNotBlank() && v.isNotBlank()) parsedHeaders[k] = v
                 }
             }
         }
-        val parsedHeaders = linkedMapOf<String, String>()
         intent.extras?.let { extras ->
             parsedHeaders.putAll(LaunchHeaders.read(extras, "headers"))
         }
@@ -1163,6 +1760,21 @@ class ModernPlayerActivity : ComponentActivity() {
         if (extraAuth.isNotEmpty()) parsedHeaders["Authorization"] = extraAuth
         if (extraReferer.isNotEmpty()) parsedHeaders["Referer"] = extraReferer
         intentHttpHeadersState = parsedHeaders
+        sourceStreamUrlState = intent.getStringExtra("source_stream_url")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: extractedUri.toString()
+        val fHint = intent.getStringExtra("folder_id")
+            ?: intent.getStringExtra("folder_path")
+            ?: intent.getStringExtra("folder_name")
+        val matchedFolderProfile = AppSettings.resolveFolderProfileForMedia(extractedUri.toString(), fHint)
+        folderProfileState = matchedFolderProfile
+        if (matchedFolderProfile != null && matchedFolderProfile.speed > 0f && !isSameUri) {
+            currentSpeedState = matchedFolderProfile.speed
+        }
+        val artExtra = intent.getStringExtra("stream_artwork_url")?.trim()?.takeIf { it.isNotEmpty() }
+        streamArtworkUrlState = artExtra
+        if (artExtra != null) {
+            com.cmstudio.player.net.StreamThumbnailStore.registerArtwork(applicationContext, extractedUri.toString(), artExtra)
+        }
         if (parsedHeaders.isNotEmpty()) {
             com.cmstudio.player.ui.network.NetworkPlaybackHeaders.registerForUrl(extractedUri.toString(), parsedHeaders)
         }
@@ -1175,37 +1787,173 @@ class ModernPlayerActivity : ComponentActivity() {
         panOffsetXState = 0f
         panOffsetYState = 0f
         droppedFramesTotalState = 0
+        hasResolvedVideoSize = false
+        videoWidthPx = 0
+        videoHeightPx = 0
+        lastKnownVideoRotation = 0
+        naturalVideoAspect = 16f / 9f
 
         val explicitPos = intent.getLongExtra("start_position_ms", -1L)
-        pendingResumePositionMs = when {
-            explicitPos >= 0L -> explicitPos
-            AppSettings.rememberPosition.value -> PlaybackHistoryBridge.savedPositionFor(this, extractedUri)
-            else -> 0L
-        }
+        pendingResumePositionMs = explicitPos.coerceAtLeast(0L)
 
         // Merge local sibling sidecar subtitles + third-party launcher intent subtitles (`subs` / `subs.enable`)
         val intentSubs = parseLaunchSubtitles(intent.extras)
-        addedSubtitles = (discoverSidecarSubtitles(extractedUri) + intentSubs).distinctBy { it.uri }
+        addedSubtitles = intentSubs
+
+        val intentExtraAudios = mutableListOf<Uri>()
+        intent.getStringExtra("extra_audio_uri")?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            runCatching { Uri.parse(raw) }.getOrNull()?.let { intentExtraAudios += it }
+        }
+        intent.getStringArrayListExtra("extra_audio_uris")?.forEach { raw ->
+            runCatching { Uri.parse(raw.trim()) }.getOrNull()?.let { u ->
+                if (u !in intentExtraAudios) intentExtraAudios += u
+            }
+        }
+        addedExternalAudioUris = intentExtraAudios
+        resolvingYtdlpForUri = null
+        nativeFallbackAttemptedForUri = null
 
         perVideoEngineOverride = AppSettings.getVideoEngineOverride(extractedUri.toString())
         loadedMpvInitial = false
         val nextMode = resolveEffectiveEngineForCurrentMedia()
-        if (rebuildPlayer) {
-            if (nextMode != activeEngineMode) {
-                switchEngineInternal(nextMode, pendingResumePositionMs.coerceAtLeast(0L), autoPlay = true)
-            } else if (activeEngineMode == PlaybackEngineMode.MPV) {
-                loadedMpvInitial = true
-                loadCurrentMediaIntoMpv(this, pendingResumePositionMs.coerceAtLeast(0L), autoPlay = true)
-            } else {
-                val pv = playerView
-                if (exoPlayer != null) {
-                    prepareCurrentMediaOnPlayer(exoPlayer!!, pendingResumePositionMs)
-                } else if (pv != null) {
-                    createAndPreparePlayer(this, pv)
-                }
-            }
-        } else {
+        if (!rebuildPlayer) {
             activeEngineMode = nextMode
+        }
+
+        intentIoJob?.cancel()
+        val prepGen = ++mediaPrepGeneration
+        val needsRemoteResolution = rawScheme in setOf("smb", "ftp", "sftp")
+        resolvingIntentMedia = needsRemoteResolution
+        val appCtx = applicationContext
+        intentIoJob = lifecycleScope.launch {
+            val prep = withContext(Dispatchers.IO) {
+                val rawStr = extractedUri.toString()
+                var effectiveUri: Uri = extractedUri
+                if (needsRemoteResolution) {
+                    val shares = AppSettings.networkShares.value
+                    val matched = shares.firstOrNull { rawStr.startsWith(it.baseUrl, ignoreCase = true) }
+                        ?: shares.firstOrNull {
+                            it.protocol.equals(rawScheme, ignoreCase = true) &&
+                                !extractedUri.host.isNullOrBlank() &&
+                                it.baseUrl.contains(extractedUri.host!!, ignoreCase = true)
+                        }
+                    val shareCfg = matched ?: com.cmstudio.player.ui.model.NetworkShareConfig(
+                        id = "intent_${rawScheme}",
+                        name = extractedUri.host ?: "Remote",
+                        protocol = rawScheme.uppercase(Locale.ROOT),
+                        baseUrl = rawStr
+                    )
+                    val pwd = matched?.let { AppSettings.getNetworkSharePassword(it.id) }.orEmpty()
+                    val resolved = runCatching {
+                        NetworkBrowserClient.resolvePlaybackUrl(shareCfg, rawStr, pwd)
+                    }.getOrDefault(rawStr)
+                    if (resolved != rawStr) {
+                        runCatching { Uri.parse(resolved) }.getOrNull()?.let { effectiveUri = it }
+                    }
+                }
+                val probe = if (rawScheme == "http" || rawScheme == "https") {
+                    StreamProbeClient.probeHttpStream(effectiveUri.toString(), parsedHeaders)
+                } else {
+                    null
+                }
+                if (!probe?.icyLogo.isNullOrBlank()) {
+                    streamArtworkUrlState = probe!!.icyLogo
+                    com.cmstudio.player.net.StreamThumbnailStore.registerArtwork(appCtx, effectiveUri.toString(), probe.icyLogo)
+                    com.cmstudio.player.net.StreamThumbnailStore.registerArtwork(appCtx, extractedUri.toString(), probe.icyLogo)
+                }
+                val titleFromUri = StreamTitleResolver.resolveBestTitle(
+                    explicitTitle = rawExplicitTitle?.takeUnless { StreamTitleResolver.isOpaqueStreamToken(it) },
+                    uriString = probe?.resolvedUrl ?: effectiveUri.toString(),
+                    contentDisposition = probe?.suggestedFilename,
+                    fallback = resolveTitleFromUri(effectiveUri, rawExplicitTitle),
+                    icyName = probe?.icyName
+                )
+                val sidecarSubs = discoverSidecarSubtitles(effectiveUri)
+                val savedResume = if (explicitPos < 0L && AppSettings.rememberPosition.value) {
+                    PlaybackHistoryBridge.savedPositionForAsync(appCtx, effectiveUri)
+                } else {
+                    null
+                }
+                Triple(effectiveUri, Pair(titleFromUri, probe?.inferredMimeType), Pair(sidecarSubs, savedResume))
+            }
+            if (!isActive || prepGen != mediaPrepGeneration) return@launch
+            val (effectiveUri, titleAndMime, subAndPos) = prep
+            val (titleFromUri, probedMime) = titleAndMime
+            val (sidecarSubs, savedResume) = subAndPos
+            resolvingIntentMedia = false
+            if (probedMime != null) {
+                probedMimeTypeState = probedMime
+            }
+            currentUriState = effectiveUri
+            videoTitleState = titleFromUri
+            if (queueUrisState.size == 1 && tokenEntries == null && urisExtra.isNullOrEmpty()) {
+                queueTitlesState = listOf(titleFromUri)
+            }
+            addedSubtitles = (sidecarSubs + intentSubs).distinctBy { it.uri }
+            if (savedResume != null) {
+                pendingResumePositionMs = savedResume
+            }
+            val effectiveMode = resolveEffectiveEngineForCurrentMedia()
+            val needsReloadMedia = effectiveUri != extractedUri || needsRemoteResolution || sidecarSubs.isNotEmpty()
+            if (rebuildPlayer || effectiveMode != activeEngineMode) {
+                if (effectiveMode != activeEngineMode) {
+                    switchEngineInternal(effectiveMode, pendingResumePositionMs.coerceAtLeast(0L), autoPlay = true)
+                } else if (activeEngineMode == PlaybackEngineMode.MPV) {
+                    loadedMpvInitial = true
+                    loadCurrentMediaIntoMpv(appCtx, pendingResumePositionMs.coerceAtLeast(0L), autoPlay = true)
+                } else {
+                    val pv = playerView
+                    if (exoPlayer != null) {
+                        prepareCurrentMediaOnPlayer(exoPlayer!!, pendingResumePositionMs)
+                    } else if (pv != null) {
+                        createAndPreparePlayer(appCtx, pv)
+                    }
+                }
+            } else if (needsReloadMedia) {
+                if (activeEngineMode == PlaybackEngineMode.MPV) {
+                    loadedMpvInitial = true
+                    loadCurrentMediaIntoMpv(appCtx, pendingResumePositionMs.coerceAtLeast(0L), autoPlay = true)
+                } else {
+                    exoPlayer?.let { p ->
+                        prepareCurrentMediaOnPlayer(p, pendingResumePositionMs)
+                    }
+                }
+            } else if (savedResume != null && savedResume > 0L) {
+                if (activeEngineMode == PlaybackEngineMode.MPV) {
+                    // A different URI always needs a fresh loadfile: the engine may
+                    // still hold the previous video (background/PiP handoff).
+                    if (uriChanged || !MpvEngineController.snapshot.value.isFileLoaded) {
+                        loadedMpvInitial = true
+                        loadCurrentMediaIntoMpv(appCtx, savedResume, autoPlay = true)
+                    } else {
+                        MpvEngineController.seekTo(savedResume)
+                    }
+                } else {
+                    exoPlayer?.let { p ->
+                        if (uriChanged || p.playbackState == Player.STATE_IDLE) {
+                            prepareCurrentMediaOnPlayer(p, savedResume)
+                        } else {
+                            p.seekTo(savedResume)
+                        }
+                    }
+                }
+                pendingResumePositionMs = -1L
+            } else if (probedMime != null && activeEngineMode == PlaybackEngineMode.NATIVE) {
+                exoPlayer?.let { p ->
+                    val alreadyInferred = PlaybackEngineResolver.inferStreamingMimeType(effectiveUri.toString())
+                    val shouldReloadWithProbe = p.playbackState == Player.STATE_IDLE ||
+                        (probedMime != alreadyInferred && !hasResolvedVideoSize && !p.isPlaying && currentPositionMsState <= 0L)
+                    if (shouldReloadWithProbe) {
+                        prepareCurrentMediaOnPlayer(p, pendingResumePositionMs)
+                    }
+                }
+            } else if (activeEngineMode == PlaybackEngineMode.MPV &&
+                !loadedMpvInitial &&
+                (uriChanged || !MpvEngineController.snapshot.value.isFileLoaded)
+            ) {
+                loadedMpvInitial = true
+                loadCurrentMediaIntoMpv(appCtx, pendingResumePositionMs.coerceAtLeast(0L), autoPlay = true)
+            }
         }
     }
 
@@ -1227,6 +1975,14 @@ class ModernPlayerActivity : ComponentActivity() {
         return if (activeEngineMode == PlaybackEngineMode.MPV) mpvMedia3Adapter else exoPlayer
     }
 
+    private fun computeEffectiveSurfaceType(videoSurfaceType: String = AppSettings.videoSurfaceType.value): String {
+        return when {
+            activeEngineMode == PlaybackEngineMode.MPV -> "MPV_SURFACE"
+            isMirroredState || isFlippedVerticalState -> "TEXTURE_VIEW"
+            else -> videoSurfaceType
+        }
+    }
+
     private fun switchEngineLive(requested: PlaybackEngineMode) {
         val uriStr = currentUriState?.toString()
         if (requested == PlaybackEngineMode.AUTO) {
@@ -1238,7 +1994,7 @@ class ModernPlayerActivity : ComponentActivity() {
             if (!uriStr.isNullOrBlank()) AppSettings.setVideoEngineOverride(uriStr, requested)
         }
         val effective = resolveEffectiveEngineForCurrentMedia()
-        if (effective == activeEngineMode) {
+        if (effective == activeEngineMode && activePlaybackError == null) {
             Toast.makeText(this, "Engine preference updated (${requested.shortLabel})", Toast.LENGTH_SHORT).show()
             return
         }
@@ -1253,110 +2009,288 @@ class ModernPlayerActivity : ComponentActivity() {
             category = "ENGINE",
             message = "Switching playback engine to ${targetMode.shortLabel} at ${resumePosMs}ms"
         )
+        isSwitchingEngineState = true
+        pendingAutoPlayOnSwitch = autoPlay
         activePlaybackError = null
         activePlaybackErrorDetails = null
         isNativeBufferingState = false
+        resolvingYtdlpForUri = null
+        activeDecoderNameState = ""
+        codecNameState = if (targetMode == PlaybackEngineMode.MPV) "MPV" else "ExoPlayer"
+        isHwDecoderState = AppSettings.decoderPriority.value != "SW_PREFER"
+        hasResolvedVideoSize = false
+        videoWidthPx = 0
+        videoHeightPx = 0
+
+        val resumePos = resumePosMs.coerceAtLeast(0L)
+        pendingResumePositionMs = resumePos
+        currentPositionMsState = resumePos
+        playerProgressState.update(resumePos, durationMsState, bufferedPositionMsState)
+        Toast.makeText(this, "Switching to ${targetMode.shortLabel}...", Toast.LENGTH_SHORT).show()
+
+        // Completely release and detach previous player/surface to eliminate duplicate screens/surfaces
+        mpvLoadJob?.cancel()
         if (targetMode == PlaybackEngineMode.MPV) {
             MediaPlaybackService.detachVideoPlayer(this, exoPlayer)
+            playerView?.player = null
             releaseEffectsAndPlayer()
             playerView = null
-            pendingResumePositionMs = resumePosMs
             loadedMpvInitial = false
             activeEngineMode = PlaybackEngineMode.MPV
+
+            val appCtx = applicationContext
+            mpvLoadJob = lifecycleScope.launch {
+                val ok = MpvEngineController.ensureInitializedAsync(appCtx, AppSettings.currentEngineRenderConfig())
+                if (!isActive || activeEngineMode != PlaybackEngineMode.MPV) return@launch
+                if (!ok) {
+                    isSwitchingEngineState = false
+                    Toast.makeText(this@ModernPlayerActivity, "MPV backend unavailable; using Native ExoPlayer", Toast.LENGTH_SHORT).show()
+                    activeEngineMode = PlaybackEngineMode.NATIVE
+                }
+                val effSurfaceType = computeEffectiveSurfaceType()
+                hideSystemUI()
+                surfaceContainer?.let { container ->
+                    attachActivePlaybackSurface(container, effSurfaceType)
+                }
+            }
         } else {
             MediaPlaybackService.detachVideoPlayer(this, mpvMedia3Adapter)
             MpvEngineController.pause()
             MpvEngineController.detachSurface()
+            MpvEngineController.enqueueEngineCommand { MpvEngineController.releaseEngine() }
             mpvSurfaceView = null
-            pendingResumePositionMs = resumePosMs
+            loadedMpvInitial = false
             activeEngineMode = PlaybackEngineMode.NATIVE
-            playerView?.let { pv -> createAndPreparePlayer(this, pv, startPosOverride = resumePosMs) }
+            val effSurfaceType = computeEffectiveSurfaceType()
+            hideSystemUI()
+            surfaceContainer?.let { container ->
+                attachActivePlaybackSurface(container, effSurfaceType)
+            }
         }
+    }
+
+    private fun attachActivePlaybackSurface(container: FrameLayout, surfaceType: String) {
+        if (lastAttachedEngineMode == activeEngineMode &&
+            lastAttachedSurfaceType == surfaceType &&
+            container.childCount > 0
+        ) {
+            return
+        }
+
+        container.setBackgroundColor(Color.BLACK)
+        container.clipChildren = true
+        container.clipToPadding = true
+        container.removeAllViews()
+
+        if (lastAttachedEngineMode == PlaybackEngineMode.MPV && activeEngineMode != PlaybackEngineMode.MPV) {
+            MpvEngineController.detachSurface()
+            MpvEngineController.enqueueEngineCommand { MpvEngineController.releaseEngine() }
+            mpvSurfaceView = null
+            loadedMpvInitial = false
+        } else if (lastAttachedEngineMode == PlaybackEngineMode.NATIVE && activeEngineMode != PlaybackEngineMode.NATIVE) {
+            playerView?.player = null
+            releaseEffectsAndPlayer()
+            playerView = null
+        }
+
+        lastAttachedEngineMode = activeEngineMode
+        lastAttachedSurfaceType = surfaceType
+
         if (activeEngineMode == PlaybackEngineMode.MPV) {
-            // loadCurrentMediaIntoMpv will also run cleanly in AndroidView factory once surface is ready;
-            // pre-initialize now to catch device fallback early before showing an empty SurfaceView.
-            val ok = MpvEngineController.ensureInitialized(this, AppSettings.currentEngineRenderConfig())
-            if (!ok) {
-                Toast.makeText(this, "MPV backend unavailable here; using Native ExoPlayer", Toast.LENGTH_SHORT).show()
-                activeEngineMode = PlaybackEngineMode.NATIVE
-            } else if (!loadedMpvInitial) {
+            playerView?.player = null
+            playerView = null
+            val sv = MpvEngineController.createSurfaceView(container.context) {
+                if (!loadedMpvInitial && !resolvingIntentMedia) {
+                    loadedMpvInitial = true
+                    loadCurrentMediaIntoMpv(
+                        ctx = container.context,
+                        resumePosMs = pendingResumePositionMs.coerceAtLeast(0L),
+                        autoPlay = pendingAutoPlayOnSwitch
+                    )
+                }
+                applyAspectAndSurfaceZoom()
+            }
+            sv.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                if ((right - left) != (oldRight - oldLeft) || (bottom - top) != (oldBottom - oldTop)) {
+                    if (mpvSurfaceView === sv && activeEngineMode == PlaybackEngineMode.MPV) {
+                        applyAspectAndSurfaceZoom()
+                    }
+                }
+            }
+            mpvSurfaceView = sv
+            container.addView(
+                sv,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            // Kick off the media load immediately instead of waiting solely for the
+            // SurfaceHolder callback. MpvEngineController.loadMedia() safely defers the
+            // native `loadfile` until the surface is attached, so this guarantees playback
+            // even when the surface arrives late (slow layout, engine switch, rotation).
+            if (!loadedMpvInitial) {
                 loadedMpvInitial = true
-                loadCurrentMediaIntoMpv(this, resumePosMs, autoPlay)
+                loadCurrentMediaIntoMpv(
+                    ctx = container.context,
+                    resumePosMs = pendingResumePositionMs.coerceAtLeast(0L),
+                    autoPlay = pendingAutoPlayOnSwitch
+                )
+            }
+            sv.post {
+                if (mpvSurfaceView === sv && activeEngineMode == PlaybackEngineMode.MPV) {
+                    applyAspectAndSurfaceZoom()
+                }
+            }
+        } else {
+            MpvEngineController.detachSurface()
+            mpvSurfaceView = null
+            loadedMpvInitial = false
+
+            val layoutId = if (surfaceType == "TEXTURE_VIEW") {
+                R.layout.activity_player_textureview
+            } else {
+                R.layout.activity_player_surfaceview
+            }
+            val pv = LayoutInflater.from(container.context).inflate(layoutId, container, false) as PlayerView
+            pv.useController = false
+            pv.setBackgroundColor(Color.TRANSPARENT)
+            pv.setShutterBackgroundColor(Color.TRANSPARENT)
+            pv.clipChildren = true
+            pv.clipToPadding = false
+            pv.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)?.apply {
+                clipChildren = false
+                clipToPadding = false
+                clipToOutline = false
+                setBackgroundColor(Color.TRANSPARENT)
+                addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                    if ((right - left) != (oldRight - oldLeft) || (bottom - top) != (oldBottom - oldTop)) {
+                        if (playerView === pv && activeEngineMode == PlaybackEngineMode.NATIVE) {
+                            applyAspectAndSurfaceZoom()
+                        }
+                    }
+                }
+            }
+            playerView = pv
+            applySubtitleStyling(pv.subtitleView)
+
+            container.addView(
+                pv,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            applyAspectAndSurfaceZoom()
+
+            createAndPreparePlayer(
+                container.context,
+                pv,
+                startPosOverride = pendingResumePositionMs.takeIf { it >= 0L },
+                autoPlay = pendingAutoPlayOnSwitch
+            )
+            pv.post {
+                if (playerView === pv && activeEngineMode == PlaybackEngineMode.NATIVE) {
+                    applyAspectAndSurfaceZoom()
+                }
             }
         }
     }
 
     private fun loadCurrentMediaIntoMpv(ctx: Context, resumePosMs: Long, autoPlay: Boolean) {
+        if (resolvingIntentMedia) return
         val targetUri = currentUriState ?: return
-        hasResolvedVideoSize = false
-        videoWidthPx = 0
-        videoHeightPx = 0
         activePlaybackError = null
         activePlaybackErrorDetails = null
+        val appCtx = ctx.applicationContext
         val renderCfg = AppSettings.currentEngineRenderConfig()
-        val ok = MpvEngineController.ensureInitialized(ctx, renderCfg)
-        if (!ok) {
-            Toast.makeText(this, "MPV failed to start; falling back to Native ExoPlayer", Toast.LENGTH_SHORT).show()
-            activeEngineMode = PlaybackEngineMode.NATIVE
-            return
-        }
-        MpvEngineController.setOnPlaybackEndedListener {
-            if (sleepTimerUntilEndState) {
-                sleepTimerUntilEndState = false
-                persistCurrentPlayback()
-                return@setOnPlaybackEndedListener
+        val subsSnapshot = if (AppSettings.subtitlesEnabled.value) addedSubtitles.map { it.uri } else emptyList()
+        val audioSnapshot = addedExternalAudioUris.toList()
+        mpvLoadJob?.cancel()
+        mpvLoadJob = lifecycleScope.launch {
+            val ok = MpvEngineController.ensureInitializedAsync(appCtx, renderCfg)
+            if (!isActive || currentUriState != targetUri || activeEngineMode != PlaybackEngineMode.MPV) return@launch
+            if (!ok) {
+                isSwitchingEngineState = false
+                Toast.makeText(this@ModernPlayerActivity, "MPV failed to start; falling back to Native ExoPlayer", Toast.LENGTH_SHORT).show()
+                MpvEngineController.detachSurface()
+                mpvSurfaceView = null
+                loadedMpvInitial = false
+                activeEngineMode = PlaybackEngineMode.NATIVE
+                surfaceContainer?.let { container ->
+                    attachActivePlaybackSurface(container, computeEffectiveSurfaceType())
+                }
+                return@launch
             }
-            if (AppSettings.playerRepeatMode.value == "OFF" &&
-                AppSettings.autoPlayNext.value &&
-                queueUrisState.size > 1
-            ) {
-                if (AppSettings.playerShuffleMode.value) {
-                    val nextIdx = (queueUrisState.indices - currentQueueIndexState).randomOrNull()
-                    if (nextIdx != null) {
-                        jumpToQueueIndex(nextIdx)
-                        return@setOnPlaybackEndedListener
+            MpvEngineController.setOnPlaybackEndedListener {
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    if (sleepTimerUntilEndState) {
+                        sleepTimerUntilEndState = false
+                        persistCurrentPlayback()
+                        return@runOnUiThread
                     }
-                } else if (currentQueueIndexState < queueUrisState.lastIndex) {
-                    jumpToQueueIndex(currentQueueIndexState + 1)
-                    return@setOnPlaybackEndedListener
+                    if (AppSettings.playerRepeatMode.value == "OFF" &&
+                        AppSettings.autoPlayNext.value &&
+                        queueUrisState.size > 1
+                    ) {
+                        if (AppSettings.playerShuffleMode.value) {
+                            val nextIdx = (queueUrisState.indices - currentQueueIndexState).randomOrNull()
+                            if (nextIdx != null) {
+                                jumpToQueueIndex(nextIdx)
+                                return@runOnUiThread
+                            }
+                        } else if (currentQueueIndexState < queueUrisState.lastIndex) {
+                            jumpToQueueIndex(currentQueueIndexState + 1)
+                            return@runOnUiThread
+                        }
+                    }
+                    persistCurrentPlayback()
+                    if (AppSettings.closeAfterEndOfPlayback.value && AppSettings.playerRepeatMode.value == "OFF") {
+                        finish()
+                    }
                 }
             }
-            persistCurrentPlayback()
-            if (AppSettings.closeAfterEndOfPlayback.value && AppSettings.playerRepeatMode.value == "OFF") {
-                finish()
+            val activeHeaders = linkedMapOf<String, String>().apply {
+                putAll(com.cmstudio.player.ui.network.NetworkPlaybackHeaders.getHeadersForUrl(targetUri.toString()))
+                putAll(intentHttpHeadersState)
             }
+            MpvEngineController.loadMediaAsync(
+                context = appCtx,
+                uri = targetUri,
+                startPositionMs = resumePosMs,
+                headers = activeHeaders,
+                speed = currentSpeedState,
+                pitchCorrection = AppSettings.audioPitchCorrection.value,
+                fastSeek = AppSettings.fastSeekKeyframes.value,
+                repeatMode = AppSettings.playerRepeatMode.value,
+                initialSubUris = subsSnapshot,
+                initialAudioUris = audioSnapshot,
+                autoPlay = autoPlay
+            )
+            if (!isActive || currentUriState != targetUri || activeEngineMode != PlaybackEngineMode.MPV) return@launch
+            applySubtitleStyling(null)
+            MpvEngineController.setAudioDelayMs(audioDelayAtomic.get())
+            MpvEngineController.setSubtitleDelayMs(subtitleDelayAtomic.get())
+            MpvEngineController.setSubtitleSpeedMilli(subtitleSpeedAtomic.get())
+            val bands = EqualizerPresetsCatalog.bandsForPreset(AppSettings.eqPreset.value, AppSettings.eqCustomBandsDb.value)
+            MpvEngineController.applyAudioEffects(
+                boostPct = AppSettings.audioBoost.value,
+                eqBandsDb = bands,
+                channelMode = AppSettings.audioChannelMode.value,
+                nightCompressor = AppSettings.nightModeCompressor.value,
+                normalizeVolume = AppSettings.volumeNormalization.value,
+                boostCapPct = AppSettings.volumeBoostCapPct.value
+            )
+            MpvEngineController.setVideoFilter("contrast", AppSettings.filterContrast.value)
+            MpvEngineController.setVideoFilter("brightness", AppSettings.filterBrightness.value)
+            MpvEngineController.setVideoFilter("saturation", AppSettings.filterSaturation.value)
+            MpvEngineController.setVideoFilter("gamma", AppSettings.filterGamma.value)
+            MpvEngineController.setVideoFilter("hue", AppSettings.filterHue.value)
+            MpvEngineController.setVideoFilter("sharpen", AppSettings.filterSharpness.value)
+            applyAspectAndSurfaceZoom()
+            mpvMedia3Adapter?.notifyStateChanged()
         }
-        val activeHeaders = linkedMapOf<String, String>().apply {
-            putAll(com.cmstudio.player.ui.network.NetworkPlaybackHeaders.getHeadersForUrl(targetUri.toString()))
-            putAll(intentHttpHeadersState)
-        }
-        MpvEngineController.loadMedia(
-            context = ctx,
-            uri = targetUri,
-            startPositionMs = resumePosMs,
-            headers = activeHeaders,
-            speed = currentSpeedState,
-            pitchCorrection = AppSettings.audioPitchCorrection.value,
-            fastSeek = AppSettings.fastSeekKeyframes.value,
-            repeatMode = AppSettings.playerRepeatMode.value,
-            initialSubUris = if (AppSettings.subtitlesEnabled.value) addedSubtitles.map { it.uri } else emptyList(),
-            autoPlay = autoPlay
-        )
-        applySubtitleStyling(null)
-        MpvEngineController.setAudioDelayMs(audioDelayAtomic.get())
-        MpvEngineController.setSubtitleDelayMs(subtitleDelayAtomic.get())
-        MpvEngineController.setSubtitleSpeedMilli(subtitleSpeedAtomic.get())
-        val bands = EqualizerPresetsCatalog.bandsForPreset(AppSettings.eqPreset.value, AppSettings.eqCustomBandsDb.value)
-        MpvEngineController.applyAudioEffects(
-            boostPct = AppSettings.audioBoost.value,
-            eqBandsDb = bands,
-            channelMode = AppSettings.audioChannelMode.value,
-            nightCompressor = AppSettings.nightModeCompressor.value,
-            normalizeVolume = AppSettings.volumeNormalization.value,
-            boostCapPct = AppSettings.volumeBoostCapPct.value
-        )
-        applyAspectAndSurfaceZoom()
-        mpvMedia3Adapter?.notifyStateChanged()
     }
 
     private fun updateSecondarySubAndAbLoop(pos: Long) {
@@ -1385,6 +2319,11 @@ class ModernPlayerActivity : ComponentActivity() {
 
     private fun bindAssSubtitleOverlay(subtitleView: SubtitleView?, handler: AssHandler) {
         subtitleView ?: return
+        if (boundAssSubtitleView === subtitleView && boundAssHandlerObj === handler) {
+            return
+        }
+        boundAssSubtitleView = subtitleView
+        boundAssHandlerObj = handler
         for (i in subtitleView.childCount - 1 downTo 0) {
             if (subtitleView.getChildAt(i) is AssSubtitleView) {
                 subtitleView.removeViewAt(i)
@@ -1393,10 +2332,40 @@ class ModernPlayerActivity : ComponentActivity() {
         subtitleView.withAssSupport(handler)
     }
 
-    private fun createAndPreparePlayer(ctx: Context, pv: PlayerView, startPosOverride: Long? = null) {
+    private fun applyExoVideoFilters(player: ExoPlayer? = exoPlayer) {
+        val target = player ?: return
+        val effects = ExoVideoFilterEffects.build(
+            contrast = AppSettings.filterContrast.value,
+            brightness = AppSettings.filterBrightness.value,
+            saturation = AppSettings.filterSaturation.value,
+            gamma = AppSettings.filterGamma.value,
+            hue = AppSettings.filterHue.value,
+            sharpness = AppSettings.filterSharpness.value
+        )
+        // HDR / Dolby Vision streams can reject the GL effect pipeline on some
+        // devices; fall back to an unfiltered picture instead of breaking playback.
+        runCatching { target.setVideoEffects(effects) }
+            .onFailure { error ->
+                PlaybackDiagnosticsLog.warn(
+                    engine = "EXO",
+                    category = "VIDEO_FILTERS",
+                    message = "setVideoEffects failed: ${error.message}"
+                )
+                runCatching { target.setVideoEffects(emptyList()) }
+            }
+    }
+
+    private fun createAndPreparePlayer(
+        ctx: Context,
+        pv: PlayerView,
+        startPosOverride: Long? = null,
+        autoPlay: Boolean = true
+    ) {
+        val appCtx = ctx.applicationContext
+        pv.player = null
         releaseEffectsAndPlayer()
 
-        val selector = DefaultTrackSelector(ctx).apply {
+        val selector = DefaultTrackSelector(appCtx).apply {
             setParameters(
                 buildUponParameters()
                     .setPreferredAudioLanguage(AppSettings.audioLanguage.value.takeUnless { it == "Auto" })
@@ -1433,6 +2402,7 @@ class ModernPlayerActivity : ComponentActivity() {
                 else parserFactory.create(format)
         }
         val defaultExtractors = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS)
             .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE)
         val extractorsFactory = WebmVttExtractorsFactory(
@@ -1440,60 +2410,114 @@ class ModernPlayerActivity : ComponentActivity() {
             combinedSubtitleParserFactory
         ).withAssMkvSupport(assParserFactory, assHandler)
 
-        val extMode = when (AppSettings.decoderPriority.value) {
+        val extMode = when (MpvBackendOptions.normalizeDecoderPriority(AppSettings.decoderPriority.value)) {
             "HW_ONLY" -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+            "HW_COPY" -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
             "SW_PREFER" -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
             else -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
         }
 
         @Suppress("WrongConstant")
         val renderersFactory = DelayRenderersFactory(
-            ctx,
+            appCtx,
             subtitleDelayAtomic,
             subtitleSpeedAtomic,
             audioDelayAtomic,
             audioChannelModeAtomic
         )
             .setExtensionRendererMode(extMode)
-            .setMapDV7ToHevc(AppSettings.autoRoutingDolbyVision.value)
+            .setMapDV7ToHevc(AppSettings.mapDv7ToHevc.value)
             .withAssSupport(assHandler)
 
-        val httpFactory = DataSource.Factory {
-            val activeHeaders = linkedMapOf<String, String>().apply {
-                putAll(com.cmstudio.player.ui.network.NetworkPlaybackHeaders.getHeadersForUrl(currentUriState?.toString()))
-                putAll(intentHttpHeadersState)
-            }
-            val ua = activeHeaders.entries
-                .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
-                ?.value
-                ?.takeIf { it.isNotBlank() }
-                ?: "MPVXPlayer/1.0"
-            DefaultHttpDataSource.Factory()
-                .setAllowCrossProtocolRedirects(true)
-                .setUserAgent(ua)
-                .apply {
-                    val reqHeaders = activeHeaders.filterKeys { !it.equals("User-Agent", ignoreCase = true) }
-                    if (reqHeaders.isNotEmpty()) setDefaultRequestProperties(reqHeaders)
+        val activeIntentHeaders = intentHttpHeadersState
+        val responsePrepGen = mediaPrepGeneration
+        val baseUa = activeIntentHeaders.entries
+            .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+            ?.value
+            ?.takeIf { it.isNotBlank() }
+            ?: AppSettings.ytdlCustomUserAgent.value.takeIf { it.isNotBlank() }
+            ?: "MPVX Player/2.0"
+        val httpFactory = MpvxOkHttpDataSource.Factory(
+            callFactory = MpvxOkHttpDataSource.clientForTimeout(AppSettings.networkTimeoutSec.value),
+            userAgent = baseUa,
+            perUriHeadersProvider = { reqUrl ->
+                linkedMapOf<String, String>().apply {
+                    AppSettings.ytdlCustomReferer.value.takeIf { it.isNotBlank() }?.let { put("Referer", it) }
+                    putAll(activeIntentHeaders)
+                    putAll(com.cmstudio.player.ui.network.NetworkPlaybackHeaders.getHeadersForUrl(reqUrl))
                 }
-                .createDataSource()
+            },
+            onResponseMetadata = { finalUrl, contentType, contentDisposition ->
+                runOnUiThread {
+                    if (isDestroyed || mediaPrepGeneration != responsePrepGen) return@runOnUiThread
+                    if (probedMimeTypeState == null) {
+                        StreamProbeClient.sniffContainerMime(ByteArray(0), contentType, finalUrl)?.let { sniffed ->
+                            probedMimeTypeState = sniffed
+                            val uriInferred = PlaybackEngineResolver.inferStreamingMimeType(currentUriState?.toString())
+                            if (uriInferred == null &&
+                                (sniffed == MimeTypes.APPLICATION_M3U8 || sniffed == MimeTypes.APPLICATION_MPD) &&
+                                activeEngineMode == PlaybackEngineMode.NATIVE &&
+                                !hasResolvedVideoSize &&
+                                currentPositionMsState <= 0L
+                            ) {
+                                exoPlayer?.let { p ->
+                                    if (!p.isPlaying) {
+                                        prepareCurrentMediaOnPlayer(p, pendingResumePositionMs)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!hasExplicitIntentTitleState && StreamTitleResolver.isOpaqueStreamToken(videoTitleState)) {
+                        val better = StreamTitleResolver.resolveBestTitle(
+                            explicitTitle = null,
+                            uriString = finalUrl,
+                            contentDisposition = contentDisposition,
+                            fallback = videoTitleState
+                        )
+                        if (better.isNotBlank() &&
+                            better != videoTitleState &&
+                            !StreamTitleResolver.isOpaqueStreamToken(better)
+                        ) {
+                            videoTitleState = better
+                            if (queueUrisState.size == 1) {
+                                queueTitlesState = listOf(better)
+                            }
+                        }
+                    }
+                }
+            }
+        ).apply {
+            val defaultExtra = activeIntentHeaders.filterKeys { !it.equals("User-Agent", ignoreCase = true) }
+            if (defaultExtra.isNotEmpty()) setDefaultRequestProperties(defaultExtra)
         }
         val mediaSourceFactory = DefaultMediaSourceFactory(
-            DefaultDataSource.Factory(ctx, httpFactory),
+            DefaultDataSource.Factory(appCtx, httpFactory),
             extractorsFactory
-        ).setSubtitleParserFactory(combinedSubtitleParserFactory)
+        )
+            .setSubtitleParserFactory(combinedSubtitleParserFactory)
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
         activeMediaSourceFactory = mediaSourceFactory
+        activeCachedMediaSourceFactory = DefaultMediaSourceFactory(
+            MpvxMedia3Cache.buildCachedDataSourceFactory(appCtx, httpFactory),
+            extractorsFactory
+        )
+            .setSubtitleParserFactory(combinedSubtitleParserFactory)
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
 
         val bandwidthMeter = NetworkSpeed(
-            androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(ctx).build()
+            androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.Builder(appCtx).build()
         ).also { networkSpeedMonitor = it }
+        val bufPlay = AppSettings.bufferForPlaybackMs.value.coerceIn(250, 10000)
+        val bufRebuffer = AppSettings.bufferForPlaybackAfterRebufferMs.value.coerceIn(500, 20000)
+        val safeMinBuf = maxOf(AppSettings.minBufferMs.value.coerceAtLeast(1500), bufPlay, bufRebuffer)
+        val safeMaxBuf = maxOf(AppSettings.maxBufferMs.value.coerceAtLeast(5000), safeMinBuf)
         val loadControl = PatientLoadControl(
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(
-                    AppSettings.minBufferMs.value.coerceAtLeast(1500),
-                    AppSettings.maxBufferMs.value.coerceAtLeast(5000),
-                    AppSettings.bufferForPlaybackMs.value.coerceIn(250, 10000),
-                    AppSettings.bufferForPlaybackAfterRebufferMs.value.coerceIn(500, 20000)
-                )
+                .setBufferDurationsMs(safeMinBuf, safeMaxBuf, bufPlay, bufRebuffer)
+                .setBackBuffer(10_000, false)
+                .setTargetBufferBytes(128 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
         )
 
@@ -1502,13 +2526,15 @@ class ModernPlayerActivity : ComponentActivity() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
 
-        val player = ExoPlayer.Builder(ctx, renderersFactory)
+        val player = ExoPlayer.Builder(appCtx, renderersFactory)
             .setTrackSelector(selector)
             .setMediaSourceFactory(mediaSourceFactory)
             .setBandwidthMeter(bandwidthMeter)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .setStuckBufferingDetectionTimeoutMs(Int.MAX_VALUE)
             .setSeekParameters(
                 if (AppSettings.fastSeekKeyframes.value) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT
             )
@@ -1524,6 +2550,61 @@ class ModernPlayerActivity : ComponentActivity() {
 
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
+                isNativeBufferingState = false
+                if (activeEngineMode != PlaybackEngineMode.NATIVE || isDestroyed) return
+                val failedUriStr = currentUriState?.toString().orEmpty()
+                val causeNames = PlaybackEngineRecoveryPolicy.collectCauseChainNames(error)
+                val decision = PlaybackEngineRecoveryPolicy.classifyNativeError(
+                    errorCodeName = error.errorCodeName,
+                    causeClassNames = causeNames,
+                    hasExternalAudioTracks = addedExternalAudioUris.isNotEmpty(),
+                    isNetworkStream = PlaybackEngineResolver.isNetworkStreamUri(failedUriStr)
+                )
+                if (decision == NativeRecoveryDecision.LIVE_WINDOW_RECOVER) {
+                    PlaybackDiagnosticsLog.warn(
+                        engine = "EXO",
+                        category = "LIVE_RECOVER",
+                        message = "Live broadcast window drifted; seeking to live edge"
+                    )
+                    activePlaybackError = null
+                    isNativeBufferingState = true
+                    player.seekToDefaultPosition()
+                    player.prepare()
+                    player.playWhenReady = true
+                    return
+                }
+                if (decision == NativeRecoveryDecision.RETRY_WITHOUT_EXTERNAL_AUDIO) {
+                    PlaybackDiagnosticsLog.warn(
+                        engine = "EXO",
+                        category = "AUDIO_RETRY",
+                        message = "External audio merge failed (${error.errorCodeName}); retrying main video"
+                    )
+                    addedExternalAudioUris = emptyList()
+                    prepareCurrentMediaOnPlayer(player, currentPositionMsState.coerceAtLeast(0L), autoPlay = true)
+                    return
+                }
+                val shouldAutoFallbackToMpv = perVideoEngineOverride == null &&
+                    decision == NativeRecoveryDecision.FALLBACK_TO_MPV &&
+                    nativeFallbackAttemptedForUri != failedUriStr
+                if (shouldAutoFallbackToMpv) {
+                    nativeFallbackAttemptedForUri = failedUriStr
+                    PlaybackDiagnosticsLog.warn(
+                        engine = "EXO",
+                        category = "AUTO_FALLBACK",
+                        message = "${error.errorCodeName}; retrying stream cleanly in MPV"
+                    )
+                    Toast.makeText(
+                        this@ModernPlayerActivity,
+                        "Switching to MPV for stream compatibility...",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    switchEngineInternal(
+                        targetMode = PlaybackEngineMode.MPV,
+                        resumePosMs = currentPositionMsState.coerceAtLeast(0L),
+                        autoPlay = true
+                    )
+                    return
+                }
                 isPlayingState = false
                 activePlaybackError = PlaybackError.plainly(this@ModernPlayerActivity, error)
                 PlaybackDiagnosticsLog.error(
@@ -1541,6 +2622,15 @@ class ModernPlayerActivity : ComponentActivity() {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isNativeBufferingState = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_READY && isSwitchingEngineState) {
+                    isSwitchingEngineState = false
+                    pv.post {
+                        if (playerView === pv && activeEngineMode == PlaybackEngineMode.NATIVE) {
+                            applyAspectAndSurfaceZoom()
+                        }
+                    }
+                    Toast.makeText(this@ModernPlayerActivity, "Active Engine: Native (ExoPlayer)", Toast.LENGTH_SHORT).show()
+                }
                 if (playbackState == Player.STATE_ENDED) {
                     if (sleepTimerUntilEndState) {
                         sleepTimerUntilEndState = false
@@ -1569,22 +2659,44 @@ class ModernPlayerActivity : ComponentActivity() {
                 }
             }
 
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying && isSwitchingEngineState) {
+                    isSwitchingEngineState = false
+                }
+            }
+
+            override fun onRenderedFirstFrame() {
+                if (isSwitchingEngineState) {
+                    isSwitchingEngineState = false
+                }
+                pv.post {
+                    if (playerView === pv && activeEngineMode == PlaybackEngineMode.NATIVE) {
+                        applyAspectAndSurfaceZoom()
+                    }
+                }
+            }
+
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     @Suppress("DEPRECATION")
-                    val unappliedRot = videoSize.unappliedRotationDegrees
-                    val (dispW, dispH) = PlayerControlCatalog.resolveDisplayDimensions(
-                        videoSize.width,
-                        videoSize.height,
-                        unappliedRot
+                    val (dispW, dispH, displayAspect) = PlayerGeometryMath.resolveExoVideoSizeDisplayAspect(
+                        width = videoSize.width,
+                        height = videoSize.height,
+                        unappliedRotationDegrees = videoSize.unappliedRotationDegrees,
+                        pixelWidthHeightRatio = videoSize.pixelWidthHeightRatio
                     )
                     videoWidthPx = dispW
                     videoHeightPx = dispH
                     hasResolvedVideoSize = true
-                    naturalVideoAspect = (dispW.toFloat() / dispH.toFloat()) *
-                        (if (dispW != videoSize.width && videoSize.pixelWidthHeightRatio > 0f) 1f / videoSize.pixelWidthHeightRatio else videoSize.pixelWidthHeightRatio)
+                    naturalVideoAspect = displayAspect
                     resolutionTextState = "${dispW}x${dispH}"
                     updatePipAspectParams()
+                    applyOrientationPreference(if (orientationModeState == "Auto-Rotate") "Auto" else orientationModeState)
+                    pv.post {
+                        if (playerView === pv && activeEngineMode == PlaybackEngineMode.NATIVE) {
+                            applyAspectAndSurfaceZoom()
+                        }
+                    }
                 }
             }
 
@@ -1604,6 +2716,22 @@ class ModernPlayerActivity : ComponentActivity() {
                     .filter { it.isNotEmpty() }
                     .joinToString("\n")
                 activePrimaryCueTextState = joined
+            }
+
+            override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
+                // Update title from ExoPlayer stream metadata when it was an opaque token
+                if (!hasExplicitIntentTitleState && StreamTitleResolver.isOpaqueStreamToken(videoTitleState)) {
+                    val metaTitle = mediaMetadata.title?.toString()?.trim().orEmpty()
+                    if (metaTitle.isNotBlank() && !StreamTitleResolver.isOpaqueStreamToken(metaTitle)) {
+                        val cleaned = StreamTitleResolver.cleanDisplayTitle(metaTitle)
+                        if (cleaned.isNotBlank()) {
+                            videoTitleState = cleaned
+                            if (queueUrisState.size == 1) {
+                                queueTitlesState = listOf(cleaned)
+                            }
+                        }
+                    }
+                }
             }
         })
 
@@ -1633,21 +2761,36 @@ class ModernPlayerActivity : ComponentActivity() {
                 format: Format,
                 decoderReuseEvaluation: DecoderReuseEvaluation?
             ) {
-                codecNameState = format.sampleMimeType
-                    ?.substringAfter('/')
-                    ?.uppercase(Locale.US)
-                    ?: "Video"
-                if (format.width > 0 && format.height > 0) {
+                codecNameState = when (format.sampleMimeType?.lowercase(Locale.US)) {
+                    MimeTypes.VIDEO_H264 -> "H.264"
+                    MimeTypes.VIDEO_H265 -> "H.265"
+                    MimeTypes.VIDEO_DOLBY_VISION -> "Dolby Vision"
+                    MimeTypes.VIDEO_AV1 -> "AV1"
+                    MimeTypes.VIDEO_VP9 -> "VP9"
+                    MimeTypes.VIDEO_VP8 -> "VP8"
+                    else -> format.sampleMimeType
+                        ?.substringAfter('/')
+                        ?.uppercase(Locale.US)
+                        ?: "Video"
+                }
+                if (format.rotationDegrees != 0) {
+                    lastKnownVideoRotation = format.rotationDegrees
+                }
+                if (!hasResolvedVideoSize && format.width > 0 && format.height > 0) {
                     val (dispW, dispH) = PlayerControlCatalog.resolveDisplayDimensions(
                         format.width,
                         format.height,
                         format.rotationDegrees
                     )
+                    val sar = format.pixelWidthHeightRatio.takeIf { it.isFinite() && it > 0f } ?: 1f
+                    val swapped = ((format.rotationDegrees % 180 + 180) % 180) == 90
+                    val baseAspect = dispW.toFloat() / dispH.toFloat()
                     videoWidthPx = dispW
                     videoHeightPx = dispH
                     hasResolvedVideoSize = true
-                    naturalVideoAspect = dispW.toFloat() / dispH.toFloat()
+                    naturalVideoAspect = if (swapped) baseAspect / sar else baseAspect * sar
                     resolutionTextState = "${dispW}x${dispH}"
+                    applyOrientationPreference(if (orientationModeState == "Auto-Rotate") "Auto" else orientationModeState)
                 }
                 if (format.frameRate > 1f && format.frameRate != Format.NO_VALUE.toFloat()) {
                     detectedFpsState = format.frameRate
@@ -1705,6 +2848,7 @@ class ModernPlayerActivity : ComponentActivity() {
         })
 
         exoPlayer = player
+        applyExoVideoFilters(player)
         assHandler.init(player)
         pv.player = player
         bindAssSubtitleOverlay(pv.subtitleView, assHandler)
@@ -1713,30 +2857,108 @@ class ModernPlayerActivity : ComponentActivity() {
 
     private fun prepareCurrentMediaOnPlayer(player: ExoPlayer, resumePosMs: Long, autoPlay: Boolean = true) {
         val targetUri = currentUriState ?: return
-        hasResolvedVideoSize = false
-        videoWidthPx = 0
-        videoHeightPx = 0
+        val targetStr = targetUri.toString()
+        if (YtdlpManager.isYtdlCandidateUrl(targetStr) && resolvingYtdlpForUri != targetStr) {
+            resolvingYtdlpForUri = targetStr
+            isNativeBufferingState = true
+            lifecycleScope.launch {
+                val resolved = YtdlpManager.extractMediaFormats(
+                    context = applicationContext,
+                    url = targetStr,
+                    cookiesPath = AppSettings.ytdlCookiesPath.value,
+                    userAgent = AppSettings.ytdlCustomUserAgent.value,
+                    referer = AppSettings.ytdlCustomReferer.value
+                ).getOrNull()
+                if (resolvingYtdlpForUri == targetStr) {
+                    resolvingYtdlpForUri = null
+                }
+                if (isDestroyed || exoPlayer !== player || currentUriState?.toString() != targetStr) {
+                    return@launch
+                }
+                if (resolved != null && resolved.defaultVideoUrl.isNotBlank()) {
+                    if (resolved.title.isNotBlank()) {
+                        videoTitleState = resolved.title
+                    }
+                    if (resolved.thumbnailUrl.isNotBlank()) {
+                        streamArtworkUrlState = resolved.thumbnailUrl
+                        com.cmstudio.player.net.StreamThumbnailStore.registerArtwork(applicationContext, targetStr, resolved.thumbnailUrl)
+                        com.cmstudio.player.net.StreamThumbnailStore.registerArtwork(applicationContext, resolved.defaultVideoUrl, resolved.thumbnailUrl)
+                    }
+                    sourceStreamUrlState = targetStr
+                    val resolvedUri = Uri.parse(resolved.defaultVideoUrl)
+                    currentUriState = resolvedUri
+                    if (!resolved.defaultAudioUrl.isNullOrBlank()) {
+                        val audioUri = Uri.parse(resolved.defaultAudioUrl)
+                        addedExternalAudioUris = addedExternalAudioUris.filterNot { it == audioUri } + audioUri
+                    }
+                    if (resolved.httpHeaders.isNotEmpty()) {
+                        intentHttpHeadersState = resolved.httpHeaders
+                        com.cmstudio.player.ui.network.NetworkPlaybackHeaders.registerForUrl(
+                            resolvedUri.toString(),
+                            resolved.httpHeaders
+                        )
+                        resolved.defaultAudioUrl?.let { audioUrl ->
+                            com.cmstudio.player.ui.network.NetworkPlaybackHeaders.registerForUrl(
+                                audioUrl,
+                                resolved.httpHeaders
+                            )
+                        }
+                    }
+                    prepareCurrentMediaOnPlayer(player, resumePosMs, autoPlay)
+                } else {
+                    isNativeBufferingState = false
+                    Toast.makeText(
+                        this@ModernPlayerActivity,
+                        "Web stream resolved via MPV extractor",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    switchEngineInternal(PlaybackEngineMode.MPV, resumePosMs, autoPlay)
+                }
+            }
+            return
+        }
+        if (!hasResolvedVideoSize) {
+            videoWidthPx = 0
+            videoHeightPx = 0
+        }
         activePlaybackError = null
+        isNativeBufferingState = PlaybackEngineResolver.isNetworkStreamUri(targetStr)
+        val sanitizedMime = PlaybackEngineResolver.sanitizeDeclaredMimeType(probedMimeTypeState, targetStr)
         val builder = MediaItem.Builder().setUri(targetUri)
+        sanitizedMime?.let { inferredMime ->
+            builder.setMimeType(inferredMime)
+        }
         if (addedSubtitles.isNotEmpty()) {
             builder.setSubtitleConfigurations(addedSubtitles)
         }
         val mainItem = builder.build()
-        val factory = activeMediaSourceFactory
-        if (addedExternalAudioUris.isNotEmpty() && factory != null) {
-            val videoSource = factory.createMediaSource(mainItem)
+        val bypassCache = PlaybackEngineResolver.shouldBypassStreamDiskCache(targetStr, sanitizedMime)
+        val selectedFactory = if (bypassCache) {
+            activeMediaSourceFactory
+        } else {
+            activeCachedMediaSourceFactory ?: activeMediaSourceFactory
+        }
+        if (addedExternalAudioUris.isNotEmpty() && selectedFactory != null) {
+            val videoSource = selectedFactory.createMediaSource(mainItem)
             val audioSources = addedExternalAudioUris.map { audioUri ->
-                factory.createMediaSource(MediaItem.fromUri(audioUri))
+                val audioBuilder = MediaItem.Builder().setUri(audioUri)
+                PlaybackEngineResolver.inferStreamingMimeType(audioUri.toString())?.let { audioMime ->
+                    audioBuilder.setMimeType(audioMime)
+                }
+                selectedFactory.createMediaSource(audioBuilder.build())
             }
-            val merged = MergingMediaSource(videoSource, *audioSources.toTypedArray())
+            val merged = MergingMediaSource(true, true, videoSource, *audioSources.toTypedArray())
             player.setMediaSource(merged)
+        } else if (selectedFactory != null && !bypassCache) {
+            player.setMediaSource(selectedFactory.createMediaSource(mainItem))
         } else {
             player.setMediaItem(mainItem)
         }
         player.prepare()
-        if (resumePosMs > 1500L) {
+        if (resumePosMs > 0L) {
             player.seekTo(resumePosMs)
         }
+        pendingResumePositionMs = -1L
         player.playWhenReady = autoPlay
     }
 
@@ -1767,29 +2989,70 @@ class ModernPlayerActivity : ComponentActivity() {
 
     private fun jumpToQueueIndex(targetIndex: Int) {
         if (targetIndex !in queueUrisState.indices) return
+        val nextUri = runCatching { Uri.parse(queueUrisState[targetIndex]) }.getOrNull() ?: return
         persistCurrentPlayback()
         currentQueueIndexState = targetIndex
-        val nextUri = Uri.parse(queueUrisState[targetIndex])
         currentUriState = nextUri
-        videoTitleState = queueTitlesState.getOrNull(targetIndex) ?: resolveTitleFromUri(nextUri, null)
+        resolvingYtdlpForUri = null
+        nativeFallbackAttemptedForUri = null
+        probedMimeTypeState = null
+        intentHttpHeadersState = emptyMap()
+        sourceStreamUrlState = nextUri.toString()
+        streamArtworkUrlState = null
+        hasResolvedVideoSize = false
+        videoWidthPx = 0
+        videoHeightPx = 0
+        lastKnownVideoRotation = 0
+        naturalVideoAspect = 16f / 9f
+        extractMediaDimensionsAndOrientation(this, nextUri)
+        val queueTitle = queueTitlesState.getOrNull(targetIndex)?.takeIf { it.isNotBlank() }
+        videoTitleState = queueTitle ?: nextUri.lastPathSegment?.takeIf { it.isNotBlank() } ?: "Video"
         abLoopActiveState = false
         abLoopStartMsState = -1L
         abLoopEndMsState = -1L
         droppedFramesTotalState = 0
-        addedSubtitles = discoverSidecarSubtitles(nextUri)
+        addedSubtitles = emptyList()
         addedExternalAudioUris = emptyList()
         activePrimaryCueTextState = ""
         translatedCueTextState = ""
+        if (!com.cmstudio.player.torrent.MpvxTorrentEngine.isBuiltInStreamUrl(nextUri.toString())) {
+            com.cmstudio.player.torrent.MpvxTorrentEngine.stopActiveStream()
+        }
         perVideoEngineOverride = AppSettings.getVideoEngineOverride(nextUri.toString())
+        val queueFolderProf = AppSettings.resolveFolderProfileForMedia(nextUri.toString())
+        folderProfileState = queueFolderProf
+        if (queueFolderProf != null && queueFolderProf.speed > 0f) {
+            currentSpeedState = queueFolderProf.speed
+        }
         currentAspectRatioMode = AppSettings.getVideoAspectOverride(nextUri.toString()) ?: AppSettings.defaultAspectRatio.value
-        val resumeMs = if (AppSettings.rememberPosition.value) PlaybackHistoryBridge.savedPositionFor(this, nextUri) else 0L
-        val nextMode = resolveEffectiveEngineForCurrentMedia()
-        if (nextMode != activeEngineMode) {
-            switchEngineInternal(nextMode, resumeMs, autoPlay = true)
-        } else if (activeEngineMode == PlaybackEngineMode.MPV) {
-            loadCurrentMediaIntoMpv(this, resumeMs, autoPlay = true)
-        } else {
-            exoPlayer?.let { prepareCurrentMediaOnPlayer(it, resumeMs) }
+
+        intentIoJob?.cancel()
+        val prepGen = ++mediaPrepGeneration
+        resolvingIntentMedia = false
+        val appCtx = applicationContext
+        intentIoJob = lifecycleScope.launch {
+            val prep = withContext(Dispatchers.IO) {
+                val resolvedTitle = queueTitle ?: resolveTitleFromUri(nextUri, null)
+                val sidecars = discoverSidecarSubtitles(nextUri)
+                val resumeMs = if (AppSettings.rememberPosition.value) {
+                    PlaybackHistoryBridge.savedPositionForAsync(appCtx, nextUri)
+                } else {
+                    0L
+                }
+                Triple(resolvedTitle, sidecars, resumeMs)
+            }
+            if (!isActive || prepGen != mediaPrepGeneration) return@launch
+            videoTitleState = prep.first
+            addedSubtitles = prep.second
+            val resumeMs = prep.third
+            val nextMode = resolveEffectiveEngineForCurrentMedia()
+            if (nextMode != activeEngineMode) {
+                switchEngineInternal(nextMode, resumeMs, autoPlay = true)
+            } else if (activeEngineMode == PlaybackEngineMode.MPV) {
+                loadCurrentMediaIntoMpv(appCtx, resumeMs, autoPlay = true)
+            } else {
+                exoPlayer?.let { prepareCurrentMediaOnPlayer(it, resumeMs) }
+            }
         }
     }
 
@@ -1811,82 +3074,108 @@ class ModernPlayerActivity : ComponentActivity() {
     }
 
     private fun attachExternalSubtitleUri(pickedUri: Uri) {
-        try {
-            val displayName = resolveDisplayName(pickedUri)
-            val ext = displayName.substringAfterLast('.', "").lowercase(Locale.US)
-            if (ext !in setOf("srt", "vtt", "ass", "ssa", "ttml", "xml", "smi", "sami", "sub")) {
-                Toast.makeText(this, "Unsupported subtitle format: .$ext", Toast.LENGTH_SHORT).show()
-                return
-            }
-
-            var subUri = SubtitleFiles.copy(this, pickedUri, displayName) ?: pickedUri
-            if (activeEngineMode == PlaybackEngineMode.MPV) {
-                AppSettings.setSubtitlesEnabled(true)
-                val added = MpvEngineController.addExternalSubtitle(this, subUri)
-                if (added) {
-                    Toast.makeText(this, "Loaded subtitle: $displayName", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(this, "Failed to load subtitle in MPV", Toast.LENGTH_SHORT).show()
+        subtitleFileJob?.cancel()
+        val appCtx = applicationContext
+        subtitleFileJob = lifecycleScope.launch {
+            try {
+                val prepared = withContext(Dispatchers.IO) {
+                    val displayName = resolveDisplayName(pickedUri)
+                    val ext = displayName.substringAfterLast('.', "").lowercase(Locale.US)
+                    if (ext !in setOf("srt", "vtt", "ass", "ssa", "ttml", "xml", "smi", "sami", "sub")) {
+                        return@withContext Triple(displayName, ext, null)
+                    }
+                    var subUri = SubtitleFiles.copy(appCtx, pickedUri, displayName) ?: pickedUri
+                    val config = if (activeEngineMode != PlaybackEngineMode.MPV) {
+                        val converted = SubtitleConverter().convertSubtitles(appCtx, listOf(subUri))
+                        if (converted.isNotEmpty() && converted[0] != null) {
+                            subUri = converted[0]
+                        }
+                        SubtitleUtils.buildSubtitle(appCtx, subUri, displayName, null, true)
+                    } else {
+                        null
+                    }
+                    Triple(displayName, ext, Pair(subUri, config))
                 }
-                return
+                if (!isActive) return@launch
+                val (displayName, ext, payload) = prepared
+                if (payload == null) {
+                    Toast.makeText(this@ModernPlayerActivity, "Unsupported subtitle format: .$ext", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val (subUri, config) = payload
+                if (activeEngineMode == PlaybackEngineMode.MPV) {
+                    AppSettings.setSubtitlesEnabled(true)
+                    val added = MpvEngineController.addExternalSubtitleAsync(appCtx, subUri)
+                    if (added) {
+                        Toast.makeText(this@ModernPlayerActivity, "Loaded subtitle: $displayName", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this@ModernPlayerActivity, "Failed to load subtitle in MPV", Toast.LENGTH_SHORT).show()
+                    }
+                    return@launch
+                }
+                if (config != null) {
+                    addedSubtitles = addedSubtitles.filterNot { it.uri == config.uri } + config
+                }
+                // Ensure text tracks are NOT disabled when user explicitly loads external subtitles
+                AppSettings.setSubtitlesEnabled(true)
+                trackSelector?.let { ts ->
+                    ts.setParameters(
+                        ts.parameters.buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .build()
+                    )
+                }
+                val pos = exoPlayer?.currentPosition ?: 0L
+                val wasPlaying = exoPlayer?.playWhenReady ?: true
+                exoPlayer?.let { p ->
+                    prepareCurrentMediaOnPlayer(p, pos, autoPlay = wasPlaying)
+                }
+                Toast.makeText(this@ModernPlayerActivity, "Loaded subtitle: $displayName", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(this@ModernPlayerActivity, "Failed to load subtitle: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
             }
-
-            val converted = SubtitleConverter().convertSubtitles(this, listOf(subUri))
-            if (converted.isNotEmpty() && converted[0] != null) {
-                subUri = converted[0]
-            }
-
-            val config = SubtitleUtils.buildSubtitle(this, subUri, displayName, null, true)
-            addedSubtitles = addedSubtitles.filterNot { it.uri == config.uri } + config
-
-            // Ensure text tracks are NOT disabled when user explicitly loads external subtitles
-            AppSettings.setSubtitlesEnabled(true)
-            trackSelector?.let { ts ->
-                ts.setParameters(
-                    ts.parameters.buildUpon()
-                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                        .build()
-                )
-            }
-
-            val pos = exoPlayer?.currentPosition ?: 0L
-            val wasPlaying = exoPlayer?.playWhenReady ?: true
-            exoPlayer?.let { p ->
-                prepareCurrentMediaOnPlayer(p, pos, autoPlay = wasPlaying)
-            }
-            Toast.makeText(this, "Loaded subtitle: $displayName", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Failed to load subtitle: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun attachExternalAudioUri(pickedUri: Uri) {
-        try {
-            val displayName = resolveDisplayName(pickedUri)
-            val ext = displayName.substringAfterLast('.', "").lowercase(Locale.US)
-            if (ext !in setOf("mp3", "aac", "m4a", "ac3", "eac3", "dts", "flac", "opus", "ogg", "wav", "mka")) {
-                Toast.makeText(this, "Unsupported audio format: .$ext", Toast.LENGTH_SHORT).show()
-                return
+        audioFileJob?.cancel()
+        val appCtx = applicationContext
+        audioFileJob = lifecycleScope.launch {
+            try {
+                val prepared = withContext(Dispatchers.IO) {
+                    val displayName = resolveDisplayName(pickedUri)
+                    val ext = displayName.substringAfterLast('.', "").lowercase(Locale.US)
+                    if (ext !in setOf("mp3", "aac", "m4a", "ac3", "eac3", "dts", "flac", "opus", "ogg", "wav", "mka")) {
+                        return@withContext Triple(displayName, ext, null)
+                    }
+                    val copiedUri = SubtitleFiles.copy(appCtx, pickedUri, "ext_audio_$displayName") ?: pickedUri
+                    Triple(displayName, ext, copiedUri)
+                }
+                if (!isActive) return@launch
+                val (displayName, ext, copiedUri) = prepared
+                if (copiedUri == null) {
+                    Toast.makeText(this@ModernPlayerActivity, "Unsupported audio format: .$ext", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                if (activeEngineMode == PlaybackEngineMode.MPV) {
+                    val added = MpvEngineController.addExternalAudioAsync(appCtx, copiedUri)
+                    Toast.makeText(
+                        this@ModernPlayerActivity,
+                        if (added) "Loaded audio track: $displayName" else "Failed to load audio track in MPV",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@launch
+                }
+                addedExternalAudioUris = addedExternalAudioUris.filterNot { it == copiedUri } + copiedUri
+                val pos = exoPlayer?.currentPosition ?: 0L
+                val wasPlaying = exoPlayer?.playWhenReady ?: true
+                exoPlayer?.let { p ->
+                    prepareCurrentMediaOnPlayer(p, pos, autoPlay = wasPlaying)
+                }
+                Toast.makeText(this@ModernPlayerActivity, "Loaded audio track: $displayName", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(this@ModernPlayerActivity, "Failed to load audio: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
             }
-            val copiedUri = SubtitleFiles.copy(this, pickedUri, "ext_audio_$displayName") ?: pickedUri
-            if (activeEngineMode == PlaybackEngineMode.MPV) {
-                val added = MpvEngineController.addExternalAudio(this, copiedUri)
-                Toast.makeText(
-                    this,
-                    if (added) "Loaded audio track: $displayName" else "Failed to load audio track in MPV",
-                    Toast.LENGTH_SHORT
-                ).show()
-                return
-            }
-            addedExternalAudioUris = addedExternalAudioUris.filterNot { it == copiedUri } + copiedUri
-            val pos = exoPlayer?.currentPosition ?: 0L
-            val wasPlaying = exoPlayer?.playWhenReady ?: true
-            exoPlayer?.let { p ->
-                prepareCurrentMediaOnPlayer(p, pos, autoPlay = wasPlaying)
-            }
-            Toast.makeText(this, "Loaded audio track: $displayName", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Failed to load audio: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1987,8 +3276,17 @@ class ModernPlayerActivity : ComponentActivity() {
     }
 
     private fun resolveTitleFromUri(uri: Uri, fallback: String?): String {
-        if (!fallback.isNullOrBlank()) return fallback
-        return resolveDisplayName(uri)
+        val cleaned = StreamTitleResolver.resolveBestTitle(
+            explicitTitle = fallback,
+            uriString = uri.toString(),
+            contentDisposition = null,
+            fallback = ""
+        )
+        if (cleaned.isNotBlank() && !StreamTitleResolver.isOpaqueStreamToken(cleaned)) {
+            return cleaned
+        }
+        val display = resolveDisplayName(uri)
+        return StreamTitleResolver.cleanDisplayTitle(display).ifBlank { cleaned.ifBlank { "Video" } }
     }
 
     private fun collectTrackOptions(tracks: Tracks, trackType: Int): List<PlayerTrackOption> {
@@ -2043,64 +3341,90 @@ class ModernPlayerActivity : ComponentActivity() {
     }
 
     private fun loadSecondarySubtitleUri(pickedUri: Uri) {
-        try {
-            val displayName = resolveDisplayName(pickedUri)
-            val ext = displayName.substringAfterLast('.', "").lowercase(Locale.US)
-            if (ext !in setOf("srt", "vtt", "ass", "ssa", "ttml", "xml", "smi", "sami", "sub")) {
-                Toast.makeText(this, "Unsupported subtitle format: .$ext", Toast.LENGTH_SHORT).show()
-                return
-            }
-            val copied = SubtitleFiles.copy(this, pickedUri, "dual_$displayName") ?: pickedUri
-            val mime = SubtitleUtils.getSubtitleMime(this, copied)
-            val bytes = contentResolver.openInputStream(copied)?.use { it.readBytes() }
-                ?: run {
-                    Toast.makeText(this, "Unable to read subtitle file", Toast.LENGTH_SHORT).show()
-                    return
-                }
-            val parser = EnhancedSubtitleParserFactory(detectedFpsState.toDouble()).create(
-                Format.Builder().setSampleMimeType(mime).build()
-            )
-            val parsedCues = mutableListOf<SecondaryCueItem>()
-            parser.parse(bytes, SubtitleParser.OutputOptions.allCues()) { cwt ->
-                val joined = cwt.cues.mapNotNull { it.text?.toString()?.trim() }
-                    .filter { it.isNotEmpty() }
-                    .joinToString("\n")
-                if (joined.isNotEmpty()) {
-                    val startMs = (cwt.startTimeUs / 1000L).coerceAtLeast(0L)
-                    val endMs = if (cwt.endTimeUs != C.TIME_UNSET && cwt.endTimeUs > cwt.startTimeUs) {
-                        cwt.endTimeUs / 1000L
-                    } else if (cwt.durationUs > 0L) {
-                        startMs + (cwt.durationUs / 1000L)
-                    } else {
-                        startMs + 4000L
+        secondarySubJob?.cancel()
+        val appCtx = applicationContext
+        val fpsSnapshot = detectedFpsState.toDouble()
+        secondarySubJob = lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val displayName = resolveDisplayName(pickedUri)
+                    val ext = displayName.substringAfterLast('.', "").lowercase(Locale.US)
+                    if (ext !in setOf("srt", "vtt", "ass", "ssa", "ttml", "xml", "smi", "sami", "sub")) {
+                        return@withContext Triple(displayName, ext, null)
                     }
-                    parsedCues.add(SecondaryCueItem(startMs, endMs, joined))
+                    val copied = SubtitleFiles.copy(appCtx, pickedUri, "dual_$displayName") ?: pickedUri
+                    val mime = SubtitleUtils.getSubtitleMime(appCtx, copied)
+                    val bytes = appCtx.contentResolver.openInputStream(copied)?.use { it.readBytes() }
+                        ?: return@withContext Triple(displayName, "", emptyList<SecondaryCueItem>() to false)
+                    val parser = EnhancedSubtitleParserFactory(fpsSnapshot).create(
+                        Format.Builder().setSampleMimeType(mime).build()
+                    )
+                    val parsedCues = mutableListOf<SecondaryCueItem>()
+                    parser.parse(bytes, SubtitleParser.OutputOptions.allCues()) { cwt ->
+                        val joined = cwt.cues.mapNotNull { it.text?.toString()?.trim() }
+                            .filter { it.isNotEmpty() }
+                            .joinToString("\n")
+                        if (joined.isNotEmpty()) {
+                            val startMs = (cwt.startTimeUs / 1000L).coerceAtLeast(0L)
+                            val endMs = if (cwt.endTimeUs != C.TIME_UNSET && cwt.endTimeUs > cwt.startTimeUs) {
+                                cwt.endTimeUs / 1000L
+                            } else if (cwt.durationUs > 0L) {
+                                startMs + (cwt.durationUs / 1000L)
+                            } else {
+                                startMs + 4000L
+                            }
+                            parsedCues.add(SecondaryCueItem(startMs, endMs, joined))
+                        }
+                    }
+                    Triple(displayName, ext, parsedCues to true)
                 }
+                if (!isActive) return@launch
+                val (displayName, ext, statusPair) = result
+                if (statusPair == null) {
+                    Toast.makeText(this@ModernPlayerActivity, "Unsupported subtitle format: .$ext", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                if (!statusPair.second) {
+                    Toast.makeText(this@ModernPlayerActivity, "Unable to read subtitle file", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val parsedCues = statusPair.first
+                secondaryCuesState = parsedCues
+                secondarySubTitleState = displayName
+                AppSettings.setDualSubtitles(true)
+                Toast.makeText(this@ModernPlayerActivity, "Secondary subtitle loaded (${parsedCues.size} cues)", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(this@ModernPlayerActivity, "Failed to parse secondary subtitle: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
             }
-            secondaryCuesState = parsedCues
-            secondarySubTitleState = displayName
-            AppSettings.setDualSubtitles(true)
-            Toast.makeText(this, "Secondary subtitle loaded (${parsedCues.size} cues)", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Failed to parse secondary subtitle: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun importCustomSubtitleFont(pickedUri: Uri) {
-        try {
-            val name = resolveDisplayName(pickedUri)
-            val fontDir = File(filesDir, "fonts").apply { mkdirs() }
-            val dest = File(fontDir, "custom_subtitle_font.ttf")
-            contentResolver.openInputStream(pickedUri)?.use { input ->
-                FileOutputStream(dest).use { output -> input.copyTo(output) }
+        customFontJob?.cancel()
+        val appCtx = applicationContext
+        customFontJob = lifecycleScope.launch {
+            try {
+                val loaded = withContext(Dispatchers.IO) {
+                    val name = resolveDisplayName(pickedUri)
+                    val fontDir = File(appCtx.filesDir, "fonts").apply { mkdirs() }
+                    val dest = File(fontDir, "custom_subtitle_font.ttf")
+                    appCtx.contentResolver.openInputStream(pickedUri)?.use { input ->
+                        FileOutputStream(dest).use { output -> input.copyTo(output) }
+                    }
+                    val tf = Typeface.createFromFile(dest)
+                    Triple(name, dest.absolutePath, tf)
+                }
+                if (!isActive) return@launch
+                val (name, path, tf) = loaded
+                if (tf != null) {
+                    cachedCustomFontPath = path
+                    cachedCustomFontTypeface = tf
+                    AppSettings.setSubtitleCustomFont(path, name)
+                    Toast.makeText(this@ModernPlayerActivity, "Applied custom font: $name", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this@ModernPlayerActivity, "Invalid font file: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
             }
-            val tf = Typeface.createFromFile(dest)
-            if (tf != null) {
-                AppSettings.setSubtitleCustomFont(dest.absolutePath, name)
-                Toast.makeText(this, "Applied custom font: $name", Toast.LENGTH_SHORT).show()
-            }
-        } catch (e: Exception) {
-            Toast.makeText(this, "Invalid font file: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -2220,10 +3544,24 @@ class ModernPlayerActivity : ComponentActivity() {
             "NONE" -> CaptionStyleCompat.EDGE_TYPE_NONE
             else -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
         }
-        val baseTypeface = AppSettings.subtitleCustomFontUri.value
-            .takeIf { it.isNotBlank() }
-            ?.let { path -> runCatching { Typeface.createFromFile(File(path)) }.getOrNull() }
-            ?: Typeface.DEFAULT
+        val customFontPath = AppSettings.subtitleCustomFontUri.value.takeIf { it.isNotBlank() }
+        val baseTypeface = when {
+            customFontPath == null -> Typeface.DEFAULT
+            customFontPath == cachedCustomFontPath -> cachedCustomFontTypeface ?: Typeface.DEFAULT
+            else -> {
+                if (customFontJob?.isActive != true) {
+                    customFontJob = lifecycleScope.launch(Dispatchers.IO) {
+                        val loadedTf = runCatching { Typeface.createFromFile(File(customFontPath)) }.getOrNull()
+                        cachedCustomFontPath = customFontPath
+                        cachedCustomFontTypeface = loadedTf
+                        withContext(Dispatchers.Main) {
+                            applySubtitleStyling(playerView?.subtitleView)
+                        }
+                    }
+                }
+                Typeface.DEFAULT
+            }
+        }
         val bold = AppSettings.subtitleBold.value
         val italic = AppSettings.subtitleItalic.value
         val style = when {
@@ -2253,21 +3591,30 @@ class ModernPlayerActivity : ComponentActivity() {
     }
 
     private fun applyAspectAndSurfaceZoom() {
+        val viewportW = surfaceContainer?.width?.takeIf { it > 0 }
+            ?: mpvSurfaceView?.width?.takeIf { it > 0 }
+            ?: playerView?.width?.takeIf { it > 0 }
+            ?: resources.displayMetrics.widthPixels.coerceAtLeast(1)
+        val viewportH = surfaceContainer?.height?.takeIf { it > 0 }
+            ?: mpvSurfaceView?.height?.takeIf { it > 0 }
+            ?: playerView?.height?.takeIf { it > 0 }
+            ?: resources.displayMetrics.heightPixels.coerceAtLeast(1)
+        val normalizedAspect = PlayerGeometryMath.normalizeAspectMode(currentAspectRatioMode)
+        val effectiveScale = PlayerGeometryMath.resolveEffectiveZoomScale(
+            aspectMode = normalizedAspect,
+            zoomScale = zoomScaleState,
+            videoWidthPx = videoWidthPx,
+            videoHeightPx = videoHeightPx,
+            viewportW = viewportW,
+            viewportH = viewportH,
+            naturalVideoAspect = naturalVideoAspect
+        )
+
         if (activeEngineMode == PlaybackEngineMode.MPV) {
-            val sv = mpvSurfaceView
-            val viewW = sv?.width?.takeIf { it > 0 } ?: 1080
-            val viewH = sv?.height?.takeIf { it > 0 } ?: 1920
-            val effectiveScale = if (currentAspectRatioMode == "Original" && abs(zoomScaleState - 1.0f) < 0.02f &&
-                videoHeightPx > 0 && viewH > 0
-            ) {
-                (videoHeightPx.toFloat() / viewH.toFloat()).coerceIn(0.25f, 2.0f)
-            } else {
-                zoomScaleState
-            }
-            val normX = (panOffsetXState / viewW.toFloat()).coerceIn(-0.8f, 0.8f)
-            val normY = (panOffsetYState / viewH.toFloat()).coerceIn(-0.8f, 0.8f)
+            val normX = (panOffsetXState / viewportW.toFloat()).coerceIn(-0.8f, 0.8f)
+            val normY = (panOffsetYState / viewportH.toFloat()).coerceIn(-0.8f, 0.8f)
             MpvEngineController.applyVideoGeometry(
-                aspectMode = currentAspectRatioMode,
+                aspectMode = normalizedAspect,
                 zoomScale = effectiveScale,
                 panNormX = normX,
                 panNormY = normY,
@@ -2276,78 +3623,84 @@ class ModernPlayerActivity : ComponentActivity() {
             )
             return
         }
+
         val pv = playerView ?: return
+        pv.setBackgroundColor(Color.TRANSPARENT)
+        pv.setShutterBackgroundColor(Color.TRANSPARENT)
+        // Must be false so the zoomed SurfaceView can extend beyond the PlayerView bounds (edge-to-edge zoom)
+        pv.clipChildren = false
+        pv.clipToPadding = false
+        // Expand PlayerView layout to full display metrics so there are no side black bars
+        val dm = resources.displayMetrics
+        val lp = pv.layoutParams
+        if (lp != null && (lp.width != dm.widthPixels || lp.height != dm.heightPixels)) {
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT
+            pv.layoutParams = lp
+        }
         val contentFrame = pv.findViewById<AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame)
-        val normalized = currentAspectRatioMode
-        when (normalized) {
-            "Fill", "Crop", "Zoom" -> {
-                pv.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                contentFrame?.setAspectRatio(naturalVideoAspect)
-            }
-            "Stretch" -> {
-                pv.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-                contentFrame?.setAspectRatio(naturalVideoAspect)
-            }
-            "16:9" -> {
-                pv.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-                contentFrame?.setAspectRatio(16f / 9f)
-            }
-            "4:3" -> {
-                pv.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-                contentFrame?.setAspectRatio(4f / 3f)
-            }
-            "21:9" -> {
-                pv.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-                contentFrame?.setAspectRatio(21f / 9f)
-            }
-            "16:10" -> {
-                pv.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-                contentFrame?.setAspectRatio(16f / 10f)
-            }
-            "2.35:1" -> {
-                pv.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-                contentFrame?.setAspectRatio(2.35f)
-            }
-            "2.39:1" -> {
-                pv.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-                contentFrame?.setAspectRatio(2.39f)
-            }
-            "2:1" -> {
-                pv.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-                contentFrame?.setAspectRatio(2f)
-            }
-            "5:4" -> {
-                pv.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
-                contentFrame?.setAspectRatio(5f / 4f)
-            }
-            else -> {
-                pv.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                contentFrame?.setAspectRatio(naturalVideoAspect)
-            }
+        contentFrame?.apply {
+            clipChildren = false
+            clipToPadding = false
+            clipToOutline = false
+            setBackgroundColor(Color.TRANSPARENT)
         }
 
-        // Apply pinch/manual zoom strictly on videoSurfaceView so subtitles remain crisp and centered!
-        val surface = pv.videoSurfaceView ?: return
-        val effectiveScale = if (normalized == "Original" && abs(zoomScaleState - 1.0f) < 0.02f &&
-            videoHeightPx > 0 && surface.height > 0
-        ) {
-            (videoHeightPx.toFloat() / surface.height.toFloat()).coerceIn(0.25f, 2.0f)
-        } else {
-            zoomScaleState
+        val renderPlan = PlayerGeometryMath.resolveNativeZoomRenderPlan(
+            aspectMode = normalizedAspect,
+            effectiveScale = effectiveScale,
+            viewportW = viewportW,
+            viewportH = viewportH,
+            naturalVideoAspect = naturalVideoAspect
+        )
+        val targetResizeMode = when (renderPlan.resizeBehavior) {
+            ExoResizeBehavior.ZOOM_CROP -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            ExoResizeBehavior.FILL_STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            ExoResizeBehavior.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
         }
+        val modeChanged = pv.resizeMode != targetResizeMode
+        if (modeChanged) {
+            pv.resizeMode = targetResizeMode
+        }
+        contentFrame?.setAspectRatio(renderPlan.aspectRatio)
+        if (modeChanged) {
+            pv.requestLayout()
+            contentFrame?.requestLayout()
+        }
+
+        // Apply residual zoom strictly on videoSurfaceView while RESIZE_MODE_ZOOM expands
+        // exo_content_frame & SurfaceView bounds across the full display (preventing ColorOS 16:9 side borders at 400% zoom).
+        val surface = pv.videoSurfaceView ?: return
+        surface.clipToOutline = false
+        surface.clipBounds = null
         val flipX = if (isMirroredState) -1f else 1f
         val flipY = if (isFlippedVerticalState) -1f else 1f
-        surface.scaleX = effectiveScale * flipX
-        surface.scaleY = effectiveScale * flipY
-        if (effectiveScale > 1.0f) {
-            val maxPanX = surface.width * (effectiveScale - 1f) * 0.5f
-            val maxPanY = surface.height * (effectiveScale - 1f) * 0.5f
-            surface.translationX = panOffsetXState.coerceIn(-maxPanX, maxPanX)
-            surface.translationY = panOffsetYState.coerceIn(-maxPanY, maxPanY)
+        surface.scaleX = renderPlan.residualSurfaceScale * flipX
+        surface.scaleY = renderPlan.residualSurfaceScale * flipY
+        val (renderedW, renderedH) = if (renderPlan.resizeBehavior == ExoResizeBehavior.FILL_STRETCH) {
+            (viewportW.toFloat() * effectiveScale) to (viewportH.toFloat() * effectiveScale)
         } else {
-            surface.translationX = 0f
-            surface.translationY = 0f
+            val (fitW, fitH) = PlayerGeometryMath.computeFittedFrameSize(
+                viewportW.toFloat(),
+                viewportH.toFloat(),
+                renderPlan.aspectRatio
+            )
+            (fitW * effectiveScale) to (fitH * effectiveScale)
         }
+        val (tx, ty) = if (effectiveScale > 1.0f || renderPlan.resizeBehavior == ExoResizeBehavior.ZOOM_CROP) {
+            PlayerGeometryMath.computeClampedPanTranslation(
+                panX = panOffsetXState,
+                panY = panOffsetYState,
+                renderedW = renderedW,
+                renderedH = renderedH,
+                viewportW = viewportW.toFloat(),
+                viewportH = viewportH.toFloat()
+            )
+        } else {
+            0f to 0f
+        }
+        surface.translationX = tx
+        surface.translationY = ty
     }
 
     private fun applyVolumeAndBoost(volPct: Float) {
@@ -2378,6 +3731,16 @@ class ModernPlayerActivity : ComponentActivity() {
             return
         }
         if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
+
+        if (boundVideoAudioSessionId != sessionId) {
+            runCatching { dynamicsProcessing?.release() }
+            dynamicsProcessing = null
+            runCatching { equalizer?.release() }
+            equalizer = null
+            runCatching { loudnessEnhancer?.release() }
+            loudnessEnhancer = null
+            boundVideoAudioSessionId = sessionId
+        }
 
         val boostPct = (overrideVolPct ?: AppSettings.audioBoost.value.toFloat()).coerceIn(0f, boostCap.toFloat())
         try {
@@ -2458,35 +3821,45 @@ class ModernPlayerActivity : ComponentActivity() {
 
     private fun captureLosslessScreenshot() {
         val includeSubs = AppSettings.includeSubtitlesInScreenshot.value
+        val captureMpvGrabAsync: () -> Unit = {
+            lifecycleScope.launch {
+                val rawBmp = withContext(Dispatchers.IO) { MpvEngineController.grabFrameBitmap() }
+                if (!isActive) {
+                    rawBmp?.recycle()
+                    return@launch
+                }
+                if (rawBmp != null) saveBitmapToGallery(rawBmp)
+                else Toast.makeText(this@ModernPlayerActivity, "Video surface is not ready", Toast.LENGTH_SHORT).show()
+            }
+        }
         if (activeEngineMode == PlaybackEngineMode.MPV) {
             if (!includeSubs) {
-                val rawBmp = MpvEngineController.grabFrameBitmap()
-                if (rawBmp != null) {
-                    saveBitmapToGallery(rawBmp)
-                    return
-                }
+                captureMpvGrabAsync()
+                return
             }
             val sv = mpvSurfaceView
             if (sv != null && sv.holder.surface.isValid && sv.width > 0 && sv.height > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 val bitmap = Bitmap.createBitmap(sv.width, sv.height, Bitmap.Config.ARGB_8888)
-                PixelCopy.request(
-                    sv,
-                    bitmap,
-                    { copyResult ->
-                        if (copyResult == PixelCopy.SUCCESS) {
-                            saveBitmapToGallery(bitmap)
-                        } else {
-                            val fallbackBmp = MpvEngineController.grabFrameBitmap()
-                            if (fallbackBmp != null) saveBitmapToGallery(fallbackBmp)
-                            else Toast.makeText(this, "Frame capture failed (code $copyResult)", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    Handler(Looper.getMainLooper())
-                )
+                try {
+                    PixelCopy.request(
+                        sv,
+                        bitmap,
+                        { copyResult ->
+                            if (copyResult == PixelCopy.SUCCESS) {
+                                saveBitmapToGallery(bitmap)
+                            } else {
+                                bitmap.recycle()
+                                captureMpvGrabAsync()
+                            }
+                        },
+                        Handler(Looper.getMainLooper())
+                    )
+                } catch (_: Throwable) {
+                    bitmap.recycle()
+                    captureMpvGrabAsync()
+                }
             } else {
-                val bmp = MpvEngineController.grabFrameBitmap()
-                if (bmp != null) saveBitmapToGallery(bmp)
-                else Toast.makeText(this, "Video surface is not ready", Toast.LENGTH_SHORT).show()
+                captureMpvGrabAsync()
             }
             return
         }
@@ -2511,18 +3884,26 @@ class ModernPlayerActivity : ComponentActivity() {
         if (surfaceView != null && surfaceView.holder.surface.isValid && surfaceView.width > 0 && surfaceView.height > 0) {
             val bitmap = Bitmap.createBitmap(surfaceView.width, surfaceView.height, Bitmap.Config.ARGB_8888)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                PixelCopy.request(
-                    surfaceView,
-                    bitmap,
-                    { copyResult ->
-                        if (copyResult == PixelCopy.SUCCESS) {
-                            compositeSubtitlesIfRequested(bitmap)
-                        } else {
-                            Toast.makeText(this, "Frame capture failed (code $copyResult)", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    Handler(Looper.getMainLooper())
-                )
+                try {
+                    PixelCopy.request(
+                        surfaceView,
+                        bitmap,
+                        { copyResult ->
+                            if (copyResult == PixelCopy.SUCCESS) {
+                                compositeSubtitlesIfRequested(bitmap)
+                            } else {
+                                bitmap.recycle()
+                                Toast.makeText(this, "Frame capture failed (code $copyResult)", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        Handler(Looper.getMainLooper())
+                    )
+                } catch (_: Throwable) {
+                    bitmap.recycle()
+                    Toast.makeText(this, "Video surface is not ready", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                bitmap.recycle()
             }
         } else if (textureView != null && textureView.isAvailable) {
             val bitmap = textureView.getBitmap()
@@ -2567,33 +3948,48 @@ class ModernPlayerActivity : ComponentActivity() {
             dateText = dateText,
             extension = ext
         )
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
-                    put(MediaStore.Images.Media.MIME_TYPE, mime)
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/$folderName")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
-                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: throw IllegalStateException("MediaStore insert returned null")
-                contentResolver.openOutputStream(uri)?.use { out ->
-                    bitmap.compress(compressFmt, quality, out)
-                }
-                values.clear()
-                values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                contentResolver.update(uri, values, null, null)
-            } else {
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), folderName)
-                dir.mkdirs()
-                FileOutputStream(File(dir, fileName)).use { out ->
-                    bitmap.compress(compressFmt, quality, out)
+        val appCtx = applicationContext
+        lifecycleScope.launch {
+            val savedError = withContext(Dispatchers.IO) {
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                            put(MediaStore.Images.Media.MIME_TYPE, mime)
+                            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/$folderName")
+                            put(MediaStore.Images.Media.IS_PENDING, 1)
+                        }
+                        val uri = appCtx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                            ?: throw IllegalStateException("MediaStore insert returned null")
+                        appCtx.contentResolver.openOutputStream(uri)?.use { out ->
+                            bitmap.compress(compressFmt, quality, out)
+                        }
+                        values.clear()
+                        values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                        appCtx.contentResolver.update(uri, values, null, null)
+                    } else {
+                        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), folderName)
+                        dir.mkdirs()
+                        FileOutputStream(File(dir, fileName)).use { out ->
+                            bitmap.compress(compressFmt, quality, out)
+                        }
+                    }
+                    null
+                } catch (e: Exception) {
+                    e.localizedMessage ?: "Unknown save error"
+                } finally {
+                    if (!bitmap.isRecycled) {
+                        bitmap.recycle()
+                    }
                 }
             }
-            screenshotSuccessText = "Saved: $fileName"
-            screenshotEventCounter++
-        } catch (e: Exception) {
-            Toast.makeText(this, "Save failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+            if (!isActive) return@launch
+            if (savedError == null) {
+                screenshotSuccessText = "Saved: $fileName"
+                screenshotEventCounter++
+            } else {
+                Toast.makeText(this@ModernPlayerActivity, "Save failed: $savedError", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -2606,14 +4002,31 @@ class ModernPlayerActivity : ComponentActivity() {
             "Reverse Portrait" -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
             "Sensor Portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             "Auto", "Auto-Rotate", "Match Video" -> {
-                when {
-                    !hasResolvedVideoSize || videoWidthPx <= 0 || videoHeightPx <= 0 ->
-                        ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                    videoHeightPx > videoWidthPx ->
-                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                    videoWidthPx > videoHeightPx ->
+                val effAspect: Double? = if (activeEngineMode == PlaybackEngineMode.MPV) {
+                    MpvEngineController.getVideoOutAspect() ?: if (hasResolvedVideoSize && videoWidthPx > 0 && videoHeightPx > 0) {
+                        videoWidthPx.toDouble() / videoHeightPx.toDouble()
+                    } else null
+                } else {
+                    if (hasResolvedVideoSize && videoWidthPx > 0 && videoHeightPx > 0) {
+                        videoWidthPx.toDouble() / videoHeightPx.toDouble()
+                    } else if (hasResolvedVideoSize && naturalVideoAspect > 0f) {
+                        naturalVideoAspect.toDouble()
+                    } else null
+                }
+                if (effAspect == null || effAspect <= 0.0) {
+                    val stickyLandscape = lastResolvedIsLandscape
+                        ?: PlaybackEngineResolver.isNetworkStreamUri(currentUriState?.toString().orEmpty())
+                    if (stickyLandscape) {
                         ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    } else {
+                        ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    }
+                } else if (effAspect > 1.0) {
+                    lastResolvedIsLandscape = true
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                } else {
+                    lastResolvedIsLandscape = false
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                 }
             }
             else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -2629,6 +4042,7 @@ class ModernPlayerActivity : ComponentActivity() {
         }
     }
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
     private fun buildPipParams(): PictureInPictureParams {
         val rawAspect = if (videoHeightPx > 0) videoWidthPx.toFloat() / videoHeightPx.toFloat() else (16f / 9f)
         // Android mandates PiP ratio strictly between 1/2.39 and 2.39/1
@@ -2654,6 +4068,7 @@ class ModernPlayerActivity : ComponentActivity() {
         return builder.build()
     }
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
     private fun buildPipRemoteActions(): List<RemoteAction> {
         val stepFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val replayIntent = PendingIntent.getBroadcast(
@@ -2694,8 +4109,7 @@ class ModernPlayerActivity : ComponentActivity() {
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
         ) {
             try {
-                isInPipState = true
-                enterPictureInPictureMode(buildPipParams())
+                isInPipState = enterPictureInPictureMode(buildPipParams())
             } catch (_: Throwable) {
                 isInPipState = false
             }
@@ -2714,14 +4128,32 @@ class ModernPlayerActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (AppSettings.autoPiP.value && isPlayingState) {
+        if (AppSettings.autoPiP.value && isPlayingState && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             enterPiPMode()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hideSystemUI()
+        if (activeEngineMode == PlaybackEngineMode.NATIVE) {
+            playerView?.onResume()
+        } else {
+            mpvSurfaceView?.let { sv ->
+                val surf = sv.holder.surface
+                if (surf.isValid) {
+                    MpvEngineController.attachSurface(surf, sv.width, sv.height, this)
+                }
+            }
         }
     }
 
     override fun onPause() {
         super.onPause()
         persistCurrentPlayback()
+        if (activeEngineMode == PlaybackEngineMode.NATIVE) {
+            playerView?.onPause()
+        }
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
         if (!inPip && !AppSettings.backgroundPlayback.value) {
             if (activeEngineMode == PlaybackEngineMode.MPV) {
@@ -2739,7 +4171,11 @@ class ModernPlayerActivity : ComponentActivity() {
         if (!inPip && !isChangingConfigurations && !isFinishing &&
             AppSettings.backgroundPlayback.value && servicePlayer != null && isPlayingState
         ) {
-            MediaPlaybackService.attachVideoPlayer(this, servicePlayer)
+            runCatching {
+                MediaPlaybackService.attachVideoPlayer(this, servicePlayer)
+            }.onFailure { err ->
+                PlaybackDiagnosticsLog.warn("SERVICE", "LIFECYCLE", "Background handoff skipped: ${err.message}")
+            }
         }
     }
 
@@ -2764,19 +4200,123 @@ class ModernPlayerActivity : ComponentActivity() {
             dur = p.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
         }
         if (pos > 0L || dur > 0L) {
-            PlaybackHistoryBridge.recordPlayback(
-                context = this,
-                uri = uri,
-                title = videoTitleState,
-                mimeType = "video/*",
-                positionMs = pos,
-                durationMs = dur,
-                rememberPosition = AppSettings.rememberPosition.value
-            )
+            val appCtx = applicationContext
+            val titleSnapshot = videoTitleState
+            val rememberPosSnapshot = AppSettings.rememberPosition.value
+            ioPersistScope.launch {
+                PlaybackHistoryBridge.recordPlaybackAsync(
+                    context = appCtx,
+                    uri = uri,
+                    title = titleSnapshot,
+                    mimeType = "video/*",
+                    positionMs = pos,
+                    durationMs = dur,
+                    rememberPosition = rememberPosSnapshot
+                )
+            }
+        }
+    }
+
+    private fun captureStreamThumbnailFrameIfNeeded(uriStr: String, sourceUrlStr: String?) {
+        val appCtx = applicationContext
+        if (activeEngineMode == PlaybackEngineMode.MPV) {
+            ioPersistScope.launch {
+                val bmp = runCatching { MpvEngineController.grabFrameBitmap() }.getOrNull() ?: return@launch
+                try {
+                    com.cmstudio.player.net.StreamThumbnailStore.saveCapturedFrame(appCtx, uriStr, bmp)
+                    if (!sourceUrlStr.isNullOrBlank() && sourceUrlStr != uriStr) {
+                        com.cmstudio.player.net.StreamThumbnailStore.saveCapturedFrame(appCtx, sourceUrlStr, bmp)
+                    }
+                } finally {
+                    runCatching { bmp.recycle() }
+                }
+            }
+            return
+        }
+        val surfaceView = playerView?.videoSurfaceView as? SurfaceView
+        val textureView = playerView?.videoSurfaceView as? TextureView
+        if (surfaceView != null && surfaceView.holder.surface.isValid && surfaceView.width > 0 && surfaceView.height > 0) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
+            val targetW = surfaceView.width.coerceAtMost(480).coerceAtLeast(1)
+            val targetH = ((surfaceView.height.toFloat() / surfaceView.width.toFloat()) * targetW)
+                .toInt()
+                .coerceAtLeast(1)
+            val bmp = runCatching { Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888) }.getOrNull() ?: return
+            try {
+                PixelCopy.request(
+                    surfaceView,
+                    bmp,
+                    { copyResult ->
+                        if (copyResult == PixelCopy.SUCCESS) {
+                            ioPersistScope.launch {
+                                try {
+                                    com.cmstudio.player.net.StreamThumbnailStore.saveCapturedFrame(appCtx, uriStr, bmp)
+                                    if (!sourceUrlStr.isNullOrBlank() && sourceUrlStr != uriStr) {
+                                        com.cmstudio.player.net.StreamThumbnailStore.saveCapturedFrame(appCtx, sourceUrlStr, bmp)
+                                    }
+                                } finally {
+                                    runCatching { bmp.recycle() }
+                                }
+                            }
+                        } else {
+                            runCatching { bmp.recycle() }
+                        }
+                    },
+                    Handler(Looper.getMainLooper())
+                )
+            } catch (_: Throwable) {
+                runCatching { bmp.recycle() }
+            }
+        } else if (textureView != null && textureView.isAvailable && textureView.width > 0 && textureView.height > 0) {
+            val targetW = textureView.width.coerceAtMost(480).coerceAtLeast(1)
+            val targetH = ((textureView.height.toFloat() / textureView.width.toFloat()) * targetW)
+                .toInt()
+                .coerceAtLeast(1)
+            val bmp = runCatching { textureView.getBitmap(targetW, targetH) }.getOrNull() ?: return
+            ioPersistScope.launch {
+                try {
+                    com.cmstudio.player.net.StreamThumbnailStore.saveCapturedFrame(appCtx, uriStr, bmp)
+                    if (!sourceUrlStr.isNullOrBlank() && sourceUrlStr != uriStr) {
+                        com.cmstudio.player.net.StreamThumbnailStore.saveCapturedFrame(appCtx, sourceUrlStr, bmp)
+                    }
+                } finally {
+                    runCatching { bmp.recycle() }
+                }
+            }
+        }
+    }
+
+    private fun triggerCurrentStreamDownload() {
+        val currentUri = currentUriState
+        val targetUrl = sourceStreamUrlState?.trim()?.takeIf { it.isNotEmpty() }
+            ?: currentUri?.toString()?.trim().orEmpty()
+        if (targetUrl.isEmpty()) {
+            Toast.makeText(this, "No active stream URL to download", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val scheme = runCatching { Uri.parse(targetUrl).scheme?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
+        if (scheme !in setOf("http", "https")) {
+            Toast.makeText(this, "Download is available for HTTP/HTTPS streams & videos", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val item = com.cmstudio.player.download.StreamDownloadManager.enqueueDownload(
+            context = applicationContext,
+            url = targetUrl,
+            title = videoTitleState,
+            artworkUrl = streamArtworkUrlState,
+            headers = intentHttpHeadersState,
+            qualityHeight = AppSettings.ytdlMaxHeight.value
+        )
+        if (item != null) {
+            Toast.makeText(this, "Downloading '${item.title}' to Downloads/MPVX", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "Could not start stream download", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun releaseEffectsAndPlayer() {
+        boundAssSubtitleView = null
+        boundAssHandlerObj = null
         try { assHandlerRef?.release() } catch (_: Throwable) {}
         assHandlerRef = null
         try { dynamicsProcessing?.release() } catch (_: Throwable) {}
@@ -2785,30 +4325,63 @@ class ModernPlayerActivity : ComponentActivity() {
         equalizer = null
         try { loudnessEnhancer?.release() } catch (_: Throwable) {}
         loudnessEnhancer = null
+        boundVideoAudioSessionId = C.AUDIO_SESSION_ID_UNSET
+        activeAudioSessionId = C.AUDIO_SESSION_ID_UNSET
         try { exoPlayer?.release() } catch (_: Throwable) {}
         exoPlayer = null
+        activeMediaSourceFactory = null
+        activeCachedMediaSourceFactory = null
     }
 
     override fun onDestroy() {
+        intentIoJob?.cancel()
+        mpvLoadJob?.cancel()
+        subtitleFileJob?.cancel()
+        secondarySubJob?.cancel()
+        audioFileJob?.cancel()
+        customFontJob?.cancel()
         runCatching { unregisterReceiver(pipActionReceiver) }
         runCatching { unregisterReceiver(screenLockReceiver) }
         MediaPlaybackService.detachVideoPlayer(this, activeVideoPlayerForService())
         persistCurrentPlayback()
         releaseEffectsAndPlayer()
+        MpvEngineController.setOnPlaybackEndedListener(null)
         if (isFinishing) {
-            MpvEngineController.releaseEngine()
+            com.cmstudio.player.torrent.MpvxTorrentEngine.stopActiveStream()
+            MpvEngineController.enqueueEngineCommand { MpvEngineController.releaseEngine() }
             loadedMpvInitial = false
         }
         mpvMedia3Adapter?.release()
         mpvMedia3Adapter = null
         mpvSurfaceView = null
         playerView = null
+        surfaceContainer?.removeAllViews()
+        surfaceContainer = null
+        lastAttachedEngineMode = null
+        lastAttachedSurfaceType = null
         super.onDestroy()
     }
 
-    @Suppress("DEPRECATION")
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            hideSystemUI()
+            surfaceContainer?.post { applyAspectAndSurfaceZoom() }
+        }
+    }
+
     private fun hideSystemUI() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val lp = window.attributes
+            if (lp.layoutInDisplayCutoutMode != WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS) {
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                window.attributes = lp
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (AppSettings.showSystemStatusBar.value) {
@@ -2823,3 +4396,37 @@ class ModernPlayerActivity : ComponentActivity() {
         }
     }
 }
+
+/**
+ * Compares the UI-relevant fields of two MPV snapshots, ignoring the playback
+ * clock (`positionMs`) and the buffered edge (`bufferedMs`). These two change on
+ * every demuxer tick and are routed through [PlayerProgressState] instead of
+ * driving whole-screen recomposition.
+ */
+private fun MpvRuntimeSnapshot.uiDiffersFrom(previous: MpvRuntimeSnapshot): Boolean =
+    initialized != previous.initialized ||
+        isPlaying != previous.isPlaying ||
+        isBuffering != previous.isBuffering ||
+        isFileLoaded != previous.isFileLoaded ||
+        isEnded != previous.isEnded ||
+        durationMs != previous.durationMs ||
+        videoWidth != previous.videoWidth ||
+        videoHeight != previous.videoHeight ||
+        videoRotate != previous.videoRotate ||
+        detectedFps != previous.detectedFps ||
+        bitrateBps != previous.bitrateBps ||
+        codecName != previous.codecName ||
+        hwdecCurrent != previous.hwdecCurrent ||
+        voName != previous.voName ||
+        hdrLabel != previous.hdrLabel ||
+        channelLayout != previous.channelLayout ||
+        chapters != previous.chapters ||
+        currentChapterIndex != previous.currentChapterIndex ||
+        videoTracks != previous.videoTracks ||
+        audioTracks != previous.audioTracks ||
+        subtitleTracks != previous.subtitleTracks ||
+        currentSubText != previous.currentSubText ||
+        activeSecondarySid != previous.activeSecondarySid ||
+        videoAspect != previous.videoAspect ||
+        mediaTitle != previous.mediaTitle ||
+        lastError != previous.lastError

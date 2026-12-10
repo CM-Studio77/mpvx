@@ -247,6 +247,7 @@ public final class MatroskaChapters {
                 return -1;
             }
             long size = first & (0xFF >> length);
+            long unknownMarker = (1L << (7 * length)) - 1L;
             for (int i = 1; i < length; i++) {
                 final int next = in.read();
                 if (next < 0) {
@@ -255,7 +256,7 @@ public final class MatroskaChapters {
                 position++;
                 size = (size << 8) | next;
             }
-            return size;
+            return size == unknownMarker ? -1L : size;
         }
 
         long readUnsigned(final long length) throws IOException {
@@ -290,8 +291,8 @@ public final class MatroskaChapters {
         }
 
         void skip(final long length) throws IOException {
-            long remaining = length;
-            while (remaining > 0) {
+            long remaining = Math.min(length, Math.max(0L, SEARCH_LIMIT_BYTES - position));
+            while (remaining > 0 && position < SEARCH_LIMIT_BYTES) {
                 final long skipped = in.skip(remaining);
                 if (skipped <= 0) {
                     // skip() can return 0; a single read still advances

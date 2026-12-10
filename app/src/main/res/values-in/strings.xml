@@ -8,8 +8,6 @@
     <string name="video_orientation_sensor">Putar otomatis</string>
     <string name="onboarding_open_title">Pilih video untuk diputar</string>
     <string name="onboarding_open_description">Ketuk untuk membuka file video. Ketuk lama untuk memuat subtitel eksternal.</string>
-    <string name="onboarding_key_title">Tambah kunci TMDB</string>
-    <string name="onboarding_key_description">Setelan ada di sini. Kunci TMDB gratis inilah yang menemukan judul, poster, subtitel, dan penanda intro.</string>
     <string name="open_subtitles">Muat subtitel</string>
     <string name="error_title">Gagal diputar</string>
     <string name="error_share">Bagikan detail</string>
@@ -64,40 +62,11 @@
     <string name="pref_file_access_home">Penjelajah layar utama</string>
     <string name="pref_file_access_legacy">Cara lama</string>
     <string name="mediastore_empty">Tidak ada file video</string>
-    <string name="pref_online_header">Info online</string>
     <string name="pref_identify_auto">Otomatis \u2022 eksperimental</string>
     <string name="pref_identify_manual">Hanya jika saya minta</string>
     <string name="pref_identify">Kenali film</string>
     <string name="pref_auto_search">Cari otomatis</string>
-    <string name="pref_setup_phone">Siapkan dari ponsel</string>
-    <string name="pref_setup_phone_summary">Ketik kunci di ponsel pada jaringan yang sama, bukan dengan remote</string>
-    <string name="pref_setup_phone_title">Buka ini di ponsel Anda</string>
-    <string name="pref_setup_phone_body">Buka
-
-%1$s
-
-lalu masukkan PIN ini saat diminta:
-
-%2$s
-
-Tidak ada yang ditampilkan di ponsel sampai PIN dimasukkan. Halaman berhenti saat Anda menekan tombol di bawah, atau saat Anda keluar dari layar ini.</string>
-    <string name="pref_setup_phone_stop">Hentikan halaman</string>
-    <string name="pref_setup_phone_failed">Halaman tidak dapat dimulai. Perangkat ini mungkin tidak mengizinkannya, atau tidak terhubung ke jaringan — masukkan kunci di sini saja.</string>
-    <string name="pref_online_note">Kartu info, penanda lewati, dan pencarian subtitel semuanya memerlukan kunci TMDB.</string>
-    <string name="pref_key_tmdb">Kunci TMDB</string>
-    <string name="pref_key_tmdb_dialog">Gratis dari themoviedb.org → Setelan → API.</string>
-    <string name="pref_key_opensubtitles">Kunci OpenSubtitles</string>
-    <string name="pref_key_opensubtitles_dialog">Dari opensubtitles.com → Akun Saya → API Consumers. 5 unduhan sehari, 10 jika login.</string>
-    <string name="pref_key_opensubtitles_user">Nama pengguna OpenSubtitles</string>
-    <string name="pref_key_opensubtitles_password">Sandi OpenSubtitles</string>
-    <string name="pref_key_subdl">Kunci SubDL</string>
-    <string name="pref_key_subdl_dialog">Gratis dari subdl.com/panel/api.</string>
-    <string name="pref_key_wyzie">Kunci Wyzie</string>
-    <string name="pref_key_wyzie_dialog">Gratis dari sub.wyzie.io/redeem.</string>
     <string name="pref_reopens_file">Mengubahnya akan membuka ulang yang sedang diputar.</string>
-    <string name="pref_key_checking">Memeriksa kunci…</string>
-    <string name="pref_key_set">Disetel</string>
-    <string name="pref_key_not_set">Belum disetel</string>
     <string name="pref_subtitle_language">Bahasa pencarian</string>
     <string name="pref_link_titles">Satu judul untuk keduanya</string>
     <string name="pref_link_titles_on">Kartu dan pencarian subtitel memakai satu judul</string>
@@ -106,11 +75,8 @@ Tidak ada yang ditampilkan di ponsel sampai PIN dimasukkan. Halaman berhenti saa
     <string name="pref_overlay_background_summary">Seberapa pekat kartunya</string>
     <string name="pref_skip">Lewati intro dan kredit</string>
     <string name="quick_skip">Lewati intro dan kredit</string>
-    <string name="online_search_subtitles">Cari subtitel online…</string>
     <string name="subtitle_source_title">Subtitel</string>
     <string name="subtitle_source_file">Muat file subtitel…</string>
-    <string name="online_needs_tmdb">Tambahkan kunci TMDB di Setelan dulu — kunci itulah yang mengubah nama file menjadi sesuatu yang bisa ditanyakan ke sumber subtitel.</string>
-    <string name="online_needs_source">Belum ada sumber subtitel. Tambahkan add-on Stremio, atau kunci OpenSubtitles, SubDL, atau Wyzie, di Setelan.</string>
     <string name="online_identify_title">Yang mana ini?</string>
     <string name="online_searching">Mencari…</string>
     <string name="online_identifying">Mengenali…</string>
@@ -212,8 +178,6 @@ Tidak ada yang ditampilkan di ponsel sampai PIN dimasukkan. Halaman berhenti saa
     <string name="intro_open_settings">Buka setelan</string>
     <string name="intro_folders_title">Film dan folder Anda</string>
     <string name="intro_folders_body">Terbaru di bagian atas menyimpan apa yang Anda putar dan di mana Anda berhenti. Tahan film untuk menyematkan, memulai ulang, melihat info, atau menghapusnya.\n\nDi bawahnya ada folder Anda yang berisi video. Beri bintang agar tetap di atas. Bilah di atas mencari setiap file berdasarkan nama dan mengurutkan dengan empat cara.</string>
-    <string name="intro_key_title">Kunci gratis membuka sisanya</string>
-    <string name="intro_key_body">Pemutaran tidak memerlukan apa pun. Poster, judul, pencarian subtitel, dan lewati intro memerlukan kunci TMDB, yang gratis dan hanya butuh semenit.\n\nSebelum Anda menambahkannya, pemutar tidak pernah memakai jaringan. Mengetik kunci dengan remote itu menyiksa, jadi setelan bisa menyajikan halaman ke ponsel Anda.</string>
     <string name="intro_gestures_title">Gambar adalah kontrolnya</string>
     <string name="intro_gestures_body">Ketuk dua kali sepertiga kiri atau kanan untuk mundur atau maju, dan bagian tengah untuk putar atau jeda.\n\nTahan di mana saja untuk kecepatan ganda, lalu lepaskan untuk kembali. Geser naik turun di separuh kiri untuk kecerahan, separuh kanan untuk volume, dan terus lewati batas penuh untuk penguat. Geser mendatar untuk mencari posisi.</string>
     <string name="intro_holds_title">Tekan lama untuk lainnya</string>
@@ -296,11 +260,6 @@ Tidak ada yang ditampilkan di ponsel sampai PIN dimasukkan. Halaman berhenti saa
     <string name="pref_language_subtitle_priority">Urutan bahasa</string>
     <string name="pref_language_subtitle_priority_summary">Dicoba sebelum bahasa pencarian</string>
     <string name="pref_language_priority_hint">Bahasa dipisahkan koma, yang terbaik dulu — misalnya: jpn, eng, spa. Bahasa pertama yang benar-benar ada di file itulah yang diputar.</string>
-    <string name="pref_check_all">Uji kunci dan add-on</string>
-    <string name="pref_check_all_summary">Menanyakan setiap layanan apakah masih menjawab</string>
-    <string name="pref_checking_all">Memeriksa…</string>
-    <string name="pref_check_all_title">Yang menjawab</string>
-    <string name="pref_check_all_none">Belum ada yang disiapkan</string>
     <string name="pref_about_header">Tentang</string>
     <string name="pref_about_title">Dibuat oleh</string>
     <string name="pref_about_version">Versi %1$s</string>
@@ -318,9 +277,6 @@ Tidak ada yang ditampilkan di ponsel sampai PIN dimasukkan. Halaman berhenti saa
     <plurals name="pref_folders_summary">
         <item quantity="other">%d folder</item>
     </plurals>
-    <plurals name="pref_addons_summary_count">
-        <item quantity="other">%d add-on</item>
-    </plurals>
     <plurals name="pref_history_summary">
         <item quantity="other">%d URL</item>
     </plurals>
@@ -336,7 +292,6 @@ URL yang Anda buka lewat jaringan diingat agar bisa dibuka lagi tanpa mengetik u
     <string name="pref_backup_import_summary">Pulihkan apa pun yang ada di file</string>
     <string name="pref_backup_choose">Apa saja yang disertakan?</string>
     <string name="pref_backup_part_settings">Setelan</string>
-    <string name="pref_backup_part_keys">Kunci dan add-on</string>
     <string name="pref_backup_part_history">Riwayat dan judul tersimpan</string>
     <string name="pref_backup_part_per_file">Penundaan dan kecepatan per file</string>
     <string name="pref_backup_export_go">Ekspor</string>
@@ -399,27 +354,6 @@ URL yang Anda buka lewat jaringan diingat agar bisa dibuka lagi tanpa mengetik u
     <string name="osd_subtitle_typeface_bold">Tebal</string>
     <string name="osd_subtitle_embedded_styles_title">Gaya tertanam</string>
     <string name="osd_subtitle_caption_preferences_title">@string/pref_captioning_preferences</string>
-    <string name="pref_addons">Add-on subtitel Stremio</string>
-    <string name="pref_addons_summary">Maksimal 5</string>
-    <string name="pref_addons_note">Tempel link add-on subtitel Stremio — URL yang diberikan halaman konfigurasinya, dengan atau tanpa /manifest.json. Tidak perlu kunci API, dan setiap add-on diuji dengan film yang dikenal sebelum disimpan.
-
-Add-on 1 sudah disetel ke add-on resmi OpenSubtitles, yang langsung berfungsi. Sisanya bebas Anda isi — OpenSubtitles PRO, SubSource Subtitles, dan SubSense yang biasanya ditambahkan orang.</string>
-    <string name="pref_addon_slot">Add-on %1$d</string>
-    <string name="pref_addon_dialog_message">Tempel URL add-on, atau biarkan kosong untuk menghapusnya.</string>
-    <string name="pref_addon_empty">Belum disetel</string>
-    <string name="pref_addon_unnamed">Add-on</string>
-    <string name="pref_addon_checking">Memeriksa add-on…</string>
-    <string name="pref_addon_ok">%1$s ditambahkan — %2$d subtitel dalam %3$d bahasa.</string>
-    <string name="pref_addon_ok_unverified">Unduhan uji dibatasi, jadi tidak dapat dikonfirmasi.</string>
-    <string name="pref_addon_invalid">Itu bukan URL add-on yang bisa dipakai.</string>
-    <string name="pref_addon_unreachable">Add-on tidak menjawab.</string>
-    <string name="pref_addon_not_an_addon">URL itu bukan add-on Stremio.</string>
-    <string name="pref_addon_no_subtitles_resource">Add-on itu tidak menyediakan subtitel.</string>
-    <string name="pref_addon_needs_configuration">Add-on itu perlu dikonfigurasi dulu — gunakan halaman konfigurasinya dan tempel URL yang diberikannya.</string>
-    <string name="pref_addon_fetch_failed">Add-on menolak permintaan subtitel.</string>
-    <string name="pref_addon_no_subtitles">Add-on tidak mengembalikan apa pun untuk film yang subtitelnya ada di mana-mana, jadi juga tidak akan mengembalikan apa pun untuk file Anda.</string>
-    <string name="pref_addon_no_usable_url">Add-on mengembalikan subtitel tanpa link yang bisa dipakai.</string>
-    <string name="pref_addon_not_downloadable">Link add-on tidak menghasilkan file subtitel.</string>
     <string name="key_check_cleared">Dihapus</string>
     <string name="key_check_saved">Disimpan</string>
     <string name="key_check_accepted">%1$s menerima kunci</string>
@@ -427,23 +361,6 @@ Add-on 1 sudah disetel ke add-on resmi OpenSubtitles, yang langsung berfungsi. S
     <string name="key_check_rate_limited">%1$s membatasi permintaan; coba lagi sebentar lagi</string>
     <string name="key_check_no_answer">Tidak ada jawaban dari %1$s — periksa koneksi</string>
     <string name="key_check_http">%1$s menjawab HTTP %2$d</string>
-    <string name="setup_enter_pin">Masukkan PIN yang ditampilkan di pemutar.</string>
-    <string name="setup_pin">PIN</string>
-    <string name="setup_continue">Lanjutkan</string>
-    <string name="setup_wrong_pin">PIN itu tidak cocok dengan yang ada di pemutar.</string>
-    <string name="setup_saved">Disimpan: %1$s. Pemutar sudah menerimanya — Anda bisa menutup halaman ini sekarang.</string>
-    <string name="setup_not_saved">Tidak disimpan: %1$s</string>
-    <string name="setup_keys">Kunci</string>
-    <string name="setup_keys_note">Kunci yang sudah ada tidak ditampilkan. Kosongkan untuk tetap memakainya.</string>
-    <string name="setup_already_set">%1$s — sudah disetel</string>
-    <string name="setup_test">Uji</string>
-    <string name="setup_two_letter_code">Kode dua huruf</string>
-    <string name="setup_addons_note">Ini ditampilkan karena bukan rahasia.</string>
-    <string name="setup_check_and_save">Uji dan simpan</string>
-    <string name="setup_gone">Pemutar tidak lagi mendengarkan</string>
-    <string name="setup_nothing_to_test">Tidak ada yang bisa diuji</string>
-    <string name="setup_nothing_entered">Tidak ada yang diisi</string>
-    <string name="setup_addon_works">%1$s berfungsi — %2$d subtitel dalam %3$d bahasa.</string>
     <string name="pref_appearance_header">Tampilan</string>
     <string name="pref_app_language">Bahasa</string>
     <string name="pref_app_language_system">Default sistem</string>
@@ -541,10 +458,6 @@ Add-on 1 sudah disetel ke add-on resmi OpenSubtitles, yang langsung berfungsi. S
     <string name="set_hub_audio">%1$s \u2022 penguat %2$s</string>
     <string name="set_hub_gestures">Ketuk dua kali %1$d dtk \u2022 kontrol hilang setelah %2$d dtk</string>
     <string name="set_hub_subtitles">Pencarian: %1$s</string>
-    <string name="set_hub_online_set">Kunci TMDB disetel \u2022 %1$s</string>
-    <string name="set_hub_online_unset">Belum ada kunci TMDB</string>
-    <string name="set_anilist">Cakupan anime lebih luas</string>
-    <string name="set_anilist_summary">Menanyakan nama dan musim anime ke AniList. Gratis, tanpa akun</string>
     <string name="set_hub_storage">Folder, riwayat link, cadangan</string>
     <string name="set_hub_advanced">Dekoder, akses file, tunneling</string>
     <string name="set_hub_about">v%1$s</string>

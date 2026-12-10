@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -91,6 +92,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -222,14 +224,12 @@ fun ChaptersBottomSheet(
     onSelectChapter: (VideoChapterItem) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
-    )
-    ModalBottomSheet(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    AdaptivePlayerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = sheetColor
+        containerColor = sheetColor,
+        title = "Chapters (${chapters.size})"
     ) {
         Column(
             modifier = Modifier
@@ -312,14 +312,12 @@ fun VideoQualityBottomSheet(
     onSelectTrack: (Int, Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
-    )
-    ModalBottomSheet(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    AdaptivePlayerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = sheetColor
+        containerColor = sheetColor,
+        title = "Video Quality"
     ) {
         Column(
             modifier = Modifier
@@ -395,18 +393,17 @@ fun SleepTimerBottomSheet(
     onCancel: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
-    )
-    ModalBottomSheet(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    AdaptivePlayerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = sheetColor
+        containerColor = sheetColor,
+        title = "Sleep Timer"
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 16.dp)
         ) {
             Row(
@@ -488,15 +485,12 @@ fun EqualizerBottomSheet(
     val currentBands = remember(activePreset, customCsv) {
         EqualizerPresetsCatalog.bandsForPreset(activePreset, customCsv)
     }
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
-    )
-
-    ModalBottomSheet(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    AdaptivePlayerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = sheetColor
+        containerColor = sheetColor,
+        title = "5-Band Equalizer & Channels"
     ) {
         Column(
             modifier = Modifier
@@ -641,12 +635,14 @@ fun SubtitleAdvancedControlsSection(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { heardTimestampMs = android.os.SystemClock.elapsedRealtime() },
-                        modifier = Modifier.weight(1f)
-                    ) { Text(if (heardTimestampMs > 0L) "Heard OK" else "1. Heard Voice") }
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) { Text(if (heardTimestampMs > 0L) "Heard OK" else "1. Heard Voice", maxLines = 1, softWrap = false) }
                     OutlinedButton(
                         onClick = { seenTimestampMs = android.os.SystemClock.elapsedRealtime() },
-                        modifier = Modifier.weight(1f)
-                    ) { Text(if (seenTimestampMs > 0L) "Saw Sub OK" else "2. Saw Text") }
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) { Text(if (seenTimestampMs > 0L) "Saw Sub OK" else "2. Saw Text", maxLines = 1, softWrap = false) }
                 }
                 if (heardTimestampMs > 0L && seenTimestampMs > 0L) {
                     val deltaMs = (heardTimestampMs - seenTimestampMs).toInt().coerceIn(-10000, 10000)
@@ -680,11 +676,15 @@ fun SubtitleAdvancedControlsSection(
             Switch(checked = dualEnabled, onCheckedChange = { AppSettings.setDualSubtitles(it) })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onRequestSecondarySubtitleFile, modifier = Modifier.weight(1f)) {
-                Text("Pick 2nd Subtitle")
+            OutlinedButton(
+                onClick = onRequestSecondarySubtitleFile,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                Text("Pick 2nd Subtitle", maxLines = 1, softWrap = false)
             }
             if (secondarySubtitleTitle.isNotBlank()) {
-                TextButton(onClick = onClearSecondarySubtitle) { Text("Clear") }
+                TextButton(onClick = onClearSecondarySubtitle) { Text("Clear", maxLines = 1, softWrap = false) }
             }
         }
 
@@ -714,219 +714,6 @@ fun SubtitleAdvancedControlsSection(
     }
 }
 
-@Composable
-fun PlayerRightEdgeDrawer(
-    visible: Boolean,
-    glassFill: Color,
-    accent: Color,
-    isMirrored: Boolean,
-    isFlippedVertical: Boolean,
-    isShuffleEnabled: Boolean,
-    customSkipSec: Int,
-    sleepTimerRemainingMs: Long,
-    onDismiss: () -> Unit,
-    onOpenChapters: () -> Unit,
-    onOpenQuality: () -> Unit,
-    onOpenEqualizer: () -> Unit,
-    onOpenSleepTimer: () -> Unit,
-    onToggleMirror: () -> Unit,
-    onToggleVerticalFlip: () -> Unit,
-    onToggleShuffle: () -> Unit,
-    onToggleAmbient: () -> Unit,
-    onToggleBackgroundPlay: () -> Unit,
-    onCustomSkipForward: () -> Unit,
-    activeEngineLabel: String = "Media3",
-    aspectRatioMode: String = "Fit",
-    currentSpeed: Float = 1.0f,
-    repeatMode: String = "OFF",
-    onOpenEngine: () -> Unit = {},
-    onOpenAspect: () -> Unit = {},
-    onOpenSpeed: () -> Unit = {},
-    onCycleRepeat: () -> Unit = {},
-    onCaptureScreenshot: () -> Unit = {},
-    onOpenPip: () -> Unit = {}
-) {
-    val ambientEnabled by AppSettings.ambientModeEnabled.collectAsState()
-    val bgEnabled by AppSettings.backgroundPlayback.collectAsState()
-    val anime4kMode by AppSettings.anime4kMode.collectAsState()
-    val mpvDeband by AppSettings.mpvDebanding.collectAsState()
-    val showRotOv by AppSettings.showScreenRotationOverlay.collectAsState()
-    val showAspectOv by AppSettings.showAspectRatioOverlay.collectAsState()
-    val showSpeedOv by AppSettings.showPlaybackSpeedOverlay.collectAsState()
-    val showDecoderOv by AppSettings.showDecoderOverlay.collectAsState()
-    val showShuffleOv by AppSettings.showShuffleOverlay.collectAsState()
-    val showLoopOv by AppSettings.showLoopOverlay.collectAsState()
-    val showPipOv by AppSettings.showPipOverlay.collectAsState()
-    val showShotOv by AppSettings.showScreenshotOverlay.collectAsState()
-
-    AnimatedVisibility(
-        visible = visible,
-        enter = slideInHorizontally(initialOffsetX = { it }),
-        exit = slideOutHorizontally(targetOffsetX = { it }),
-        modifier = Modifier.fillMaxHeight()
-    ) {
-        Box(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight()
-                    .background(Color.Black.copy(alpha = 0.34f))
-                    .clickable(onClick = onDismiss)
-            )
-            Surface(
-                shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp),
-                color = glassFill.copy(alpha = 0.94f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .widthIn(min = 246.dp, max = 304.dp)
-                    .fillMaxHeight()
-                    .padding(vertical = 12.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Quick Control Drawer", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    DrawerActionRow(
-                        Icons.Rounded.Memory,
-                        "Engine ($activeEngineLabel)",
-                        activeEngineLabel.contains("MPV", ignoreCase = true),
-                        accent
-                    ) { onDismiss(); onOpenEngine() }
-                    if (activeEngineLabel.contains("MPV", ignoreCase = true)) {
-                        DrawerActionRow(
-                            Icons.Rounded.AutoAwesome,
-                            "Anime4K (${anime4kMode})",
-                            anime4kMode != "OFF",
-                            accent
-                        ) {
-                            val next = when (anime4kMode) {
-                                "OFF" -> "MODE_A"
-                                "MODE_A" -> "MODE_B"
-                                "MODE_B" -> "MODE_C"
-                                else -> "OFF"
-                            }
-                            AppSettings.setAnime4kMode(next)
-                        }
-                        DrawerActionRow(
-                            Icons.Rounded.HighQuality,
-                            "Debanding (${mpvDeband})",
-                            mpvDeband != "NONE",
-                            accent
-                        ) {
-                            val next = when (mpvDeband) {
-                                "NONE" -> "GPU"
-                                "GPU" -> "CPU"
-                                else -> "NONE"
-                            }
-                            AppSettings.setMpvDebanding(next)
-                        }
-                    }
-                    DrawerActionRow(Icons.Rounded.AspectRatio, "Aspect Ratio ($aspectRatioMode)", aspectRatioMode != "Fit", accent) { onDismiss(); onOpenAspect() }
-                    DrawerActionRow(Icons.Rounded.Speed, String.format(Locale.US, "Speed (%.2gx)", currentSpeed), abs(currentSpeed - 1.0f) > 0.02f, accent) { onDismiss(); onOpenSpeed() }
-                    DrawerActionRow(Icons.Rounded.Repeat, "Repeat ($repeatMode)", repeatMode != "OFF", accent, onCycleRepeat)
-                    DrawerActionRow(Icons.Rounded.CameraAlt, "Capture Screenshot", false, accent) { onDismiss(); onCaptureScreenshot() }
-                    DrawerActionRow(Icons.Rounded.PictureInPictureAlt, "Picture-in-Picture", false, accent) { onDismiss(); onOpenPip() }
-                    DrawerActionRow(Icons.Rounded.Bookmarks, "Chapters", false, accent) { onDismiss(); onOpenChapters() }
-                    DrawerActionRow(Icons.Rounded.HighQuality, "Video Quality", false, accent) { onDismiss(); onOpenQuality() }
-                    DrawerActionRow(Icons.Rounded.GraphicEq, "5-Band Equalizer", false, accent) { onDismiss(); onOpenEqualizer() }
-                    DrawerActionRow(
-                        Icons.Rounded.Timer,
-                        if (sleepTimerRemainingMs > 0L) "Sleep (${formatSheetTime(sleepTimerRemainingMs)})" else "Sleep Timer",
-                        sleepTimerRemainingMs > 0L,
-                        accent
-                    ) { onDismiss(); onOpenSleepTimer() }
-                    DrawerActionRow(Icons.Rounded.FastForward, "Custom Skip (+${customSkipSec}s)", false, accent) { onCustomSkipForward() }
-                    DrawerActionRow(Icons.Rounded.Flip, "Mirror Horizontal", isMirrored, accent, onToggleMirror)
-                    DrawerActionRow(Icons.Rounded.FlipCameraAndroid, "Vertical Flip", isFlippedVertical, accent, onToggleVerticalFlip)
-                    DrawerActionRow(Icons.Rounded.Shuffle, "Queue Shuffle", isShuffleEnabled, accent, onToggleShuffle)
-                    DrawerActionRow(Icons.Rounded.AutoAwesome, "Ambient Aura", ambientEnabled, accent, onToggleAmbient)
-                    DrawerActionRow(Icons.Rounded.Headphones, "Background Audio", bgEnabled, accent, onToggleBackgroundPlay)
-
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.14f), modifier = Modifier.padding(vertical = 4.dp))
-                    Text(
-                        "HUD Overlay Buttons",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = accent
-                    )
-                    DrawerToggleRow("Screen Rotation", showRotOv, accent) { AppSettings.setShowScreenRotationOverlay(it) }
-                    DrawerToggleRow("Aspect Ratio", showAspectOv, accent) { AppSettings.setShowAspectRatioOverlay(it) }
-                    DrawerToggleRow("Playback Speed", showSpeedOv, accent) { AppSettings.setShowPlaybackSpeedOverlay(it) }
-                    DrawerToggleRow("Decoder Button", showDecoderOv, accent) { AppSettings.setShowDecoderOverlay(it) }
-                    DrawerToggleRow("Shuffle Button", showShuffleOv, accent) { AppSettings.setShowShuffleOverlay(it) }
-                    DrawerToggleRow("Loop Button", showLoopOv, accent) { AppSettings.setShowLoopOverlay(it) }
-                    DrawerToggleRow("PiP Button", showPipOv, accent) { AppSettings.setShowPipOverlay(it) }
-                    DrawerToggleRow("Screenshot Button", showShotOv, accent) { AppSettings.setShowScreenshotOverlay(it) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DrawerToggleRow(
-    label: String,
-    checked: Boolean,
-    accent: Color,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f))
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = accent)
-        )
-    }
-}
-
-@Composable
-private fun DrawerActionRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    active: Boolean,
-    accent: Color,
-    onClick: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (active) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
-        border = if (active) BorderStroke(1.dp, accent) else null,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(icon, contentDescription = null, tint = if (active) accent else Color.White, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge, color = if (active) accent else Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
 
 private fun formatSheetTime(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
@@ -942,6 +729,14 @@ private fun formatSheetTime(ms: Long): String {
  * `EXPRESSIVE`), buffered track, chapter boundary notches, and A-B loop yellow pins/band.
  * Reused by both live `VideoPlayerScreen` and live animated `SettingsScreen` previews.
  */
+private fun segmentBarColor(kind: IntroSegmentKind): Color = when (kind) {
+    IntroSegmentKind.SPONSOR -> Color(0xFFF59E0B)
+    IntroSegmentKind.SELF_PROMO -> Color(0xFFFB7185)
+    IntroSegmentKind.INTERACTION -> Color(0xFFC084FC)
+    IntroSegmentKind.OUTRO, IntroSegmentKind.PREVIEW -> Color(0xFF38BDF8)
+    else -> Color(0xFF10B981)
+}
+
 @Composable
 fun MpvxSeekbarCanvas(
     seekbarStyle: String,
@@ -977,27 +772,60 @@ fun MpvxSeekbarCanvas(
         val bFrac = bufferedFraction.coerceIn(pFrac, 1f)
         val activeX = w * pFrac
 
-        // Custom styles added beyond core 6 (share chapter notches & A-B overlay cleanly)
-        if (normStyle == "SEGMENTED" || normStyle == "DUAL_GLOW" || normStyle == "PULSE_BAR") {
+        // Chapter-Segmented Capsule / Unified Glass Seekbar modes matching SegmentedSeekBar
+        if (normStyle == "NORMAL" || normStyle == "SEGMENTED" || normStyle == "DUAL_GLOW" || normStyle == "PULSE_BAR") {
             when (normStyle) {
-                "SEGMENTED" -> {
-                    val segCount = 24
-                    val gap = 3.dp.toPx()
-                    val segW = ((w - gap * (segCount - 1)) / segCount).coerceAtLeast(2f)
-                    val segH = (if (isScrubbing) 8.dp else 5.5.dp).toPx()
-                    for (i in 0 until segCount) {
-                        val segStart = i * (segW + gap)
-                        val segFrac = (i + 0.5f) / segCount.toFloat()
-                        val c = when {
-                            segFrac <= pFrac -> accentColor
-                            segFrac <= bFrac -> Color.White.copy(alpha = 0.44f)
-                            else -> Color.White.copy(alpha = 0.18f)
+                "NORMAL", "SEGMENTED" -> {
+                    val segH = (if (isScrubbing) 11.dp else 9.5.dp).toPx()
+                    val topY = centerY - segH / 2f
+                    val gap = 4.dp.toPx()
+                    val cr = androidx.compose.ui.geometry.CornerRadius(segH * 0.44f, segH * 0.44f)
+                    val segs: List<Pair<Float, Float>> = if (durationMs > 0L && chapters.size > 1) {
+                        val pts = listOf(0f) + chapters.drop(1)
+                            .mapNotNull { ch -> if (ch.startMs in 1L until durationMs) (ch.startMs.toFloat() / durationMs) * w else null }
+                            .distinct().sorted() + listOf(w)
+                        pts.zipWithNext { a, b ->
+                            val sx = if (a <= 0f) 0f else a + gap / 2f
+                            val ex = if (b >= w) w else b - gap / 2f
+                            sx to ex.coerceAtLeast(sx + 4f)
+                        }
+                    } else if (normStyle == "SEGMENTED") {
+                        val segCount = 12
+                        val segW = ((w - gap * (segCount - 1)) / segCount).coerceAtLeast(3f)
+                        (0 until segCount).map { i ->
+                            val sx = i * (segW + gap)
+                            sx to (sx + segW).coerceAtMost(w)
+                        }
+                    } else {
+                        listOf(0f to w)
+                    }
+                    val bufX = w * bFrac
+                    segs.forEach { (sx, ex) ->
+                        val sw = (ex - sx).coerceAtLeast(2f)
+                        val p = Path().apply {
+                            addRoundRect(
+                                androidx.compose.ui.geometry.RoundRect(
+                                    left = sx, top = topY, right = ex, bottom = topY + segH, cornerRadius = cr
+                                )
+                            )
+                        }
+                        drawPath(p, color = Color.White.copy(alpha = 0.28f))
+                        if (bufX > sx) {
+                            clipPath(p) {
+                                drawRect(Color.White.copy(alpha = 0.44f), Offset(sx, topY), androidx.compose.ui.geometry.Size((minOf(ex, bufX) - sx).coerceAtLeast(0f), segH))
+                            }
+                        }
+                        if (activeX > sx) {
+                            clipPath(p) {
+                                drawRect(Color(0xF5FFFFFF), Offset(sx, topY), androidx.compose.ui.geometry.Size((minOf(ex, activeX) - sx).coerceAtLeast(0f), segH))
+                            }
                         }
                         drawRoundRect(
-                            color = c,
-                            topLeft = Offset(segStart, centerY - segH / 2f),
-                            size = androidx.compose.ui.geometry.Size(segW, segH),
-                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(segH / 2f, segH / 2f)
+                            color = Color.White.copy(alpha = 0.22f),
+                            topLeft = Offset(sx, topY),
+                            size = androidx.compose.ui.geometry.Size(sw, segH),
+                            cornerRadius = cr,
+                            style = Stroke(width = 0.8.dp.toPx())
                         )
                     }
                 }
@@ -1078,12 +906,8 @@ fun MpvxSeekbarCanvas(
                     val sx = (seg.startMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) * w
                     val ex = (seg.endMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) * w
                     if (ex > sx + 2f) {
-                        val segColor = when (seg.kind) {
-                            IntroSegmentKind.OUTRO, IntroSegmentKind.PREVIEW -> Color(0xFF38BDF8)
-                            else -> Color(0xFF10B981)
-                        }
                         drawLine(
-                            color = segColor.copy(alpha = 0.85f),
+                            color = segmentBarColor(seg.kind).copy(alpha = 0.85f),
                             start = Offset(sx, centerY - 6.dp.toPx()),
                             end = Offset(ex, centerY - 6.dp.toPx()),
                             strokeWidth = 3.dp.toPx(),
@@ -1092,12 +916,30 @@ fun MpvxSeekbarCanvas(
                     }
                 }
             }
-            val thumbR = (if (isScrubbing) 8.dp else 6.dp).toPx()
-            if (normStyle == "DUAL_GLOW") {
-                drawCircle(accentColor.copy(alpha = 0.35f), radius = thumbR * 1.6f, center = Offset(activeX, centerY))
+            if (normStyle == "NORMAL" || normStyle == "SEGMENTED") {
+                val pillW = (4.dp * scrubBreathScale).toPx()
+                val pillH = 16.dp.toPx() * scrubBreathScale
+                val px = activeX.coerceIn(pillW / 2f, (w - pillW / 2f).coerceAtLeast(pillW / 2f))
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.45f),
+                    topLeft = Offset(px - pillW / 2f - 1f, centerY - pillH / 2f - 1f),
+                    size = androidx.compose.ui.geometry.Size(pillW + 2f, pillH + 2f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius((pillW + 2f) / 2f, (pillW + 2f) / 2f)
+                )
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset(px - pillW / 2f, centerY - pillH / 2f),
+                    size = androidx.compose.ui.geometry.Size(pillW, pillH),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(pillW / 2f, pillW / 2f)
+                )
+            } else {
+                val thumbR = (if (isScrubbing) 8.dp else 6.dp).toPx()
+                if (normStyle == "DUAL_GLOW") {
+                    drawCircle(accentColor.copy(alpha = 0.35f), radius = thumbR * 1.6f, center = Offset(activeX, centerY))
+                }
+                drawCircle(Color.White, radius = thumbR, center = Offset(activeX, centerY))
+                drawCircle(accentColor, radius = thumbR * 0.55f, center = Offset(activeX, centerY))
             }
-            drawCircle(Color.White, radius = thumbR, center = Offset(activeX, centerY))
-            drawCircle(accentColor, radius = thumbR * 0.55f, center = Offset(activeX, centerY))
             return@Canvas
         }
 
@@ -1258,6 +1100,7 @@ fun RenderHudActionToken(
     sleepTimerRemainingMs: Long,
     chapters: List<VideoChapterItem>,
     currentChapterIndex: Int,
+    activeEngine: String = "",
     onAction: () -> Unit
 ) {
     when (PlayerControlCatalog.canonicalToken(token)) {
@@ -1268,10 +1111,17 @@ fun RenderHudActionToken(
             accentColor = accentColor
         )
         "DECODER" -> {
-            val label = when (decoderPriority) {
-                "HW_ONLY" -> "HW"
+            val decLabel = when (decoderPriority) {
+                "HW_ONLY" -> "HW+"
+                "HW_COPY" -> "HW"
                 "SW_PREFER" -> "SW"
                 else -> if (activeDecoderName.isNotBlank()) (if (isHwDecoder) "HW+" else "SW") else "Auto"
+            }
+            val label = if (activeEngine.isNotBlank()) {
+                val eng = if (activeEngine.equals("MPV", ignoreCase = true)) "MPV" else "Exo"
+                "$eng · $decLabel"
+            } else {
+                decLabel
             }
             HudPillButton(label, Color.White, btnSizeDp, glassFill, glassBorder, onAction)
         }

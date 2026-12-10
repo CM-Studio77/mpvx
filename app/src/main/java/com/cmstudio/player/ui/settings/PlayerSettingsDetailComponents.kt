@@ -1,5 +1,6 @@
 package com.cmstudio.player.ui.settings
 
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
@@ -26,19 +27,36 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.ui.platform.LocalContext
 import com.cmstudio.player.ui.player.SubtitleFontDirectorySync
 import androidx.compose.material3.AlertDialog
@@ -60,7 +78,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +88,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
 import com.cmstudio.player.ui.AppSettings
@@ -290,12 +311,308 @@ fun PlayerControlsVisualSummaryCard(
     val bottomLeftCsv by AppSettings.bottomLeftHudControls.collectAsState()
     val bottomRightCsv by AppSettings.bottomRightHudControls.collectAsState()
     val portraitCsv by AppSettings.portraitBottomHudControls.collectAsState()
+    val activeSeekbarStyle by AppSettings.seekbarStyle.collectAsState()
+
+    val previewChapters = remember {
+        listOf(
+            VideoChapterItem("Part A", 0L, 22_000L),
+            VideoChapterItem("Part B", 22_000L, 48_000L),
+            VideoChapterItem("Part C", 48_000L, 76_000L),
+            VideoChapterItem("Part D", 76_000L, 100_000L)
+        )
+    }
 
     val landscapeSlots = listOf(
         Triple(PlayerControlCatalog.SLOT_TOP_RIGHT, "Top Right", topRightCsv),
         Triple(PlayerControlCatalog.SLOT_BOTTOM_LEFT, "Bottom Left", bottomLeftCsv),
         Triple(PlayerControlCatalog.SLOT_BOTTOM_RIGHT, "Bottom Right", bottomRightCsv)
     )
+
+    SettingsCard {
+        Text("Player Layout Preview", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Text(
+            "Matches the active translucent Glass player screen — tap any zone to customize",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xFF0A0F1A),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Mini Top Bar (Back + Title + Spec Badges on Left | Chapter + Decoder + Actions on Right)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0x6E181E2E),
+                                border = BorderStroke(0.7.dp, Color(0x38FFFFFF)),
+                                modifier = Modifier.size(22.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0x6E181E2E),
+                                border = BorderStroke(0.7.dp, Color(0x38FFFFFF))
+                            ) {
+                                Text(
+                                    text = "Now Playing...",
+                                    color = Color.White,
+                                    fontSize = 9.5.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.padding(start = 27.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf("1080P", "OPUS", "HEVC", "MKV").forEach { tag ->
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xA6131826),
+                                    border = BorderStroke(0.6.dp, Color(0x33FFFFFF))
+                                ) {
+                                    Text(
+                                        text = tag,
+                                        color = Color.White,
+                                        fontSize = 7.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    val topSelected = activeSlot == PlayerControlCatalog.SLOT_TOP_RIGHT
+                    Surface(
+                        shape = CircleShape,
+                        color = if (topSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.28f) else Color.Transparent,
+                        border = if (topSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { onSelectSlotToEdit(PlayerControlCatalog.SLOT_TOP_RIGHT) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            listOf(
+                                Icons.Rounded.Cast,
+                                Icons.Rounded.MusicNote,
+                                Icons.Rounded.Subtitles,
+                                Icons.Rounded.MoreVert
+                            ).forEachIndexed { idx, ic ->
+                                if (idx == 1) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color(0x6E181E2E),
+                                        border = BorderStroke(0.7.dp, Color(0x38FFFFFF))
+                                    ) {
+                                        Text(
+                                            text = "HW+",
+                                            color = Color.White,
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.5.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0x6E181E2E),
+                                    border = BorderStroke(0.7.dp, Color(0x38FFFFFF)),
+                                    modifier = Modifier.size(20.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(ic, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Mini Center Transport (|<  Pause  >|)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0x6E181E2E),
+                        border = BorderStroke(0.8.dp, Color(0x3DFFFFFF)),
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.SkipPrevious, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0x781B2233),
+                        border = BorderStroke(1.dp, Color(0x47FFFFFF)),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Pause, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0x6E181E2E),
+                        border = BorderStroke(0.8.dp, Color(0x3DFFFFFF)),
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                        }
+                    }
+                }
+
+                // Mini Bottom Left & Bottom Right translucent circle clusters
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val blSelected = activeSlot == PlayerControlCatalog.SLOT_BOTTOM_LEFT
+                    val blCount = PlayerControlCatalog.parseSlotCsv(bottomLeftCsv).size
+                    Surface(
+                        shape = CircleShape,
+                        color = if (blSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else Color.Transparent,
+                        border = if (blSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { onSelectSlotToEdit(PlayerControlCatalog.SLOT_BOTTOM_LEFT) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf(Icons.Rounded.Headphones, Icons.Rounded.Lock, Icons.Rounded.Speed).forEach { ic ->
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0x6E181E2E),
+                                    border = BorderStroke(0.7.dp, Color(0x38FFFFFF)),
+                                    modifier = Modifier.size(20.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(ic, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "L($blCount)",
+                                color = Color.White.copy(alpha = 0.8f),
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 3.dp)
+                            )
+                        }
+                    }
+
+                    val brSelected = activeSlot == PlayerControlCatalog.SLOT_BOTTOM_RIGHT
+                    val brCount = PlayerControlCatalog.parseSlotCsv(bottomRightCsv).size
+                    Surface(
+                        shape = CircleShape,
+                        color = if (brSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else Color.Transparent,
+                        border = if (brSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { onSelectSlotToEdit(PlayerControlCatalog.SLOT_BOTTOM_RIGHT) }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "R($brCount)",
+                                color = Color.White.copy(alpha = 0.8f),
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 3.dp)
+                            )
+                            listOf(Icons.Rounded.CameraAlt, Icons.Rounded.ZoomIn, Icons.Rounded.AspectRatio).forEach { ic ->
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0x6E181E2E),
+                                    border = BorderStroke(0.7.dp, Color(0x38FFFFFF)),
+                                    modifier = Modifier.size(20.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(ic, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Live Synchronized Chapter-Split Glass Seekbar Preview
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("15:29", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                    MpvxSeekbarCanvas(
+                        seekbarStyle = activeSeekbarStyle,
+                        progressFraction = 0.64f,
+                        bufferedFraction = 0.85f,
+                        durationMs = 100_000L,
+                        accentColor = Color.White,
+                        wavePhase = 0f,
+                        chapters = previewChapters,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(18.dp)
+                    )
+                    Text("23:49", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                }
+            }
+        }
+    }
 
     SettingsCard {
         Text("Landscape Controls", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -793,6 +1110,7 @@ fun AdvancedAudioSettingsExtrasCard() {
 @Composable
 fun AdvancedSubtitleSettingsExtrasCard() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val speedMilli by AppSettings.subtitleSpeedMilli.collectAsState()
     val dualSubs by AppSettings.dualSubtitles.collectAsState()
     val italic by AppSettings.subtitleItalic.collectAsState()
@@ -808,7 +1126,9 @@ fun AdvancedSubtitleSettingsExtrasCard() {
 
     val fontsDirPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            SubtitleFontDirectorySync.syncFromTreeUri(context, uri)
+            scope.launch {
+                SubtitleFontDirectorySync.syncFromTreeUri(context.applicationContext, uri)
+            }
         }
     }
 
@@ -830,13 +1150,18 @@ fun AdvancedSubtitleSettingsExtrasCard() {
                 Text(fontsDirLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = { fontsDirPicker.launch(null) }) {
+                OutlinedButton(onClick = {
+                    runCatching { fontsDirPicker.launch(null) }
+                        .onFailure { Toast.makeText(context, "No folder picker available", Toast.LENGTH_SHORT).show() }
+                }) {
                     Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Pick")
                 }
                 if (fontsDirUri.isNotBlank()) {
-                    TextButton(onClick = { SubtitleFontDirectorySync.clearFontsDirectory(context) }) {
+                    TextButton(onClick = {
+                        scope.launch { SubtitleFontDirectorySync.clearFontsDirectory(context.applicationContext) }
+                    }) {
                         Text("Clear")
                     }
                 }

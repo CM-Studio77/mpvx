@@ -17,8 +17,6 @@
     <string name="video_orientation_sensor">Auto-rotate</string>
     <string name="onboarding_open_title">Choose a video to play</string>
     <string name="onboarding_open_description">Tap to open a video file. Long tap to load external subtitles.</string>
-    <string name="onboarding_key_title">Add a TMDB key</string>
-    <string name="onboarding_key_description">Settings are here. A free TMDB key is what finds titles, posters, subtitles and intro markers.</string>
     <string name="open_subtitles">Load subtitles</string>
     <string name="error_title">This would not play</string>
     <string name="error_share">Share the details</string>
@@ -73,40 +71,11 @@
     <string name="pref_file_access_home">Home browser</string>
     <string name="pref_file_access_legacy">Legacy</string>
     <string name="mediastore_empty">No video files found</string>
-    <string name="pref_online_header">Online info</string>
     <string name="pref_identify_auto">Automatically \u2022 experimental</string>
     <string name="pref_identify_manual">Only when I ask</string>
     <string name="pref_identify">Identify films</string>
     <string name="pref_auto_search">Search automatically</string>
-    <string name="pref_setup_phone">Set up from your phone</string>
-    <string name="pref_setup_phone_summary">Type the keys on a phone on the same network instead of with a remote</string>
-    <string name="pref_setup_phone_title">Open this on your phone</string>
-    <string name="pref_setup_phone_body">Go to
-
-%1$s
-
-and enter this PIN when it asks:
-
-%2$s
-
-Nothing is shown on the phone until the PIN is entered. The page stops when you press the button below, or when you leave this screen.</string>
-    <string name="pref_setup_phone_stop">Stop the page</string>
-    <string name="pref_setup_phone_failed">Could not start the page. This device may not allow it, or it is not on a network \u2022 enter the keys here instead.</string>
-    <string name="pref_online_note">The info card, skip markers and subtitle search all need a TMDB key.</string>
-    <string name="pref_key_tmdb">TMDB key</string>
-    <string name="pref_key_tmdb_dialog">Free from themoviedb.org \u2192 Settings \u2192 API.</string>
-    <string name="pref_key_opensubtitles">OpenSubtitles key</string>
-    <string name="pref_key_opensubtitles_dialog">From opensubtitles.com \u2192 My Account \u2192 API Consumers. 5 downloads a day, 10 signed in.</string>
-    <string name="pref_key_opensubtitles_user">OpenSubtitles username</string>
-    <string name="pref_key_opensubtitles_password">OpenSubtitles password</string>
-    <string name="pref_key_subdl">SubDL key</string>
-    <string name="pref_key_subdl_dialog">Free from subdl.com/panel/api.</string>
-    <string name="pref_key_wyzie">Wyzie key</string>
-    <string name="pref_key_wyzie_dialog">Free from sub.wyzie.io/redeem.</string>
     <string name="pref_reopens_file">Changing it reopens whatever is playing.</string>
-    <string name="pref_key_checking">Checking the key...</string>
-    <string name="pref_key_set">Set</string>
-    <string name="pref_key_not_set">Not set</string>
     <string name="pref_subtitle_language">Search language</string>
     <string name="pref_link_titles">One title for both</string>
     <string name="pref_link_titles_on">The card and the subtitle search share one title</string>
@@ -117,11 +86,8 @@ Nothing is shown on the phone until the PIN is entered. The page stops when you 
     <!-- "experimental" is left to the settings screen -->
     <string name="quick_skip">Skip intros and credits</string>
 
-    <string name="online_search_subtitles">Search online subtitles...</string>
     <string name="subtitle_source_title">Subtitles</string>
     <string name="subtitle_source_file">Load a subtitle file...</string>
-    <string name="online_needs_tmdb">Add a TMDB key in Settings first \u2022 it is what turns a file name into something the subtitle sources can be asked about.</string>
-    <string name="online_needs_source">No subtitle source is set up. Add a Stremio addon, or a key for OpenSubtitles, SubDL or Wyzie, in Settings.</string>
     <string name="online_identify_title">Which is this?</string>
     <string name="online_searching">Searching...</string>
     <string name="online_identifying">Identifying...</string>
@@ -223,8 +189,6 @@ Nothing is shown on the phone until the PIN is entered. The page stops when you 
     <string name="intro_open_settings">Open settings</string>
     <string name="intro_folders_title">Your films and folders</string>
     <string name="intro_folders_body">Recent at the top keeps what you played and where you stopped. Hold a film to pin it, start it over, see its info or remove it.\n\nBelow are your folders that hold video. Star one to keep it at the top. The bar above searches every file by name and sorts four ways.</string>
-    <string name="intro_key_title">A free key turns the rest on</string>
-    <string name="intro_key_body">Playback needs nothing. Posters, titles, subtitle search and intro skipping need a TMDB key, which is free and takes a minute.\n\nUntil you add one the player never touches the network. Typing a key with a remote is miserable, so settings can serve a page to your phone instead.</string>
     <string name="intro_gestures_title">The picture is the control</string>
     <string name="intro_gestures_body">Double-tap the left or right third to jump back or forward, and the middle to play or pause.\n\nHold anywhere for double speed, and let go to drop back. Drag up and down the left half for brightness, the right half for volume, and keep going past full for a boost. Drag across to scrub.</string>
     <string name="intro_holds_title">Hold a button for more</string>
@@ -307,11 +271,6 @@ Nothing is shown on the phone until the PIN is entered. The page stops when you 
     <string name="pref_language_subtitle_priority">Language order</string>
     <string name="pref_language_subtitle_priority_summary">Tried before the search language</string>
     <string name="pref_language_priority_hint">Languages separated by commas, best first \u2022 for example: jpn, eng, spa. The first one the file actually has is the one that plays.</string>
-    <string name="pref_check_all">Test keys and addons</string>
-    <string name="pref_check_all_summary">Asks every service whether it still answers</string>
-    <string name="pref_checking_all">Checking...</string>
-    <string name="pref_check_all_title">What answered</string>
-    <string name="pref_check_all_none">Nothing is set up yet</string>
     <string name="pref_about_header">About</string>
     <string name="pref_about_title">Creative Mind Studio</string>
     <string name="pref_about_version">Version %1$s</string>
@@ -330,10 +289,6 @@ Nothing is shown on the phone until the PIN is entered. The page stops when you 
         <item quantity="one">%d folder</item>
         <item quantity="other">%d folders</item>
     </plurals>
-    <plurals name="pref_addons_summary_count">
-        <item quantity="one">%d addon</item>
-        <item quantity="other">%d addons</item>
-    </plurals>
     <plurals name="pref_history_summary">
         <item quantity="one">%d URL</item>
         <item quantity="other">%d URLs</item>
@@ -350,7 +305,6 @@ URLs you open over the network are remembered so you can return to them without 
     <string name="pref_backup_import_summary">Take back whatever a file holds</string>
     <string name="pref_backup_choose">What should go in it?</string>
     <string name="pref_backup_part_settings">Settings</string>
-    <string name="pref_backup_part_keys">Keys and addons</string>
     <string name="pref_backup_part_history">History and remembered titles</string>
     <string name="pref_backup_part_per_file">Delays and speeds, per file</string>
     <string name="pref_backup_export_go">Export</string>
@@ -415,27 +369,6 @@ URLs you open over the network are remembered so you can return to them without 
     <string name="osd_subtitle_embedded_styles_title">Embedded styles</string>
     <string name="osd_subtitle_caption_preferences_title">@string/pref_captioning_preferences</string>
 
-    <string name="pref_addons">Stremio subtitle addons</string>
-    <string name="pref_addons_summary">Up to 5</string>
-    <string name="pref_addons_note">Paste a Stremio subtitle addon link \u2022 the URL its configure page gives you, with or without /manifest.json. No API key is needed, and each addon is checked against a known film before it is saved.
-
-Addon 1 comes set to the official OpenSubtitles addon, which works as-is. The others are yours to fill in \u2022 OpenSubtitles PRO, SubSource Subtitles and SubSense are the ones people usually add.</string>
-    <string name="pref_addon_slot">Addon %1$d</string>
-    <string name="pref_addon_dialog_message">Paste the addon URL, or leave empty to remove it.</string>
-    <string name="pref_addon_empty">Not set</string>
-    <string name="pref_addon_unnamed">Addon</string>
-    <string name="pref_addon_checking">Checking the addon...</string>
-    <string name="pref_addon_ok">%1$s added \u2022 %2$d subtitles in %3$d languages.</string>
-    <string name="pref_addon_ok_unverified">The test download was throttled, so it could not be confirmed.</string>
-    <string name="pref_addon_invalid">That is not a usable addon URL.</string>
-    <string name="pref_addon_unreachable">The addon did not answer.</string>
-    <string name="pref_addon_not_an_addon">That URL is not a Stremio addon.</string>
-    <string name="pref_addon_no_subtitles_resource">That addon does not provide subtitles.</string>
-    <string name="pref_addon_needs_configuration">That addon needs configuring first \u2022 use its configure page and paste the URL it gives you.</string>
-    <string name="pref_addon_fetch_failed">The addon refused a subtitle request.</string>
-    <string name="pref_addon_no_subtitles">The addon returned nothing for a film that has subtitles everywhere, so it would return nothing for your files too.</string>
-    <string name="pref_addon_no_usable_url">The addon returned subtitles with no usable links.</string>
-    <string name="pref_addon_not_downloadable">The addon\'s links did not deliver a subtitle file.</string>
 
     <!-- what a service said of a key; %1$s is the service's name (TMDB, SubDL\u2022) -->
     <string name="key_check_cleared">Cleared</string>
@@ -446,24 +379,6 @@ Addon 1 comes set to the official OpenSubtitles addon, which works as-is. The ot
     <string name="key_check_no_answer">No answer from %1$s \u2022 check the connection</string>
     <string name="key_check_http">%1$s answered HTTP %2$d</string>
 
-    <!-- the setup page opened in a browser on another device -->
-    <string name="setup_enter_pin">Enter the PIN shown on the player.</string>
-    <string name="setup_pin">PIN</string>
-    <string name="setup_continue">Continue</string>
-    <string name="setup_wrong_pin">That PIN does not match the one on the player.</string>
-    <string name="setup_saved">Saved: %1$s. The player has it \u2022 you can close this page now.</string>
-    <string name="setup_not_saved">Not saved: %1$s</string>
-    <string name="setup_keys">Keys</string>
-    <string name="setup_keys_note">A key already set is not shown. Leave it empty to keep it.</string>
-    <string name="setup_already_set">%1$s \u2022 already set</string>
-    <string name="setup_test">Test</string>
-    <string name="setup_two_letter_code">Two-letter code</string>
-    <string name="setup_addons_note">These are shown because they are not secrets.</string>
-    <string name="setup_check_and_save">Check and save</string>
-    <string name="setup_gone">The player is no longer listening</string>
-    <string name="setup_nothing_to_test">Nothing to test</string>
-    <string name="setup_nothing_entered">Nothing entered</string>
-    <string name="setup_addon_works">%1$s works \u2022 %2$d subtitles in %3$d languages.</string>
 
     <string name="pref_appearance_header">Appearance</string>
     <string name="pref_app_language">Language</string>
@@ -601,10 +516,6 @@ Addon 1 comes set to the official OpenSubtitles addon, which works as-is. The ot
     <string name="set_hub_audio">%1$s \u2022 boost %2$s</string>
     <string name="set_hub_gestures">Double tap %1$d s \u2022 controls hide after %2$d s</string>
     <string name="set_hub_subtitles">Search in %1$s</string>
-    <string name="set_hub_online_set">TMDB key set \u2022 %1$s</string>
-    <string name="set_hub_online_unset">No TMDB key yet</string>
-    <string name="set_anilist">More coverage for anime</string>
-    <string name="set_anilist_summary">Asks AniList for anime names and seasons. Free, no account</string>
     <string name="set_hub_storage">Folders, played links, backup</string>
     <string name="set_hub_advanced">Decoders, file access, tunneling</string>
     <string name="set_hub_about">v%1$s \u2022 System &amp; Info</string>
@@ -651,7 +562,7 @@ Addon 1 comes set to the official OpenSubtitles addon, which works as-is. The ot
     <string name="hud_layout_minimal_floating" translatable="false">Minimalist Floating HUD (Clean Studio)</string>
     <string name="hud_layout_minimal_floating_desc" translatable="false">Clean distraction-free layout with specs pill, right-center floating transport, and sleek line</string>
 
-    <!-- Glass Navigation Styles (me20.studio) -->
+    <!-- Glass Navigation Styles -->
     <string name="pref_glass_nav_style_title" translatable="false">Glass Navigation Style</string>
     <string name="pref_glass_nav_style_summary" translatable="false">Select bottom navigation dock animation and glass physics</string>
     <string name="nav_style_gooey" translatable="false">Gooey Liquid Fusion</string>

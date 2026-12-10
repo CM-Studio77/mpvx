@@ -1,0 +1,7 @@
+What's new in v1.1.0:
+- Subtitle Learning: Tap words for dictionary lookup, save Vocab Flashcards & batch-translate SRT/VTT files
+- Watch Party: Syncplay live room chat, quick reactions & QR invite links
+- Music & Car: Smooth 0-8s audio crossfade & glare-free Drive Mode
+- Audiobooks: Per-book speed memory & timestamped bookmarks
+- Privacy & Sync: Decoy Vault PIN, AES-256 encrypted backup & WebDAV sync
+- Per-folder playback profiles & Watch Insights

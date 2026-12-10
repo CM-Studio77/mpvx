@@ -1,0 +1,22 @@
+MPVX: 4K 비디오 & 미디어 플레이어는 AndroidX Media3 ExoPlayer와 네이티브 libmpv를 결합한 광고 없는 Android 및 Android TV용 4K HDR 동영상·MKV·네트워크·음악 플레이어입니다.
+
+듀얼 엔진 4K HDR 재생
+- 스마트 엔진 전환: Media3 ExoPlayer(HDR10+, Dolby Vision, AV1 dav1d, HEVC)와 libmpv(gpu-next, Vulkan, Anime4K 셰이더, mpv.conf) 지원.
+- 모든 포맷 호환: MKV, MP4, MOV, AVI, WebM, TS, FLAC, ALAC, Opus 재생.
+- 정밀 제어: 커스텀 Glass/Classic HUD, 제스처, PiP, 구간 반복(A-B), 프레임 단위 이동 및 TV 전송.
+
+AI 자막 학습 사전 & 일괄 번역기
+- ASS/SSA(libass), SRT, WebVTT, PGS, 이중 자막 및 온라인 자막 검색 지원.
+- 자막 단어 탭 사전 및 단어장 플래시카드 저장.
+- .srt / .vtt 자막 파일 일괄 번역 및 실시간 자막 번역.
+
+토렌트 스트리밍, NAS, JELLYFIN & 같이 보기
+- 사용자가 제공한 마그넷 링크 및 .torrent 동영상 파일 순차 스트리밍.
+- SMB, FTP, SFTP, WebDAV, Jellyfin, Emby, Navidrome, Audiobookshelf 및 M3U/IPTV 지원.
+- 실시간 채팅, 반응 및 QR 초대가 포함된 Syncplay 워치 파티.
+
+하이레즈 음악, 드라이브 모드 & 프라이빗 금고
+- 0-8초 부드러운 오디오 크로스페이드, 차량용 드라이브 모드, 10밴드 EQ, 싱크 가사 및 오디오북 책갈피.
+- PIN/생체인증 비밀 금고 + 위장용 Decoy PIN, 폴더별 자동 재생 프로필, AES-256 암호화 백업 및 WebDAV 동기화. 광고 및 데이터 수집 제로.
+
+안내: MPVX Player는 사용자의 로컬 파일, 서버 및 링크를 재생하는 순수 미디어 플레이어 도구입니다.

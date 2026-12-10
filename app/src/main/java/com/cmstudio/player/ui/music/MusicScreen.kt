@@ -1,8 +1,12 @@
 package com.cmstudio.player.ui.music
 
+import android.Manifest
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.media.audiofx.Visualizer
 import android.net.Uri
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -29,9 +33,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -43,6 +55,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
@@ -50,6 +63,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
@@ -75,6 +89,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -192,6 +207,7 @@ fun MusicScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
             .background(MaterialTheme.colorScheme.background)
     ) {
         // Top App Bar
@@ -220,29 +236,12 @@ fun MusicScreen(
             Spacer(modifier = Modifier.width(10.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Music",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh
-                    ) {
-                        Text(
-                            text = "Local Device",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
+                Text(
+                    text = "Music",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
                 Text(
                     text = "${scannedSongs.size} Tracks \u2022 ${scannedAlbums.size} Albums",
                     style = MaterialTheme.typography.labelSmall,
@@ -254,14 +253,6 @@ fun MusicScreen(
                 Icon(
                     imageVector = Icons.Rounded.Tune,
                     contentDescription = "Sort and Display",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            IconButton(onClick = { showTabCustomizerDialog = true }) {
-                Icon(
-                    imageVector = Icons.Rounded.ViewWeek,
-                    contentDescription = "Customize Tabs",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -871,11 +862,82 @@ fun FullNowPlayingContent(
     val albumPaletteEnabled by AppSettings.albumPaletteBackground.collectAsState()
     val visualizerStyle by AppSettings.musicVisualizerStyle.collectAsState()
     val musicOrient by AppSettings.musicPlayerOrientation.collectAsState()
+    val currentAudioSessionId by AudioPlayerManager.audioSessionId.collectAsState()
+    var spectrumBands by remember { mutableStateOf(FloatArray(24)) }
     var showLyricsDialog by remember { mutableStateOf(false) }
-    val lyricsText = remember(track.path) { loadLocalSidecarLyrics(track.path) }
+    var parsedLyrics by remember(track.path) { mutableStateOf<com.cmstudio.player.lyrics.ParsedLyrics?>(null) }
+    var isFetchingLyrics by remember(track.path) { mutableStateOf(false) }
+    var showDriveModeDialog by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(track.path, track.title, track.artist) {
+        if (!track.isRadio) {
+            isFetchingLyrics = true
+            parsedLyrics = com.cmstudio.player.lyrics.LyricsRepository.loadLyricsForTrack(
+                path = track.path,
+                rawTitle = track.title,
+                rawArtist = track.artist,
+                durationSec = (effectiveDurationMs / 1000L).toInt().coerceAtLeast(0),
+                forceOnlineRefresh = false
+            )
+            isFetchingLyrics = false
+        }
+    }
+
+    DisposableEffect(visualizerStyle, isPlaying, currentAudioSessionId) {
+        if (visualizerStyle == "OFF" || !isPlaying || currentAudioSessionId <= 0) {
+            onDispose { }
+        } else {
+            val hasRecordPerm = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            val visualizer = if (hasRecordPerm) {
+                runCatching {
+                    Visualizer(currentAudioSessionId).apply {
+                        enabled = false
+                        val captureRange = Visualizer.getCaptureSizeRange()
+                        captureSize = captureRange[1].coerceAtMost(256)
+                        setDataCaptureListener(
+                            object : Visualizer.OnDataCaptureListener {
+                                override fun onWaveFormDataCapture(v: Visualizer?, waveform: ByteArray?, samplingRate: Int) = Unit
+                                override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, samplingRate: Int) {
+                                    if (fft == null || fft.size < 4) return
+                                    val bands = FloatArray(24)
+                                    val binsPerBand = ((fft.size / 2) / 24).coerceAtLeast(1)
+                                    for (b in 0 until 24) {
+                                        var sum = 0f
+                                        for (j in 0 until binsPerBand) {
+                                            val k = ((b * binsPerBand + j) * 2).coerceAtMost(fft.size - 2)
+                                            val re = fft[k].toFloat()
+                                            val im = fft[k + 1].toFloat()
+                                            sum += kotlin.math.sqrt(re * re + im * im)
+                                        }
+                                        val avg = sum / binsPerBand
+                                        val norm = (kotlin.math.ln(1.0 + avg.toDouble()) / 5.2).toFloat().coerceIn(0f, 1f)
+                                        bands[b] = norm
+                                    }
+                                    spectrumBands = bands
+                                }
+                            },
+                            Visualizer.getMaxCaptureRate() / 2,
+                            false,
+                            true
+                        )
+                        enabled = true
+                    }
+                }.getOrNull()
+            } else null
+            onDispose {
+                runCatching { visualizer?.enabled = false }
+                runCatching { visualizer?.release() }
+            }
+        }
+    }
 
     DisposableEffect(musicOrient) {
         val activity = context as? Activity
+        val previousOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         if (activity != null && musicOrient != "AUTO") {
             activity.requestedOrientation = if (musicOrient == "LANDSCAPE") {
                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -885,7 +947,7 @@ fun FullNowPlayingContent(
         }
         onDispose {
             if (activity != null && musicOrient != "AUTO") {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                activity.requestedOrientation = previousOrientation
             }
         }
     }
@@ -908,6 +970,7 @@ fun FullNowPlayingContent(
         modifier = modifier
             .fillMaxWidth()
             .background(bgBrush)
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -1122,10 +1185,11 @@ fun FullNowPlayingContent(
         if (visualizerStyle != "OFF") {
             val primaryColor = MaterialTheme.colorScheme.primary
             val secondaryColor = MaterialTheme.colorScheme.secondary
+            val liveEnergy = if (spectrumBands.any { it > 0.02f }) spectrumBands.average().toFloat() else 0f
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(34.dp)
+                    .height(42.dp)
             ) {
                 val w = size.width
                 val h = size.height
@@ -1134,37 +1198,49 @@ fun FullNowPlayingContent(
                     "BARS" -> {
                         val bars = 24
                         val step = w / bars
+                        val hasLiveFft = spectrumBands.any { it > 0.02f }
                         for (i in 0 until bars) {
                             val amp = if (isPlaying) {
-                                0.25f + 0.72f * kotlin.math.abs(kotlin.math.sin(wavePhase + i * 0.45f))
-                            } else 0.16f
+                                val sim = 0.22f + 0.65f * kotlin.math.abs(
+                                    kotlin.math.sin(wavePhase + i * 0.45f) * 0.7f +
+                                        kotlin.math.cos(wavePhase * 1.3f - i * 0.28f) * 0.3f
+                                )
+                                val band = if (hasLiveFft) spectrumBands[i] else sim
+                                (0.18f + 0.80f * band).coerceIn(0.14f, 0.98f)
+                            } else 0.14f
                             val barH = h * amp
                             drawRoundRect(
-                                color = if (i % 2 == 0) primaryColor else secondaryColor,
+                                brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    listOf(primaryColor, secondaryColor)
+                                ),
                                 topLeft = androidx.compose.ui.geometry.Offset(i * step + step * 0.2f, cy - barH / 2f),
-                                size = androidx.compose.ui.geometry.Size(step * 0.55f, barH),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f)
+                                size = androidx.compose.ui.geometry.Size(step * 0.56f, barH),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f, 6f)
                             )
                         }
                     }
                     "RING" -> {
+                        val pulseBoost = if (liveEnergy > 0.01f) liveEnergy * 7f else 3f
                         for (r in 1..4) {
-                            val rad = (10f + r * 5f) + if (isPlaying) 3f * kotlin.math.sin(wavePhase + r) else 0f
+                            val rad = (10f + r * 5f) + if (isPlaying) pulseBoost * kotlin.math.sin(wavePhase + r) else 0f
                             drawCircle(
-                                color = primaryColor.copy(alpha = (0.7f - r * 0.12f).coerceIn(0.15f, 0.8f)),
-                                radius = rad,
+                                color = primaryColor.copy(alpha = (0.7f - r * 0.12f).coerceIn(0.15f, 0.85f)),
+                                radius = rad.coerceAtLeast(4f),
                                 center = androidx.compose.ui.geometry.Offset(w / 2f, cy),
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5f)
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.6f)
                             )
                         }
                     }
                     else -> {
                         val path = androidx.compose.ui.graphics.Path()
                         val pts = 48
+                        val gain = if (liveEnergy > 0.01f) (0.35f + liveEnergy * 0.45f).coerceAtMost(0.48f) else 0.40f
                         for (i in 0..pts) {
                             val x = (i / pts.toFloat()) * w
                             val env = kotlin.math.sin((i / pts.toFloat()) * Math.PI).toFloat()
-                            val y = cy + (if (isPlaying) kotlin.math.sin(wavePhase * 1.5f + i * 0.35f) * (h * 0.38f) * env else 0f)
+                            val fftMod = spectrumBands[(i / 2).coerceIn(0, 23)]
+                            val ampScale = if (fftMod > 0.02f) (0.5f + fftMod) else 1.0f
+                            val y = cy + (if (isPlaying) kotlin.math.sin(wavePhase * 1.5f + i * 0.35f) * (h * gain) * env * ampScale else 0f)
                             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                         }
                         drawPath(path, color = primaryColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.2f))
@@ -1181,46 +1257,282 @@ fun FullNowPlayingContent(
         )
 
         Spacer(modifier = Modifier.height(8.dp))
-        OutlinedButton(onClick = { showLyricsDialog = true }, shape = CircleShape) {
-            Icon(Icons.Rounded.Lyrics, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(if (lyricsText != null) "Lyrics (Available)" else "Lyrics", style = MaterialTheme.typography.labelMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedButton(onClick = { showLyricsDialog = true }, shape = CircleShape) {
+                Icon(Icons.Rounded.Lyrics, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                val lyricsBtnText = when {
+                    isFetchingLyrics -> "Fetching Lyrics..."
+                    parsedLyrics?.isSynced == true -> "Synced Lyrics"
+                    parsedLyrics?.isValid == true -> "Lyrics (Available)"
+                    else -> "Lyrics (LRCLIB)"
+                }
+                Text(lyricsBtnText, style = MaterialTheme.typography.labelMedium)
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            OutlinedButton(onClick = { showDriveModeDialog = true }, shape = CircleShape) {
+                Icon(Icons.Rounded.DirectionsCar, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Drive Mode", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+
+        if (showDriveModeDialog) {
+            MusicDriveModeDialog(
+                track = track,
+                isPlaying = isPlaying,
+                currentPosMs = currentPosMs,
+                durationMs = effectiveDurationMs,
+                onPlayPauseClick = onPlayPauseClick,
+                onSeekMs = onSeekMs,
+                onPrevClick = onPrevClick,
+                onNextClick = onNextClick,
+                onDismiss = { showDriveModeDialog = false }
+            )
         }
 
         Spacer(modifier = Modifier.height(16.dp))
     }
 
     if (showLyricsDialog) {
-        AlertDialog(
-            onDismissRequest = { showLyricsDialog = false },
-            title = { Text("${track.title} — Lyrics", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            text = {
-                Box(modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                    Text(
-                        text = lyricsText ?: "No sidecar .lrc or .txt lyrics file found next to this audio track.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+        SyncedLyricsBottomSheet(
+            track = track,
+            currentPosMs = currentPosMs,
+            parsedLyrics = parsedLyrics,
+            isFetching = isFetchingLyrics,
+            onLyricsUpdated = { parsedLyrics = it },
+            onSeekMs = onSeekMs,
+            onRefreshOnline = {
+                coroutineScope.launch {
+                    isFetchingLyrics = true
+                    parsedLyrics = com.cmstudio.player.lyrics.LyricsRepository.loadLyricsForTrack(
+                        path = track.path,
+                        rawTitle = track.title,
+                        rawArtist = track.artist,
+                        durationSec = (effectiveDurationMs / 1000L).toInt().coerceAtLeast(0),
+                        forceOnlineRefresh = true
                     )
+                    isFetchingLyrics = false
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { showLyricsDialog = false }) { Text("Close") }
-            }
+            onDismiss = { showLyricsDialog = false }
         )
     }
 }
 
-private fun loadLocalSidecarLyrics(path: String): String? {
-    if (path.isBlank() || path.startsWith("http", ignoreCase = true)) return null
-    return runCatching {
-        val f = java.io.File(path)
-        val base = f.nameWithoutExtension
-        val parent = f.parentFile ?: return@runCatching null
-        val lrc = java.io.File(parent, "$base.lrc").takeIf { it.isFile }
-            ?: java.io.File(parent, "$base.txt").takeIf { it.isFile }
-            ?: return@runCatching null
-        lrc.readText().lines().joinToString("\n") { line ->
-            line.replace(Regex("""\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]"""), "").trim()
-        }.trim().ifBlank { null }
-    }.getOrNull()
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SyncedLyricsBottomSheet(
+    track: RealAudioTrack,
+    currentPosMs: Long,
+    parsedLyrics: com.cmstudio.player.lyrics.ParsedLyrics?,
+    isFetching: Boolean,
+    onLyricsUpdated: (com.cmstudio.player.lyrics.ParsedLyrics?) -> Unit,
+    onSeekMs: (Long) -> Unit,
+    onRefreshOnline: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var showSearchBar by remember { mutableStateOf(false) }
+    var searchQuery by remember(track.path) { mutableStateOf("${track.title} ${track.artist}".trim()) }
+    var searchResults by remember { mutableStateOf<List<com.cmstudio.player.lyrics.LyricsSearchCandidate>>(emptyList()) }
+    var isSearching by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+
+    val syncedLines = parsedLyrics?.synced.orEmpty()
+    val activeIdx = remember(syncedLines, currentPosMs) {
+        com.cmstudio.player.lyrics.LrcParser.activeLineIndex(syncedLines, currentPosMs)
+    }
+
+    LaunchedEffect(activeIdx, showSearchBar) {
+        if (!showSearchBar && activeIdx >= 0 && activeIdx < syncedLines.size) {
+            listState.animateScrollToItem((activeIdx - 2).coerceAtLeast(0))
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 340.dp, max = 560.dp)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                .padding(horizontal = 20.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = parsedLyrics?.let {
+                            if (it.isSynced) "Karaoke Synced \u2022 ${it.sourceType.label} (Tap line to seek)"
+                            else "Plain Lyrics \u2022 ${it.sourceType.label}"
+                        } ?: "Search LRCLIB or place .lrc next to file",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = { showSearchBar = !showSearchBar }) {
+                    Icon(Icons.Rounded.Search, contentDescription = "Search Lyrics")
+                }
+                IconButton(onClick = onRefreshOnline, enabled = !isFetching) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Reload Online Lyrics")
+                }
+            }
+
+            if (showSearchBar) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Track name & artist") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                isSearching = true
+                                searchResults = com.cmstudio.player.lyrics.LyricsRepository.searchCandidates(searchQuery)
+                                isSearching = false
+                            }
+                        }
+                    ) { Text("Find") }
+                }
+                if (isSearching) {
+                    CircularProgressIndicator(modifier = Modifier.padding(12.dp).size(24.dp))
+                } else if (searchResults.isNotEmpty()) {
+                    LazyColumn(modifier = Modifier.heightIn(max = 220.dp).padding(vertical = 8.dp)) {
+                        items(searchResults, key = { it.id }) { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        scope.launch {
+                                            val selected = withContext(Dispatchers.IO) {
+                                                com.cmstudio.player.lyrics.LyricsRepository.cacheManualSelection(track.path, item)
+                                            }
+                                            if (selected != null) {
+                                                onLyricsUpdated(selected)
+                                                showSearchBar = false
+                                            }
+                                        }
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(item.trackName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        "${item.artistName} ${if (!item.syncedLyrics.isNullOrBlank()) "\u2022 Synced" else "\u2022 Plain"}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (!item.syncedLyrics.isNullOrBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+            when {
+                isFetching -> {
+                    Box(modifier = Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+                parsedLyrics == null || !parsedLyrics.isValid -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "No lyrics found automatically for \"${track.title}\"",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(onClick = { showSearchBar = true }) {
+                            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Search LRCLIB Manually")
+                        }
+                    }
+                }
+                syncedLines.isNotEmpty() -> {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        itemsIndexed(syncedLines) { idx, line ->
+                            val isActive = idx == activeIdx
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onSeekMs(line.timeMs) }
+                                    .padding(vertical = 4.dp, horizontal = 6.dp)
+                            ) {
+                                Text(
+                                    text = line.text.ifBlank { "\u266A" },
+                                    style = if (isActive) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Medium,
+                                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                                )
+                                line.translation?.takeIf { it.isNotBlank() }?.let { trans ->
+                                    Text(
+                                        text = trans,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(parsedLyrics.plain) { line ->
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
 }

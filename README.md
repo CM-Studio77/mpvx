@@ -6,10 +6,10 @@
 
 ### Dual-Engine 4K HDR Video & Hi-Res Music Studio for Android
 
-Developed by **Creative Mind Studio** (`com.cmstudio.player`)
+Developed by **Creative Mind Studios** (`com.cmstudio.player`)
 
 [![Android](https://img.shields.io/badge/Android-7.1%2B%20(API%2025%E2%80%9336)-3DDC84?style=flat-square&logo=android&logoColor=white)](#requirements--tech-stack)
-[![Version](https://img.shields.io/badge/Version-1.0.0-0E7490?style=flat-square)](#build-from-source)
+[![Version](https://img.shields.io/badge/Version-1.1.0-0E7490?style=flat-square)](#build-from-source)
 [![Engines](https://img.shields.io/badge/Engines-libmpv%20%2B%20Media3%20ExoPlayer-00B4D8?style=flat-square)](#dual-playback-engines)
 [![Licence](https://img.shields.io/badge/License-GPL--3.0-8A8A8A?style=flat-square)](LICENSE)
 
@@ -120,7 +120,8 @@ Developed by **Creative Mind Studio** (`com.cmstudio.player`)
 ### Themes, Settings Search & Safe Configuration
 - **43 Built-In Material 3 Themes**: Including `MPVX Cyan (Default)`, `MPVX Expressive`, `Dynamic (Material You)`, Light/Dark/System modes, true `#000000` AMOLED Pure Black, optional Liquid Glass surface blur, and a **Live Custom Theme Creator**.
 - **Search Across 135+ Settings**: Fast fuzzy settings index covering playback, HUD, subtitles, audio, library, network, and theme preferences.
-- **Validated `mpv.conf` & JSON Backups**: Apply safe verified `mpv.conf` overrides (unsafe scripts & shell hooks are blocked) and export/restore settings as JSON (`Privacy Vault PINs` and server tokens are always excluded).
+- **Validated `mpv.conf` & Encrypted Backups**: Apply safe verified `mpv.conf` overrides (unsafe scripts & shell hooks are blocked) and export/restore settings with AES-256-GCM passphrase `.mpvxbackup` files or WebDAV sync (`Privacy Vault PINs` and server tokens are always excluded).
+- **v1.1.0 Power Additions**: Subtitle tap-word dictionary & vocab flashcards, batch `.srt`/`.vtt` translation, Syncplay live chat/reactions/QR invites, smooth `0–8s` music crossfade & Drive Mode, Decoy Vault PIN, per-book Audiobookshelf speed/bookmarks, and per-folder auto-profiles.
 
 ---
 
@@ -148,7 +149,7 @@ cd mpvx
 2. Build or verify using the Gradle wrapper:
 
 ```bash
-# Run unit tests (81 tests)
+# Run unit tests (325 tests)
 ./gradlew :app:testLatestUniversalDebugUnitTest
 
 # Build Debug APK

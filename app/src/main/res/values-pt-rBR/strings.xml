@@ -8,8 +8,6 @@
     <string name="video_orientation_sensor">Automática</string>
     <string name="onboarding_open_title">Escolha o que assistir</string>
     <string name="onboarding_open_description">Toque para abrir um arquivo de vídeo. Toque e segure para carregar legenda externa.</string>
-    <string name="onboarding_key_title">Configure o TMDB</string>
-    <string name="onboarding_key_description">As configurações ficam aqui. Uma chave grátis do TMDB é o que encontra títulos, pôsteres, legendas e marcas de abertura.</string>
     <string name="open_subtitles">Carregar legendas</string>
     <string name="error_title">Falha ao reproduzir</string>
     <string name="error_share">Enviar detalhes</string>
@@ -64,40 +62,11 @@
     <string name="pref_file_access_home">Tela inicial</string>
     <string name="pref_file_access_legacy">Legado</string>
     <string name="mediastore_empty">Nenhum vídeo encontrado</string>
-    <string name="pref_online_header">Informações online</string>
     <string name="pref_identify_auto">Automaticamente \u2022 experimental</string>
     <string name="pref_identify_manual">Só quando eu pedir</string>
     <string name="pref_identify">Identificar filmes</string>
     <string name="pref_auto_search">Buscar automaticamente</string>
-    <string name="pref_setup_phone">Configurar pelo celular</string>
-    <string name="pref_setup_phone_summary">Digite as chaves num celular na mesma rede em vez de usar o controle remoto</string>
-    <string name="pref_setup_phone_title">Abra isto no celular</string>
-    <string name="pref_setup_phone_body">Acesse
-
-%1$s
-
-e digite este PIN quando for pedido:
-
-%2$s
-
-Nada aparece no celular até o PIN ser digitado. A página para quando você tocar no botão abaixo ou sair desta tela.</string>
-    <string name="pref_setup_phone_stop">Parar a página</string>
-    <string name="pref_setup_phone_failed">Não foi possível iniciar a página. Este dispositivo pode não permitir, ou não está em uma rede — digite as chaves aqui.</string>
-    <string name="pref_online_note">A ficha, as marcas de pulo e a busca de legendas precisam de uma chave do TMDB.</string>
-    <string name="pref_key_tmdb">Chave do TMDB</string>
-    <string name="pref_key_tmdb_dialog">Grátis em themoviedb.org → Configurações → API.</string>
-    <string name="pref_key_opensubtitles">Chave do OpenSubtitles</string>
-    <string name="pref_key_opensubtitles_dialog">Em opensubtitles.com → My Account → API Consumers. 5 downloads por dia, 10 com login.</string>
-    <string name="pref_key_opensubtitles_user">Usuário do OpenSubtitles</string>
-    <string name="pref_key_opensubtitles_password">Senha do OpenSubtitles</string>
-    <string name="pref_key_subdl">Chave do SubDL</string>
-    <string name="pref_key_subdl_dialog">Grátis em subdl.com/panel/api.</string>
-    <string name="pref_key_wyzie">Chave do Wyzie</string>
-    <string name="pref_key_wyzie_dialog">Grátis em sub.wyzie.io/redeem.</string>
     <string name="pref_reopens_file">Mudar isso reabre o que estiver tocando.</string>
-    <string name="pref_key_checking">Verificando a chave…</string>
-    <string name="pref_key_set">Pronto</string>
-    <string name="pref_key_not_set">Sem configuração</string>
     <string name="pref_subtitle_language">Idioma da busca</string>
     <string name="pref_link_titles">Um título para ambos</string>
     <string name="pref_link_titles_on">A ficha e a busca de legendas usam o mesmo título</string>
@@ -106,11 +75,8 @@ Nada aparece no celular até o PIN ser digitado. A página para quando você toc
     <string name="pref_overlay_background_summary">Opacidade da ficha</string>
     <string name="pref_skip">Pular aberturas e créditos</string>
     <string name="quick_skip">Pular aberturas e créditos</string>
-    <string name="online_search_subtitles">Buscar legendas online…</string>
     <string name="subtitle_source_title">Legendas</string>
     <string name="subtitle_source_file">Abrir arquivo de legenda…</string>
-    <string name="online_needs_tmdb">Adicione antes uma chave do TMDB em Configurações — é ela que transforma o nome do arquivo em algo que as fontes de legendas entendem.</string>
-    <string name="online_needs_source">Nenhuma fonte de legendas configurada. Adicione um complemento do Stremio, ou uma chave do OpenSubtitles, SubDL ou Wyzie, em Configurações.</string>
     <string name="online_identify_title">Qual é este?</string>
     <string name="online_searching">Buscando…</string>
     <string name="online_identifying">Identificando…</string>
@@ -212,8 +178,6 @@ Nada aparece no celular até o PIN ser digitado. A página para quando você toc
     <string name="intro_open_settings">Configurações</string>
     <string name="intro_folders_title">Seus filmes e pastas</string>
     <string name="intro_folders_body">Recentes, no topo, guarda o que você assistiu e onde parou. Toque e segure um filme para fixá-lo, recomeçar, ver a ficha ou removê-lo.\n\nAbaixo ficam suas pastas com vídeos. Marque uma com a estrela para mantê-la no topo. A barra acima busca qualquer arquivo pelo nome e ordena de quatro formas.</string>
-    <string name="intro_key_title">O resto, com chave grátis</string>
-    <string name="intro_key_body">Para reproduzir, não é preciso nada. Pôsteres, títulos, busca de legendas e pular aberturas precisam de uma chave do TMDB, que é grátis e leva um minuto.\n\nAté você adicionar uma, o player nunca usa a rede. Digitar uma chave com o controle remoto é um sofrimento, então as configurações podem abrir uma página no seu celular.</string>
     <string name="intro_gestures_title">A imagem é o controle</string>
     <string name="intro_gestures_body">Toque duas vezes no terço esquerdo ou direito para voltar ou avançar, e no meio para tocar ou pausar.\n\nToque e segure em qualquer lugar para velocidade dupla, e solte para voltar ao normal. Arraste para cima e para baixo na metade esquerda para o brilho, na direita para o volume, e passe do máximo para um reforço. Arraste para os lados para avançar ou voltar.</string>
     <string name="intro_holds_title">Segure para ver mais</string>
@@ -296,11 +260,6 @@ Nada aparece no celular até o PIN ser digitado. A página para quando você toc
     <string name="pref_language_subtitle_priority">Ordem de idiomas</string>
     <string name="pref_language_subtitle_priority_summary">Tentados antes do idioma da busca</string>
     <string name="pref_language_priority_hint">Idiomas separados por vírgulas, o melhor primeiro — por exemplo: jpn, eng, spa. O primeiro que o arquivo tiver é o que toca.</string>
-    <string name="pref_check_all">Testar chaves e complementos</string>
-    <string name="pref_check_all_summary">Pergunta a cada serviço se ainda responde</string>
-    <string name="pref_checking_all">Verificando…</string>
-    <string name="pref_check_all_title">Quem respondeu</string>
-    <string name="pref_check_all_none">Nada configurado ainda</string>
     <string name="pref_about_header">Sobre</string>
     <string name="pref_about_title">Criado por</string>
     <string name="pref_about_version">Versão %1$s</string>
@@ -319,10 +278,6 @@ Nada aparece no celular até o PIN ser digitado. A página para quando você toc
         <item quantity="one">%d pasta</item>
         <item quantity="other">%d pastas</item>
     </plurals>
-    <plurals name="pref_addons_summary_count">
-        <item quantity="one">%d complemento</item>
-        <item quantity="other">%d complementos</item>
-    </plurals>
     <plurals name="pref_history_summary">
         <item quantity="one">%d URL</item>
         <item quantity="other">%d URLs</item>
@@ -339,7 +294,6 @@ As URLs que você abre pela rede ficam guardadas para você voltar a elas sem di
     <string name="pref_backup_import_summary">Recupera o que um arquivo contiver</string>
     <string name="pref_backup_choose">O que deve entrar?</string>
     <string name="pref_backup_part_settings">Ajustes</string>
-    <string name="pref_backup_part_keys">Chaves e serviços</string>
     <string name="pref_backup_part_history">Histórico e títulos lembrados</string>
     <string name="pref_backup_part_per_file">Atrasos e velocidade por arquivo</string>
     <string name="pref_backup_export_go">Exportar</string>
@@ -402,27 +356,6 @@ As URLs que você abre pela rede ficam guardadas para você voltar a elas sem di
     <string name="osd_subtitle_typeface_bold">Negrito</string>
     <string name="osd_subtitle_embedded_styles_title">Estilos embutidos</string>
     <string name="osd_subtitle_caption_preferences_title">@string/pref_captioning_preferences</string>
-    <string name="pref_addons">Complementos do Stremio</string>
-    <string name="pref_addons_summary">Até 5</string>
-    <string name="pref_addons_note">Cole o link de um complemento de legendas do Stremio — a URL que a página de configuração dele fornece, com ou sem /manifest.json. Não precisa de chave de API, e cada complemento é testado com um filme conhecido antes de ser salvo.
-
-O complemento 1 vem com o oficial do OpenSubtitles, que funciona como está. Os outros são seus para preencher — OpenSubtitles PRO, SubSource Subtitles e SubSense são os mais adicionados.</string>
-    <string name="pref_addon_slot">Complemento %1$d</string>
-    <string name="pref_addon_dialog_message">Cole a URL do complemento, ou deixe vazio para removê-lo.</string>
-    <string name="pref_addon_empty">Não configurado</string>
-    <string name="pref_addon_unnamed">Anônimo</string>
-    <string name="pref_addon_checking">Verificando o complemento…</string>
-    <string name="pref_addon_ok">%1$s adicionado — %2$d legendas em %3$d idiomas.</string>
-    <string name="pref_addon_ok_unverified">O download de teste foi limitado, então não deu para confirmar.</string>
-    <string name="pref_addon_invalid">Essa não é uma URL de complemento válida.</string>
-    <string name="pref_addon_unreachable">O complemento não respondeu.</string>
-    <string name="pref_addon_not_an_addon">Essa URL não é um complemento do Stremio.</string>
-    <string name="pref_addon_no_subtitles_resource">Esse complemento não fornece legendas.</string>
-    <string name="pref_addon_needs_configuration">Esse complemento precisa ser configurado antes — use a página de configuração dele e cole a URL que ela der.</string>
-    <string name="pref_addon_fetch_failed">O complemento recusou um pedido de legendas.</string>
-    <string name="pref_addon_no_subtitles">O complemento não retornou nada para um filme que tem legendas em todo lugar, então também não retornaria nada para os seus arquivos.</string>
-    <string name="pref_addon_no_usable_url">O complemento retornou legendas sem links utilizáveis.</string>
-    <string name="pref_addon_not_downloadable">Os links do complemento não entregaram um arquivo de legenda.</string>
     <string name="key_check_cleared">Campo apagado</string>
     <string name="key_check_saved">Campo salvo</string>
     <string name="key_check_accepted">%1$s aceitou a chave</string>
@@ -430,23 +363,6 @@ O complemento 1 vem com o oficial do OpenSubtitles, que funciona como está. Os 
     <string name="key_check_rate_limited">%1$s está limitando pedidos; tente daqui a pouco</string>
     <string name="key_check_no_answer">Sem resposta de %1$s — verifique a conexão</string>
     <string name="key_check_http">%1$s respondeu HTTP %2$d</string>
-    <string name="setup_enter_pin">Digite o PIN mostrado no player.</string>
-    <string name="setup_pin">PIN</string>
-    <string name="setup_continue">Continuar</string>
-    <string name="setup_wrong_pin">Esse PIN não confere com o do player.</string>
-    <string name="setup_saved">Salvo: %1$s. O player já recebeu — pode fechar esta página agora.</string>
-    <string name="setup_not_saved">Não salvo: %1$s</string>
-    <string name="setup_keys">Chaves</string>
-    <string name="setup_keys_note">Uma chave já definida não é mostrada. Deixe vazio para mantê-la.</string>
-    <string name="setup_already_set">%1$s — já definido</string>
-    <string name="setup_test">Testar</string>
-    <string name="setup_two_letter_code">Código de duas letras</string>
-    <string name="setup_addons_note">Estes aparecem porque não são segredos.</string>
-    <string name="setup_check_and_save">Verificar e salvar</string>
-    <string name="setup_gone">O player não está mais ouvindo</string>
-    <string name="setup_nothing_to_test">Nada para testar</string>
-    <string name="setup_nothing_entered">Nada digitado</string>
-    <string name="setup_addon_works">%1$s funciona — %2$d legendas em %3$d idiomas.</string>
     <string name="pref_appearance_header">Aparência</string>
     <string name="pref_app_language">Idioma</string>
     <string name="pref_app_language_system">Padrão do sistema</string>
@@ -544,10 +460,6 @@ O complemento 1 vem com o oficial do OpenSubtitles, que funciona como está. Os 
     <string name="set_hub_audio">%1$s \u2022 volume extra: %2$s</string>
     <string name="set_hub_gestures">Toque duplo %1$d s \u2022 controles somem após %2$d s</string>
     <string name="set_hub_subtitles">Buscar em %1$s</string>
-    <string name="set_hub_online_set">Chave TMDB definida \u2022 %1$s</string>
-    <string name="set_hub_online_unset">Ainda sem chave TMDB</string>
-    <string name="set_anilist">Mais cobertura para anime</string>
-    <string name="set_anilist_summary">Pede ao AniList nomes e temporadas de anime. Grátis, sem conta</string>
     <string name="set_hub_storage">Pastas, links vistos, backup</string>
     <string name="set_hub_advanced">Decodificadores, acesso aos arquivos, túnel</string>
     <string name="set_hub_about">v%1$s</string>

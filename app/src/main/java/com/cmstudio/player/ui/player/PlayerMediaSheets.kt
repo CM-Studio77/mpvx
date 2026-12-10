@@ -9,6 +9,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -34,11 +36,14 @@ import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeveloperBoard
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.FlipCameraAndroid
@@ -65,6 +70,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -140,16 +146,25 @@ fun FrostedSubtitlesSheet(
     onClearSecondarySubtitle: () -> Unit,
     onRequestCustomSubtitleFont: () -> Unit,
     onClearCustomSubtitleFont: () -> Unit,
+    onOpenWordLookup: () -> Unit = {},
+    onOpenBatchTranslateSrt: () -> Unit = {},
+    onOpenVocabDeck: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     var activeTab by remember { mutableIntStateOf(0) } // 0: Tracks, 1: Appearance, 2: Sync/Timing
     val translateEnabled by AppSettings.translateSubtitlesEnabled.collectAsState()
     val translateLang by AppSettings.translateSubtitlesLang.collectAsState()
+    val tapLookupEnabled by AppSettings.subtitleTapLookupEnabled.collectAsState()
+    val savedVocab by AppSettings.savedVocabCards.collectAsState()
+    val autoDownloadSubs by AppSettings.autoDownloadOnlineSubtitles.collectAsState()
+    val autoFetchStreamSubs by AppSettings.autoFetchStreamSubtitles.collectAsState()
+    val onlinePreferredLang by AppSettings.onlineSubPreferredLang.collectAsState()
 
-    ModalBottomSheet(
+    AdaptivePlayerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = sheetColor
+        containerColor = sheetColor,
+        title = "Subtitles & CC"
     ) {
         Column(
             modifier = Modifier
@@ -221,7 +236,75 @@ fun FrostedSubtitlesSheet(
 
             when (activeTab) {
                 0 -> {
+                    // Auto-download / Auto-fetch online subtitles quick toggles
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.Subtitles, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "Auto-download online subtitles",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Auto-fetch ${onlinePreferredLang.uppercase(Locale.US)} subs when missing",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = autoDownloadSubs,
+                            onCheckedChange = {
+                                AppSettings.setAutoDownloadOnlineSubtitles(it)
+                                if (it) AppSettings.setAutoFetchStreamSubtitles(true)
+                            },
+                            colors = SwitchDefaults.colors(checkedThumbColor = onAccent, checkedTrackColor = accent)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Auto-fetch subtitles on streams",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Switch(
+                            checked = autoFetchStreamSubs,
+                            onCheckedChange = { AppSettings.setAutoFetchStreamSubtitles(it) },
+                            colors = SwitchDefaults.colors(checkedThumbColor = onAccent, checkedTrackColor = accent)
+                        )
+                    }
+
                     // Translate subtitles row + quick language selector
+                    val subtitleAiKeyPresent = remember(translateEnabled) {
+                        AppSettings.subtitleAiEnabled.value && AppSettings.getSubtitleAiApiKey().isNotBlank()
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -232,12 +315,19 @@ fun FrostedSubtitlesSheet(
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Rounded.Translate, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Translate embedded subtitles",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White
-                            )
+                            Column {
+                                Text(
+                                    text = "Translate embedded subtitles",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = if (subtitleAiKeyPresent) "Custom AI Model + Auto Fallback" else "Auto Multi-Provider Translation",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.62f)
+                                )
+                            }
                         }
                         Switch(
                             checked = translateEnabled,
@@ -267,6 +357,51 @@ fun FrostedSubtitlesSheet(
                                     )
                                 )
                             }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Interactive Word Lookup Chips",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "Show tappable words on screen to define & save flashcards",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.62f)
+                            )
+                        }
+                        Switch(
+                            checked = tapLookupEnabled,
+                            onCheckedChange = { AppSettings.setSubtitleTapLookupEnabled(it) },
+                            colors = SwitchDefaults.colors(checkedThumbColor = onAccent, checkedTrackColor = accent)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(onClick = { onDismiss(); onOpenWordLookup() }, shape = RoundedCornerShape(10.dp)) {
+                            Text("Word Lookup", fontSize = 12.sp)
+                        }
+                        OutlinedButton(onClick = { onDismiss(); onOpenBatchTranslateSrt() }, shape = RoundedCornerShape(10.dp)) {
+                            Text("Translate .srt", fontSize = 12.sp)
+                        }
+                        OutlinedButton(onClick = { onDismiss(); onOpenVocabDeck() }, shape = RoundedCornerShape(10.dp)) {
+                            Text("Flashcards (${savedVocab.size})", fontSize = 12.sp)
                         }
                     }
 
@@ -438,21 +573,35 @@ fun FrostedSubtitlesSheet(
                 }
 
                 else -> {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text("Subtitle Sync Delay", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
-                            Text("${subtitleDelayMs} ms", style = MaterialTheme.typography.bodySmall, color = accent)
+                            Text("${if (subtitleDelayMs >= 0) "+" else ""}${subtitleDelayMs} ms", style = MaterialTheme.typography.bodySmall, color = accent, fontWeight = FontWeight.Bold)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            DelayChip("-100ms") { onSubtitleDelayChange((subtitleDelayMs - 100).coerceIn(-10000, 10000)) }
-                            DelayChip("0") { onSubtitleDelayChange(0) }
-                            DelayChip("+100ms") { onSubtitleDelayChange((subtitleDelayMs + 100).coerceIn(-10000, 10000)) }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            DelayChip("-5s") { onSubtitleDelayChange((subtitleDelayMs - 5000).coerceIn(-60000, 60000)) }
+                            DelayChip("-1s") { onSubtitleDelayChange((subtitleDelayMs - 1000).coerceIn(-60000, 60000)) }
+                            DelayChip("-250ms") { onSubtitleDelayChange((subtitleDelayMs - 250).coerceIn(-60000, 60000)) }
+                            DelayChip("-100ms") { onSubtitleDelayChange((subtitleDelayMs - 100).coerceIn(-60000, 60000)) }
+                            DelayChip("Reset 0") { onSubtitleDelayChange(0) }
+                            DelayChip("+100ms") { onSubtitleDelayChange((subtitleDelayMs + 100).coerceIn(-60000, 60000)) }
+                            DelayChip("+250ms") { onSubtitleDelayChange((subtitleDelayMs + 250).coerceIn(-60000, 60000)) }
+                            DelayChip("+1s") { onSubtitleDelayChange((subtitleDelayMs + 1000).coerceIn(-60000, 60000)) }
+                            DelayChip("+5s") { onSubtitleDelayChange((subtitleDelayMs + 5000).coerceIn(-60000, 60000)) }
                         }
                     }
 
@@ -573,46 +722,54 @@ fun OnlineSubtitleSearchSheet(
     var queryText by remember(videoTitle) { mutableStateOf(parsedHint.cleanTitle.ifBlank { videoTitle }) }
     var selectedLang by remember(onlineSubPreferredLang) { mutableStateOf(onlineSubPreferredLang) }
     var isSearching by remember { mutableStateOf(false) }
+    var searchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var downloadingSubId by remember { mutableStateOf<String?>(null) }
     var outcome by remember { mutableStateOf<OnlineSubtitleSearchOutcome?>(null) }
 
     fun runSearch(customMedia: OnlineMediaMatch? = null) {
         if (queryText.isBlank()) return
+        searchJob?.cancel()
+        val snapshotOutcome = outcome
         isSearching = true
-        scope.launch {
-            val res = if (customMedia != null && outcome != null) {
-                OnlineSubtitleClient.searchForMedia(
-                    media = customMedia,
-                    allMatches = outcome!!.mediaMatches,
-                    season = parsedHint.season,
-                    episode = parsedHint.episode,
-                    languageCode = selectedLang,
-                    searchMode = onlineSubMode,
-                    subdlApiKey = AppSettings.getSubdlApiKey(),
-                    wyzieApiKey = AppSettings.getWyzieApiKey()
-                )
-            } else {
-                OnlineSubtitleClient.search(
-                    query = queryText,
-                    languageCode = selectedLang,
-                    searchMode = onlineSubMode,
-                    subdlApiKey = AppSettings.getSubdlApiKey(),
-                    wyzieApiKey = AppSettings.getWyzieApiKey()
-                )
+        val launched = scope.launch {
+            try {
+                val res = if (customMedia != null && snapshotOutcome != null) {
+                    OnlineSubtitleClient.searchForMedia(
+                        media = customMedia,
+                        allMatches = snapshotOutcome.mediaMatches,
+                        season = parsedHint.season,
+                        episode = parsedHint.episode,
+                        languageCode = selectedLang,
+                        searchMode = onlineSubMode,
+                        subdlApiKey = AppSettings.getSubdlApiKey(),
+                        wyzieApiKey = AppSettings.getWyzieApiKey()
+                    )
+                } else {
+                    OnlineSubtitleClient.search(
+                        query = queryText,
+                        languageCode = selectedLang,
+                        searchMode = onlineSubMode,
+                        subdlApiKey = AppSettings.getSubdlApiKey(),
+                        wyzieApiKey = AppSettings.getWyzieApiKey()
+                    )
+                }
+                outcome = res
+            } finally {
+                isSearching = false
             }
-            outcome = res
-            isSearching = false
         }
+        searchJob = launched
     }
 
     LaunchedEffect(videoTitle) {
         if (queryText.isNotBlank()) runSearch()
     }
 
-    ModalBottomSheet(
+    AdaptivePlayerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = sheetColor
+        containerColor = sheetColor,
+        title = "Online Subtitle Search"
     ) {
         Column(
             modifier = Modifier
@@ -900,10 +1057,11 @@ fun FrostedAudioTracksSheet(
     onOpenFullEqualizer: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    ModalBottomSheet(
+    AdaptivePlayerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = sheetColor
+        containerColor = sheetColor,
+        title = "Audio Tracks & Sync"
     ) {
         Column(
             modifier = Modifier
@@ -1086,10 +1244,11 @@ fun FrostedAudioTracksSheet(
 }
 
 /**
- * Clean frosted More sheet (Screenshot 3): quick chips, live Engine switcher card,
- * Default statistics page selector (Off..Page 4) & full Player Tools list.
+ * Frosted translucent Material You "More" sheet matching the clean light-frosted player aesthetic:
+ * top quick actions, highlighted Engine card, "Default statistics page" chips (Off..Page 6 + Controls...),
+ * and a collapsible Player Tools hub below.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FrostedMoreToolsSheet(
     sheetState: SheetState,
@@ -1133,208 +1292,403 @@ fun FrostedMoreToolsSheet(
     onOpenZoom: () -> Unit,
     onOpenCodecInspector: () -> Unit,
     onOpenQueue: () -> Unit,
+    onOpenVideoFilters: () -> Unit = {},
+    onOpenShaders: () -> Unit = onOpenEngineSheet,
+    onOpenControlsSheet: () -> Unit = onOpenEdgeDrawer,
+    onOpenSyncplay: () -> Unit = {},
+    onOpenCast: () -> Unit = {},
+    onDownloadStream: () -> Unit = {},
+    decoderBadgeLabel: String = "",
     onDismiss: () -> Unit
 ) {
     val isMpv = activeEngine.equals("MPV", ignoreCase = true)
+    val modalSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val frostedContainer = Color(0xBAE8E2EF)
+    val frostedCardColor = Color(0xEFF5EFFA)
+    val darkText = Color(0xFF1C1B1F)
+    val mutedText = Color(0xFF2B2831)
+    val primaryTint = Color(0xFF6750A4)
+    val selectedChipBg = Color(0xFFF3EDF7)
+    val selectedChipText = Color(0xFF1C1B1F)
+    var showMoreTools by remember { mutableStateOf(true) }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = sheetColor
+        sheetState = modalSheetState,
+        containerColor = frostedContainer,
+        contentColor = darkText,
+        scrimColor = Color.Black.copy(alpha = 0.24f),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 520.dp)
+                .heightIn(max = 540.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
-            // Top "More" + quick pills (Sleep timer, Equalizer, Filters/Shaders, Drawer, Download Subs)
+            // Top header row: "More" on left + quick action pills on right
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("More", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
-                QuickHeaderAction(Icons.Rounded.Bedtime, "Sleep timer") { onDismiss(); onOpenSleepTimer() }
-                QuickHeaderAction(Icons.Rounded.GraphicEq, "Equalizer") { onDismiss(); onOpenEqualizer() }
-                QuickHeaderAction(Icons.Rounded.Tune, "Filters") { onDismiss(); onOpenEngineSheet() }
-                QuickHeaderAction(Icons.Rounded.Code, "Tools Grid") { onDismiss(); onOpenEdgeDrawer() }
-                QuickHeaderAction(Icons.Rounded.Download, "Subtitles") { onDismiss(); onOpenOnlineSubs() }
+                Text(
+                    text = "More",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = darkText
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val sleepLabel = when {
+                        sleepTimerRemainingMs > 0L -> formatDuration(sleepTimerRemainingMs)
+                        sleepTimerUntilEnd -> "End"
+                        else -> "Sleep timer"
+                    }
+                    QuickHeaderAction(Icons.Rounded.Timer, sleepLabel, primaryTint, darkText) {
+                        onDismiss(); onOpenSleepTimer()
+                    }
+                    QuickHeaderAction(Icons.Rounded.GraphicEq, "Equalizer", primaryTint, darkText) {
+                        onDismiss(); onOpenEqualizer()
+                    }
+                    QuickHeaderAction(Icons.Rounded.Tune, "Filters", primaryTint, darkText) {
+                        onDismiss(); onOpenVideoFilters()
+                    }
+                    QuickHeaderAction(Icons.Rounded.Code, "Shaders", primaryTint, darkText) {
+                        onDismiss(); onOpenShaders()
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Highlighted Engine card (matches Screenshot 3)
+            // Highlighted Engine pill card (tappable -> Engine & Decoder sheet)
             Surface(
                 onClick = { onDismiss(); onOpenEngineSheet() },
-                shape = RoundedCornerShape(16.dp),
-                color = Color.White.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                shape = RoundedCornerShape(18.dp),
+                color = frostedCardColor,
+                border = BorderStroke(1.dp, primaryTint.copy(alpha = 0.28f)),
+                shadowElevation = 2.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Text(
-                        text = if (isMpv) "Engine: MPV" else "Engine: Media3 ExoPlayer",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = if (isMpv) "Output: MPV renderer • Tap to switch engine" else "Output: ${activeDecoderName.ifBlank { "MediaCodec" }} • Tap to switch",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.72f)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = "Default statistics page",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf(0 to "Off", 1 to "Page 1", 2 to "Page 2", 3 to "Page 3", 4 to "Page 4").forEach { (idx, label) ->
-                    val selected = statsPage == idx
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isMpv) "Engine: MPV" else "Engine: Native",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = darkText
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (isMpv) {
+                                "Output: MPV renderer${if (activeDecoderName.isNotBlank()) " • $activeDecoderName" else ""}"
+                            } else {
+                                "Output: Media3 ExoPlayer${if (activeDecoderName.isNotBlank()) " • $activeDecoderName" else ""}"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = mutedText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
                     Surface(
-                        onClick = { onSelectStatsPage(idx) },
                         shape = RoundedCornerShape(10.dp),
-                        color = if (selected) accent else Color.White.copy(alpha = 0.08f),
-                        border = BorderStroke(1.dp, if (selected) accent else Color.White.copy(alpha = 0.22f))
+                        color = selectedChipBg,
+                        border = BorderStroke(1.dp, primaryTint.copy(alpha = 0.35f))
                     ) {
                         Text(
-                            text = label,
+                            text = decoderBadgeLabel.ifBlank { if (isMpv) "MPV" else "Native" },
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (selected) onAccent else Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            fontWeight = FontWeight.Bold,
+                            color = selectedChipText,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
-            HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
-            Spacer(modifier = Modifier.height(6.dp))
-
-            ToolsHubItem(
-                icon = Icons.Rounded.Bookmarks,
-                title = "Chapters ($chaptersCount)",
-                subtitle = if (!currentChapterTitle.isNullOrBlank()) "Now: $currentChapterTitle" else "Jump to MKV chapters",
-                onClick = { onDismiss(); onOpenChapters() }
+            Text(
+                text = "Statistics HUD Overlay",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = primaryTint
             )
-            ToolsHubItem(
-                icon = Icons.Rounded.HighQuality,
-                title = "Video Quality",
-                subtitle = if (videoTracksCount > 1) "$videoTracksCount resolution streams" else "Auto stream",
-                onClick = { onDismiss(); onOpenQuality() }
-            )
-            ToolsHubItem(
-                icon = Icons.Rounded.FastForward,
-                title = "Custom Skip (+${customSkipSec}s)",
-                subtitle = "One-tap intro/scene skip forward",
-                onClick = { onDismiss(); onCustomSkip() }
-            )
-            ToolsHubItem(
-                icon = Icons.Rounded.Flip,
-                title = if (isMirrored) "Mirror Horizontal (ON)" else "Mirror Horizontal",
-                subtitle = "Flip video horizontally",
-                onClick = { onToggleMirror(); onDismiss() }
-            )
-            ToolsHubItem(
-                icon = Icons.Rounded.FlipCameraAndroid,
-                title = if (isFlippedVertical) "Vertical Flip (ON)" else "Vertical Flip",
-                subtitle = "Flip video vertically",
-                onClick = { onToggleVerticalFlip(); onDismiss() }
-            )
-            ToolsHubItem(
-                icon = Icons.Rounded.Shuffle,
-                title = if (isShuffleEnabled) "Queue Shuffle (ON)" else "Queue Shuffle",
-                subtitle = "Randomize next item in queue",
-                onClick = { onToggleShuffle(); onDismiss() }
-            )
-            ToolsHubItem(
-                icon = Icons.Rounded.AutoAwesome,
-                title = if (ambientEnabled) "Ambient Aura Glow (ON)" else "Ambient Aura Glow",
-                subtitle = "Sample playback colors gently around viewport",
-                onClick = { onToggleAmbientMode(); onDismiss() }
-            )
-            ToolsHubItem(
-                icon = Icons.Rounded.Headphones,
-                title = if (bgPlaybackEnabled) "Background Audio Playback (ON)" else "Background Audio Playback",
-                subtitle = "Keep audio playing when minimized ($selectedEqPreset EQ)",
-                onClick = { onToggleBackgroundPlayback(); onDismiss() }
-            )
-            ToolsHubItem(
-                icon = Icons.Rounded.SlowMotionVideo,
-                title = "Frame-by-Frame Navigation",
-                subtitle = "Step exact frames & capture lossless PNG",
-                onClick = { onDismiss(); onOpenFrameNav() }
-            )
-            ToolsHubItem(
-                icon = Icons.Rounded.Loop,
-                title = "A-B Scene Loop",
-                subtitle = if (abLoopActive) "Loop active" else "Repeat any scene cleanly",
-                onClick = { onDismiss(); onOpenAbLoop() }
-            )
-            ToolsHubItem(
-                icon = Icons.Rounded.ZoomIn,
-                title = "Zoom & Pan Adjustment",
-                subtitle = "Current: ${(zoomScale * 100).roundToInt()}%",
-                onClick = { onDismiss(); onOpenZoom() }
-            )
-            ToolsHubItem(
-                icon = Icons.Rounded.DeveloperBoard,
-                title = "Stream Telemetry & Codecs",
-                subtitle = activeDecoderName.ifBlank {
-                    when {
-                        sleepTimerRemainingMs > 0L -> "Sleep Timer: ${formatDuration(sleepTimerRemainingMs)}"
-                        sleepTimerUntilEnd -> "Sleep at End"
-                        else -> "Hardware & runtime diagnostics"
-                    }
-                },
-                onClick = { onDismiss(); onOpenCodecInspector() }
-            )
-            if (queueSize > 1) {
-                ToolsHubItem(
-                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                    title = "Playback Queue ($queueSize items)",
-                    subtitle = "Jump between videos in queue",
-                    onClick = { onDismiss(); onOpenQueue() }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val statsOptions = listOf(
+                    0 to "Off",
+                    1 to "Overview",
+                    2 to "Audio/Sync",
+                    3 to "Cache/Frame",
+                    4 to "Streams",
+                    5 to "Shaders",
+                    6 to "Telemetry"
+                )
+                statsOptions.forEach { (idx, label) ->
+                    val selected = statsPage == idx
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectStatsPage(idx) },
+                        label = {
+                            Text(
+                                text = label,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = selectedChipBg,
+                            selectedLabelColor = selectedChipText,
+                            containerColor = Color.White.copy(alpha = 0.22f),
+                            labelColor = darkText
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = Color.White.copy(alpha = 0.55f),
+                            selectedBorderColor = selectedChipBg
+                        )
+                    )
+                }
+                FilterChip(
+                    selected = false,
+                    onClick = {
+                        onDismiss()
+                        onOpenControlsSheet()
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = primaryTint,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = "Controls...",
+                            fontWeight = FontWeight.SemiBold,
+                            color = primaryTint
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = Color.White.copy(alpha = 0.65f),
+                        labelColor = primaryTint
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = false,
+                        borderColor = primaryTint.copy(alpha = 0.35f)
+                    )
                 )
             }
-            Spacer(modifier = Modifier.height(18.dp))
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = primaryTint.copy(alpha = 0.16f))
+
+            // Collapsible Player Tools section keeping queue, chapters, quality, A-B loop, mirror, etc. cleanly accessible
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { showMoreTools = !showMoreTools }
+                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Player Tools & Actions",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = darkText
+                    )
+                    Text(
+                        text = "Queue, Chapters, Quality, A-B Loop, Mirror, Ambient, SyncPlay",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = if (showMoreTools) androidx.compose.material.icons.Icons.Rounded.ExpandLess else androidx.compose.material.icons.Icons.Rounded.ExpandMore,
+                    contentDescription = if (showMoreTools) "Collapse tools" else "Expand tools",
+                    tint = primaryTint
+                )
+            }
+
+            if (showMoreTools) {
+                Spacer(modifier = Modifier.height(6.dp))
+                val quickToolItems = buildList {
+                    add(Triple(Icons.Rounded.Bookmarks, "Chapters ($chaptersCount)") { onDismiss(); onOpenChapters() })
+                    add(Triple(Icons.Rounded.HighQuality, if (videoTracksCount > 1) "Quality ($videoTracksCount)" else "Quality") { onDismiss(); onOpenQuality() })
+                    if (queueSize > 1) {
+                        add(Triple(Icons.AutoMirrored.Rounded.QueueMusic, "Queue ($queueSize)") { onDismiss(); onOpenQueue() })
+                    }
+                    add(Triple(Icons.Rounded.Loop, if (abLoopActive) "A-B Loop • ON" else "A-B Loop") { onDismiss(); onOpenAbLoop() })
+                    add(Triple(Icons.Rounded.FastForward, "Skip +${customSkipSec}s") { onDismiss(); onCustomSkip() })
+                    add(Triple(Icons.Rounded.Flip, if (isMirrored) "Mirror • ON" else "Mirror") { onToggleMirror(); onDismiss() })
+                    add(Triple(Icons.Rounded.FlipCameraAndroid, if (isFlippedVertical) "Flip V • ON" else "Flip Vertical") { onToggleVerticalFlip(); onDismiss() })
+                    add(Triple(Icons.Rounded.Shuffle, if (isShuffleEnabled) "Shuffle • ON" else "Shuffle") { onToggleShuffle(); onDismiss() })
+                    add(Triple(Icons.Rounded.AutoAwesome, if (ambientEnabled) "Ambient • ON" else "Ambient Glow") { onToggleAmbientMode(); onDismiss() })
+                    add(Triple(Icons.Rounded.Headphones, if (bgPlaybackEnabled) "Bg Play • ON" else "Bg Audio") { onToggleBackgroundPlayback(); onDismiss() })
+                    add(Triple(Icons.Rounded.SlowMotionVideo, "Frame Step") { onDismiss(); onOpenFrameNav() })
+                    add(Triple(Icons.Rounded.ZoomIn, "Zoom (${(zoomScale * 100).roundToInt()}%)") { onDismiss(); onOpenZoom() })
+                    add(Triple(Icons.Rounded.Download, "Online Subs") { onDismiss(); onOpenOnlineSubs() })
+                    add(Triple(Icons.Rounded.Download, "Download") { onDismiss(); onDownloadStream() })
+                    add(Triple(Icons.Rounded.DeveloperBoard, "Telemetry") { onDismiss(); onOpenCodecInspector() })
+                    add(Triple(Icons.Rounded.Code, "SyncPlay") { onDismiss(); onOpenSyncplay() })
+                    add(Triple(Icons.Rounded.Cast, "Cast / TV") { onDismiss(); onOpenCast() })
+                    add(Triple(Icons.Rounded.Tune, "Tools Grid") { onDismiss(); onOpenEdgeDrawer() })
+                }
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    quickToolItems.chunked(3).forEach { rowTools ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowTools.forEach { (icon, title, onClick) ->
+                                val active = title.contains("• ON")
+                                Surface(
+                                    onClick = onClick,
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (active) selectedChipBg else Color.White.copy(alpha = 0.42f),
+                                    border = BorderStroke(
+                                        width = if (active) 1.2.dp else 0.8.dp,
+                                        color = if (active) primaryTint else Color.White.copy(alpha = 0.65f)
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(66.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = title,
+                                            tint = if (active) primaryTint else darkText,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = title,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                            color = if (active) primaryTint else darkText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                            repeat(3 - rowTools.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
         }
     }
 }
 
 @Composable
-private fun QuickHeaderAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun QuickHeaderAction(
+    icon: ImageVector,
+    label: String,
+    iconTint: Color = Color(0xFF6750A4),
+    labelColor: Color = Color(0xFF1C1B1F),
+    onClick: () -> Unit
+) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .padding(horizontal = 7.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(5.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Medium)
+        Icon(icon, contentDescription = label, tint = iconTint, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = labelColor,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun FrostedToolRowItem(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    iconTint: Color,
+    iconBg: Color,
+    titleColor: Color,
+    subtitleColor: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = iconBg,
+            modifier = Modifier.size(36.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = titleColor)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = subtitleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
 /**
- * Live floating Statistics HUD Overlay controlled via "Default statistics page" (Off / Page 1..4).
+ * Live floating Statistics HUD Overlay controlled via "Default statistics page" (Off / Page 1..6).
  */
 @Composable
 fun LiveStatsHudOverlayCard(
@@ -1360,37 +1714,77 @@ fun LiveStatsHudOverlayCard(
     audioTracksCount: Int,
     subtitleTracksCount: Int,
     accent: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    videoTracksCount: Int = 1,
+    voLabel: String = "",
+    aoLabel: String = "AudioTrack",
+    debandingMode: String = "NONE",
+    anime4kMode: String = "OFF"
 ) {
+    val context = LocalContext.current
+    val resolvedVo = voLabel.ifBlank {
+        if (activeEngine.equals("MPV", ignoreCase = true)) "gpu / libmpv" else "SurfaceView / Media3"
+    }
     val lines = when (page) {
         1 -> listOf(
-            "Page 1 • Video & Render",
-            "Engine: $activeEngine (${if (isHwDecoder) "HW" else "SW"})",
-            "Decoder: ${activeDecoderName.ifBlank { codecName }}",
+            "Overview & Render",
+            "Engine: $activeEngine (${if (isHwDecoder) "HW" else "SW"}) • VO: $resolvedVo",
+            "Decoder: ${activeDecoderName.ifBlank { codecName }} • AO: $aoLabel",
             "Video: ${resolutionText.ifBlank { "Auto" }} • $hdrFormatText • ${if (bitrateText.isNotBlank()) bitrateText else "VBR"}",
-            "Timing: ${if (detectedFps > 1f) "${detectedFps.roundToInt()} FPS" else "Auto FPS"} • Dropped: $droppedFrames"
+            "FPS: ${if (detectedFps > 1f) String.format(Locale.US, "%.2f", detectedFps) else "Auto"} • Dropped: $droppedFrames"
         )
         2 -> listOf(
-            "Page 2 • Audio & Sync",
-            "Channels: $channelLayoutText • Speed: ${String.format(Locale.US, "%.2fx", currentSpeed)}",
-            "A-Sync Delay: ${audioDelayMs} ms",
+            "Audio & Sync Timing",
+            "Audio: $channelLayoutText • AO: $aoLabel",
+            "Speed: ${String.format(Locale.US, "%.2fx", currentSpeed)} • A-Sync: ${audioDelayMs} ms",
             "Sub Sync Delay: ${subtitleDelayMs} ms"
         )
         3 -> {
             val cacheAheadSec = ((bufferedPositionMs - currentPositionMs).coerceAtLeast(0L) / 1000L)
             listOf(
-                "Page 3 • Buffer & Frame",
+                "Cache & Frame Timing",
                 "Pos: ${formatDuration(currentPositionMs)} / ${formatDuration(durationMs)}",
-                "Cache Ahead: ${cacheAheadSec}s",
+                "Cache Ahead: ${cacheAheadSec}s • Dropped: $droppedFrames",
                 "Aspect: $aspectRatioMode • Orient: $orientationMode"
             )
         }
-        else -> listOf(
-            "Page 4 • Streams & Tracks",
-            "Audio Tracks: $audioTracksCount",
-            "Subtitle Tracks: $subtitleTracksCount",
-            "Codec: $codecName • HDR: $hdrFormatText"
+        4 -> listOf(
+            "Streams & Tracks",
+            "Video Tracks: $videoTracksCount • Audio: $audioTracksCount • Subs: $subtitleTracksCount",
+            "Codec: $codecName • Resolution: ${resolutionText.ifBlank { "Auto" }}",
+            "HDR Profile: $hdrFormatText • Bitrate: ${bitrateText.ifBlank { "Auto" }}"
         )
+        5 -> listOf(
+            "Shaders, HDR & Filters",
+            "VO Backend: $resolvedVo • HDR: $hdrFormatText",
+            "Anime4K: $anime4kMode • Debanding: $debandingMode",
+            "Decoder: ${activeDecoderName.ifBlank { if (isHwDecoder) "HW" else "SW" }}"
+        )
+        else -> {
+            val bm = context.getSystemService(android.content.Context.BATTERY_SERVICE) as? android.os.BatteryManager
+            val batteryPct = runCatching {
+                bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.coerceIn(0, 100)
+            }.getOrNull()
+            val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
+            val thermalText = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                when (pm?.currentThermalStatus ?: 0) {
+                    0 -> "Normal"
+                    1 -> "Light"
+                    2 -> "Moderate"
+                    3 -> "Severe"
+                    4 -> "Critical"
+                    else -> "Throttled"
+                }
+            } else {
+                "Normal"
+            }
+            listOf(
+                "Device & Telemetry",
+                "Engine: $activeEngine ($resolvedVo) • Eff: ${if (isHwDecoder) "Hardware" else "Software"}",
+                "Battery: ${batteryPct?.let { "$it%" } ?: "--"} • Thermal: $thermalText",
+                "Video: $codecName (${resolutionText.ifBlank { "Auto" }}) • Dropped: $droppedFrames"
+            )
+        }
     }
 
     Surface(
@@ -1409,5 +1803,224 @@ fun LiveStatsHudOverlayCard(
                 )
             }
         }
+    }
+}
+
+enum class VideoFilterPreset(
+    val title: String,
+    val description: String,
+    val brightness: Int,
+    val saturation: Int,
+    val contrast: Int,
+    val gamma: Int,
+    val hue: Int,
+    val sharpness: Int
+) {
+    NONE("None", "Default neutral calibration", 0, 0, 0, 0, 0, 0),
+    VIVID("Vivid", "Enhanced colors with punchy contrast", 5, 25, 15, 0, 0, 1),
+    WARM_TONE("Warm Tone", "Golden warmth with soft highlights", 5, 10, 5, 5, 15, 0),
+    COOL_TONE("Cool Tone", "Crisp cool color balance", 0, 5, 10, 0, -15, 0),
+    SOFT_PASTEL("Soft Pastel", "Gentle muted highlights for bright rooms", 10, -15, -10, 5, 0, 0),
+    CINEMATIC("Cinematic", "Film-like contrast & subtle warm grading", -5, -10, 20, -5, 5, 0),
+    DRAMATIC("Dramatic", "High-contrast theatrical grading", -10, 15, 30, -10, 0, 1),
+    NIGHT_MODE("Night", "Reduced brightness for dark environments", -20, -5, 5, -10, 0, 0),
+    NOSTALGIC("Vintage", "Retro warm film curve", 5, -20, 10, 0, 20, 0),
+    GHIBLI_STYLE("Anime Soft", "Dreamy saturated anime palette", 8, 15, -5, 5, 5, 0),
+    NEON_POP("Neon Pop", "High-saturation cyberpunk vibrance", 5, 40, 20, 0, 0, 1),
+    DEEP_BLACK("OLED Black", "Deep crushed blacks for OLED screens", -15, 5, 25, -15, 0, 0)
+}
+
+/**
+ * Real-time Video Filters, Filter Presets & Deband calibration panel.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun VideoFiltersBottomSheet(
+    sheetColor: Color,
+    accent: Color,
+    contrast: Int,
+    brightness: Int,
+    saturation: Int,
+    gamma: Int,
+    hue: Int,
+    sharpness: Int = 0,
+    debandMode: String = "NONE",
+    debandIterations: Int = 1,
+    debandThreshold: Int = 48,
+    debandRange: Int = 16,
+    debandGrain: Int = 32,
+    onFilterChange: (String, Int) -> Unit,
+    onApplyPreset: (VideoFilterPreset) -> Unit = {},
+    onDebandModeChange: (String) -> Unit = {},
+    onDebandParamChange: (iterations: Int, threshold: Int, range: Int, grain: Int) -> Unit = { _, _, _, _ -> },
+    onResetFilters: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val matchingPreset = remember(contrast, brightness, saturation, gamma, hue, sharpness) {
+        VideoFilterPreset.entries.firstOrNull { p ->
+            p.brightness == brightness &&
+                p.saturation == saturation &&
+                p.contrast == contrast &&
+                p.gamma == gamma &&
+                p.hue == hue &&
+                p.sharpness == sharpness
+        }
+    }
+
+    AdaptivePlayerSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = sheetColor,
+        title = "Video Filters & Calibration"
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Video Filters", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                androidx.compose.material3.TextButton(onClick = onResetFilters) {
+                    Text("Reset All", color = accent)
+                }
+            }
+            Text("Real-time GPU color, sharpening & deband calibration (MPV engine)", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f))
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Text("Quick Presets", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White)
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                VideoFilterPreset.entries.forEach { preset ->
+                    val selected = matchingPreset == preset
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onApplyPreset(preset) },
+                        label = { Text(preset.title) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = accent.copy(alpha = 0.24f),
+                            selectedLabelColor = accent,
+                            containerColor = Color.White.copy(alpha = 0.08f),
+                            labelColor = Color.White.copy(alpha = 0.85f)
+                        )
+                    )
+                }
+            }
+            matchingPreset?.let { preset ->
+                Text(
+                    text = preset.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.65f),
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            FilterSliderRow(label = "Contrast", value = contrast, range = -100f..100f, accent = accent) {
+                onFilterChange("contrast", it)
+            }
+            FilterSliderRow(label = "Brightness", value = brightness, range = -100f..100f, accent = accent) {
+                onFilterChange("brightness", it)
+            }
+            FilterSliderRow(label = "Saturation", value = saturation, range = -100f..100f, accent = accent) {
+                onFilterChange("saturation", it)
+            }
+            FilterSliderRow(label = "Gamma", value = gamma, range = -100f..100f, accent = accent) {
+                onFilterChange("gamma", it)
+            }
+            FilterSliderRow(label = "Hue", value = hue, range = -100f..100f, accent = accent) {
+                onFilterChange("hue", it)
+            }
+            FilterSliderRow(label = "Sharpness", value = sharpness, range = -5f..5f, accent = accent) {
+                onFilterChange("sharpen", it)
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Text("Debanding", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White)
+            Text("Eliminates color banding in anime & compressed video", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.65f))
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("NONE" to "Off", "CPU" to "CPU", "GPU" to "GPU").forEach { (modeKey, modeLabel) ->
+                    val selected = debandMode.equals(modeKey, ignoreCase = true)
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (selected) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onDebandModeChange(modeKey) }
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = modeLabel,
+                                color = if (selected) accent else Color.White,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (debandMode.equals("GPU", ignoreCase = true)) {
+                Spacer(modifier = Modifier.height(10.dp))
+                FilterSliderRow(label = "Iterations", value = debandIterations, range = 1f..4f, accent = accent) {
+                    onDebandParamChange(it, debandThreshold, debandRange, debandGrain)
+                }
+                FilterSliderRow(label = "Threshold", value = debandThreshold, range = 0f..256f, accent = accent) {
+                    onDebandParamChange(debandIterations, it, debandRange, debandGrain)
+                }
+                FilterSliderRow(label = "Range", value = debandRange, range = 1f..64f, accent = accent) {
+                    onDebandParamChange(debandIterations, debandThreshold, it, debandGrain)
+                }
+                FilterSliderRow(label = "Grain", value = debandGrain, range = 0f..256f, accent = accent) {
+                    onDebandParamChange(debandIterations, debandThreshold, debandRange, it)
+                }
+            }
+            Spacer(modifier = Modifier.height(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun FilterSliderRow(
+    label: String,
+    value: Int,
+    range: ClosedFloatingPointRange<Float>,
+    accent: Color,
+    onChange: (Int) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.9f))
+            Text(if (value > 0) "+$value" else "$value", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, color = accent)
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onChange(kotlin.math.round(it).toInt()) },
+            valueRange = range,
+            colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent),
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }

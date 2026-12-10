@@ -8,8 +8,6 @@
     <string name="video_orientation_sensor">Otomatik</string>
     <string name="onboarding_open_title">Oynatılacak videoyu seçin</string>
     <string name="onboarding_open_description">Video dosyası açmak için dokunun. Harici altyazı yüklemek için uzun dokunun.</string>
-    <string name="onboarding_key_title">Anahtar ekleyin</string>
-    <string name="onboarding_key_description">Ayarlar burada. Başlıkları, afişleri, altyazıları ve giriş işaretlerini ücretsiz bir TMDB anahtarı bulur.</string>
     <string name="open_subtitles">Altyazı yükle</string>
     <string name="error_title">Bu oynatılamadı</string>
     <string name="error_share">Ayrıntıları paylaş</string>
@@ -64,40 +62,11 @@
     <string name="pref_file_access_home">Ana ekran tarayıcısı</string>
     <string name="pref_file_access_legacy">Eski yöntem</string>
     <string name="mediastore_empty">Video bulunamadı</string>
-    <string name="pref_online_header">Çevrimiçi bilgi</string>
     <string name="pref_identify_auto">Otomatik \u2022 deneysel</string>
     <string name="pref_identify_manual">Sadece istediğimde</string>
     <string name="pref_identify">Filmleri tanı</string>
     <string name="pref_auto_search">Otomatik ara</string>
-    <string name="pref_setup_phone">Telefonunuzdan ayarlayın</string>
-    <string name="pref_setup_phone_summary">Anahtarları kumandayla değil, aynı ağdaki bir telefondan yazın</string>
-    <string name="pref_setup_phone_title">Bunu telefonunuzda açın</string>
-    <string name="pref_setup_phone_body">Telefonda şu adrese gidin:
-
-%1$s
-
-ve sorulduğunda bu PIN\'i girin:
-
-%2$s
-
-PIN girilene kadar telefonda hiçbir şey gösterilmez. Sayfa, aşağıdaki düğmeye bastığınızda veya bu ekrandan çıktığınızda durur.</string>
-    <string name="pref_setup_phone_stop">Sayfayı durdur</string>
-    <string name="pref_setup_phone_failed">Sayfa başlatılamadı. Bu cihaz buna izin vermiyor veya bir ağa bağlı değil olabilir — anahtarları burada girin.</string>
-    <string name="pref_online_note">Bilgi kartı, atlama işaretleri ve altyazı arama için TMDB anahtarı gerekir.</string>
-    <string name="pref_key_tmdb">TMDB anahtarı</string>
-    <string name="pref_key_tmdb_dialog">Ücretsiz: themoviedb.org → Ayarlar → API.</string>
-    <string name="pref_key_opensubtitles">OpenSubtitles anahtarı</string>
-    <string name="pref_key_opensubtitles_dialog">opensubtitles.com → Hesabım → API Consumers üzerinden. Günde 5 indirme, oturum açıkken 10.</string>
-    <string name="pref_key_opensubtitles_user">OpenSubtitles kullanıcı adı</string>
-    <string name="pref_key_opensubtitles_password">OpenSubtitles şifresi</string>
-    <string name="pref_key_subdl">SubDL anahtarı</string>
-    <string name="pref_key_subdl_dialog">Ücretsiz: subdl.com/panel/api.</string>
-    <string name="pref_key_wyzie">Wyzie anahtarı</string>
-    <string name="pref_key_wyzie_dialog">Ücretsiz: sub.wyzie.io/redeem.</string>
     <string name="pref_reopens_file">Değiştirilirse oynatılan içerik yeniden açılır.</string>
-    <string name="pref_key_checking">Anahtar denetleniyor…</string>
-    <string name="pref_key_set">Ayarlandı</string>
-    <string name="pref_key_not_set">Ayarlanmadı</string>
     <string name="pref_subtitle_language">Arama dili</string>
     <string name="pref_link_titles">İkisi için tek başlık</string>
     <string name="pref_link_titles_on">Kart ve altyazı araması aynı başlığı kullanır</string>
@@ -106,11 +75,8 @@ PIN girilene kadar telefonda hiçbir şey gösterilmez. Sayfa, aşağıdaki dü�
     <string name="pref_overlay_background_summary">Kartın ne kadar opak olduğu</string>
     <string name="pref_skip">Giriş ve jeneriği atla</string>
     <string name="quick_skip">Giriş ve jeneriği atla</string>
-    <string name="online_search_subtitles">Çevrimiçi altyazı ara…</string>
     <string name="subtitle_source_title">Altyazılar</string>
     <string name="subtitle_source_file">Altyazı dosyası yükle…</string>
-    <string name="online_needs_tmdb">Önce Ayarlar bölümünde bir TMDB anahtarı ekleyin — dosya adını, altyazı kaynaklarına sorulabilecek bir başlığa o çevirir.</string>
-    <string name="online_needs_source">Hiçbir altyazı kaynağı ayarlanmamış. Ayarlar bölümünde bir Stremio eklentisi ya da OpenSubtitles, SubDL veya Wyzie anahtarı ekleyin.</string>
     <string name="online_identify_title">Bu hangisi?</string>
     <string name="online_searching">Aranıyor…</string>
     <string name="online_identifying">Tanımlanıyor…</string>
@@ -212,8 +178,6 @@ PIN girilene kadar telefonda hiçbir şey gösterilmez. Sayfa, aşağıdaki dü�
     <string name="intro_open_settings">Ayarları aç</string>
     <string name="intro_folders_title">Filmler ve klasörler</string>
     <string name="intro_folders_body">Üstteki Geçmiş, oynattıklarınızı ve kaldığınız yeri tutar. Bir filmi sabitlemek, baştan başlatmak, bilgisini görmek veya kaldırmak için basılı tutun.\n\nAltta video içeren klasörleriniz var. Birini üstte tutmak için yıldızlayın. Üstteki çubuk her dosyayı adıyla arar ve dört şekilde sıralar.</string>
-    <string name="intro_key_title">Gerisi için ücretsiz anahtar</string>
-    <string name="intro_key_body">Oynatma için hiçbir şey gerekmez. Afişler, başlıklar, altyazı arama ve giriş atlama için ücretsiz olan ve bir dakikada alınan bir TMDB anahtarı gerekir.\n\nAnahtar ekleyene kadar oynatıcı ağa hiç bağlanmaz. Kumandayla anahtar yazmak çok zahmetli; bu yüzden ayarlar telefonunuza bir sayfa sunabilir.</string>
     <string name="intro_gestures_title">Görüntü, kontrolün kendisi</string>
     <string name="intro_gestures_body">Geri veya ileri atlamak için sol ya da sağ üçte bire, oynatmak veya duraklatmak için ortaya çift dokunun.\n\nİki kat hız için herhangi bir yeri basılı tutun, bırakınca normale döner. Parlaklık için sol yarıda, ses için sağ yarıda yukarı aşağı sürükleyin; güçlendirme için tam sesin ötesine devam edin. Sarmak için yatay sürükleyin.</string>
     <string name="intro_holds_title">Fazlası için uzun basın</string>
@@ -296,11 +260,6 @@ PIN girilene kadar telefonda hiçbir şey gösterilmez. Sayfa, aşağıdaki dü�
     <string name="pref_language_subtitle_priority">Dil sırası</string>
     <string name="pref_language_subtitle_priority_summary">Arama dilinden önce denenir</string>
     <string name="pref_language_priority_hint">Virgülle ayrılmış diller, en iyisi önce — örneğin: jpn, eng, spa. Dosyada bulunan ilk dil oynatılır.</string>
-    <string name="pref_check_all">Anahtar ve eklentileri sına</string>
-    <string name="pref_check_all_summary">Her hizmete hâlâ yanıt verip vermediğini sorar</string>
-    <string name="pref_checking_all">Sınanıyor…</string>
-    <string name="pref_check_all_title">Yanıt verenler</string>
-    <string name="pref_check_all_none">Henüz hiçbir şey ayarlanmadı</string>
     <string name="pref_about_header">Hakkında</string>
     <string name="pref_about_title">Geliştiren</string>
     <string name="pref_about_version">Sürüm %1$s</string>
@@ -319,10 +278,6 @@ PIN girilene kadar telefonda hiçbir şey gösterilmez. Sayfa, aşağıdaki dü�
         <item quantity="one">%d klasör</item>
         <item quantity="other">%d klasör</item>
     </plurals>
-    <plurals name="pref_addons_summary_count">
-        <item quantity="one">%d eklenti</item>
-        <item quantity="other">%d eklenti</item>
-    </plurals>
     <plurals name="pref_history_summary">
         <item quantity="one">%d URL</item>
         <item quantity="other">%d URL</item>
@@ -339,7 +294,6 @@ Ağ üzerinden açtığınız URL\'ler, yeniden yazmadan dönebilmeniz için hat
     <string name="pref_backup_import_summary">Dosyada ne varsa geri yükle</string>
     <string name="pref_backup_choose">Neler dahil edilsin?</string>
     <string name="pref_backup_part_settings">Ayarlar</string>
-    <string name="pref_backup_part_keys">Anahtar ve eklenti</string>
     <string name="pref_backup_part_history">Geçmiş ve hatırlanan başlıklar</string>
     <string name="pref_backup_part_per_file">Dosya başına gecikme ve hız</string>
     <string name="pref_backup_export_go">Dışa aktar</string>
@@ -402,27 +356,6 @@ Ağ üzerinden açtığınız URL\'ler, yeniden yazmadan dönebilmeniz için hat
     <string name="osd_subtitle_typeface_bold">Kalın</string>
     <string name="osd_subtitle_embedded_styles_title">Gömülü stiller</string>
     <string name="osd_subtitle_caption_preferences_title">@string/pref_captioning_preferences</string>
-    <string name="pref_addons">Stremio altyazı eklentileri</string>
-    <string name="pref_addons_summary">En fazla 5</string>
-    <string name="pref_addons_note">Bir Stremio altyazı eklentisi bağlantısı yapıştırın — yapılandırma sayfasının verdiği URL, /manifest.json ile ya da onsuz. API anahtarı gerekmez ve her eklenti kaydedilmeden önce bilinen bir filmle sınanır.
-
-Eklenti 1, olduğu gibi çalışan resmi OpenSubtitles eklentisine ayarlı gelir. Diğerlerini siz doldurursunuz — genelde OpenSubtitles PRO, SubSource Subtitles ve SubSense eklenir.</string>
-    <string name="pref_addon_slot">Eklenti %1$d</string>
-    <string name="pref_addon_dialog_message">Eklenti URL\'sini yapıştırın veya kaldırmak için boş bırakın.</string>
-    <string name="pref_addon_empty">Ayarlanmadı</string>
-    <string name="pref_addon_unnamed">Eklenti</string>
-    <string name="pref_addon_checking">Eklenti denetleniyor…</string>
-    <string name="pref_addon_ok">%1$s eklendi — %3$d dilde %2$d altyazı.</string>
-    <string name="pref_addon_ok_unverified">Test indirmesi yavaşlatıldı, bu yüzden doğrulanamadı.</string>
-    <string name="pref_addon_invalid">Kullanılabilir bir eklenti URL\'si değil.</string>
-    <string name="pref_addon_unreachable">Eklenti yanıt vermedi.</string>
-    <string name="pref_addon_not_an_addon">Bu URL bir Stremio eklentisi değil.</string>
-    <string name="pref_addon_no_subtitles_resource">Bu eklenti altyazı sağlamıyor.</string>
-    <string name="pref_addon_needs_configuration">Bu eklentinin önce yapılandırılması gerekiyor — yapılandırma sayfasını kullanın ve verdiği URL\'yi yapıştırın.</string>
-    <string name="pref_addon_fetch_failed">Eklenti altyazı isteğini reddetti.</string>
-    <string name="pref_addon_no_subtitles">Eklenti, her yerde altyazısı olan bir film için hiçbir şey döndürmedi; dosyalarınız için de bir şey döndürmeyecektir.</string>
-    <string name="pref_addon_no_usable_url">Eklenti, kullanılabilir bağlantısı olmayan altyazılar döndürdü.</string>
-    <string name="pref_addon_not_downloadable">Eklentinin bağlantıları bir altyazı dosyası vermedi.</string>
     <string name="key_check_cleared">Silindi</string>
     <string name="key_check_saved">Kaydedildi</string>
     <string name="key_check_accepted">%1$s anahtarı kabul etti</string>
@@ -430,23 +363,6 @@ Eklenti 1, olduğu gibi çalışan resmi OpenSubtitles eklentisine ayarlı gelir
     <string name="key_check_rate_limited">%1$s istekleri sınırlıyor; biraz sonra yeniden deneyin</string>
     <string name="key_check_no_answer">%1$s yanıt vermiyor — bağlantıyı kontrol edin</string>
     <string name="key_check_http">%1$s yanıtı: HTTP %2$d</string>
-    <string name="setup_enter_pin">Oynatıcıda gösterilen PIN\'i girin.</string>
-    <string name="setup_pin">PIN</string>
-    <string name="setup_continue">Devam</string>
-    <string name="setup_wrong_pin">Bu PIN, oynatıcıdakiyle eşleşmiyor.</string>
-    <string name="setup_saved">Kaydedildi: %1$s. Oynatıcı aldı — artık bu sayfayı kapatabilirsiniz.</string>
-    <string name="setup_not_saved">Kaydedilmedi: %1$s</string>
-    <string name="setup_keys">Anahtarlar</string>
-    <string name="setup_keys_note">Önceden girilmiş anahtar gösterilmez. Korumak için boş bırakın.</string>
-    <string name="setup_already_set">%1$s — zaten ayarlı</string>
-    <string name="setup_test">Sına</string>
-    <string name="setup_two_letter_code">İki harfli kod</string>
-    <string name="setup_addons_note">Bunlar gizli olmadıkları için gösteriliyor.</string>
-    <string name="setup_check_and_save">Sına ve kaydet</string>
-    <string name="setup_gone">Oynatıcı artık dinlemiyor</string>
-    <string name="setup_nothing_to_test">Sınanacak bir şey yok</string>
-    <string name="setup_nothing_entered">Hiçbir şey girilmedi</string>
-    <string name="setup_addon_works">%1$s çalışıyor — %3$d dilde %2$d altyazı.</string>
     <string name="pref_appearance_header">Görünüm</string>
     <string name="pref_app_language">Dil</string>
     <string name="pref_app_language_system">Sistem dili</string>
@@ -544,10 +460,6 @@ Eklenti 1, olduğu gibi çalışan resmi OpenSubtitles eklentisine ayarlı gelir
     <string name="set_hub_audio">%1$s \u2022 güçlendirme %2$s</string>
     <string name="set_hub_gestures">Çift dokunuş %1$d sn \u2022 kontroller %2$d sn sonra gizlenir</string>
     <string name="set_hub_subtitles">Arama dili: %1$s</string>
-    <string name="set_hub_online_set">TMDB anahtarı var \u2022 %1$s</string>
-    <string name="set_hub_online_unset">Henüz TMDB anahtarı yok</string>
-    <string name="set_anilist">Anime için daha geniş kapsam</string>
-    <string name="set_anilist_summary">Anime adlarını ve sezonlarını AniList\'e sorar. Ücretsiz, hesap gerekmez</string>
     <string name="set_hub_storage">Klasörler, bağlantı geçmişi, yedek</string>
     <string name="set_hub_advanced">Kod çözücüler, dosya erişimi, tünelleme</string>
     <string name="set_hub_about">v%1$s</string>

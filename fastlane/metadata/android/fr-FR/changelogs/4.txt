@@ -1,0 +1,6 @@
+Nouveautés v1.1.0 :
+- Sous-titres : dictionnaire tactile, cartes mémoire & traduction par lot SRT/VTT
+- Watch Party : chat Syncplay en direct, réactions & invitations QR
+- Audio & Route : fondu enchaîné 0-8s & Mode Conduite
+- Livres audio : vitesse mémorisée par livre & marque-pages
+- Coffre Leurre (Decoy PIN), sauvegarde AES-256, WebDAV & profils de dossiers

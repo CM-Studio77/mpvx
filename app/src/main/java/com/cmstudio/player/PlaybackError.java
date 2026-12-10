@@ -54,10 +54,9 @@ public final class PlaybackError {
                 .append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
                 .append("Engine: ").append(engine).append('\n');
         // scheme and host only: the full URL can carry a token
-        if (uri != null) {
-            final Uri parsed = Uri.parse(uri);
-            text.append("Source: ").append(parsed.getScheme()).append("://")
-                    .append(parsed.getHost() == null ? "local" : parsed.getHost()).append('\n');
+        final String summary = formatSourceSummary(uri);
+        if (summary != null) {
+            text.append(summary);
         }
         if (error != null) {
             text.append("Code: ").append(error.getErrorCodeName())
@@ -68,6 +67,21 @@ public final class PlaybackError {
             }
         }
         return text.toString();
+    }
+
+    @Nullable
+    static String formatSourceSummary(@Nullable final String uri) {
+        if (uri == null || uri.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            final Uri parsed = Uri.parse(uri.trim());
+            final String scheme = parsed.getScheme() == null ? "unknown" : parsed.getScheme();
+            final String host = parsed.getHost() == null ? "local" : parsed.getHost();
+            return "Source: " + scheme + "://" + host + '\n';
+        } catch (Throwable ignored) {
+            return "Source: invalid\n";
+        }
     }
 
     public static void share(final Activity activity, final String details) {

@@ -9,7 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-// accepts MX Player's name/value array, "Name: value" strings, a Bundle, a list or lines
+// accepts name/value String[], "Name: value" strings, a Bundle, a Map, or lines
 public final class LaunchHeaders {
 
     private LaunchHeaders() {

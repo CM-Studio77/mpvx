@@ -1,0 +1,6 @@
+Pembaruan v1.1.0:
+- Belajar Subtitle: ketuk kata untuk kamus, simpan Vocab Flashcards & terjemahkan SRT/VTT massal
+- Syncplay: obrolan ruang live, reaksi & undangan QR
+- Audio & Mobil: crossfade halus 0-8d & Drive Mode
+- Buku Audio: memori kecepatan per buku & bookmark waktu
+- Keamanan: Decoy Vault PIN, backup AES-256, WebDAV & profil folder

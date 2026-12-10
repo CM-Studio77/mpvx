@@ -33,7 +33,7 @@ final class TextCues {
     @NonNull
     static String decode(byte[] data, int offset, int length) {
         String text = new String(data, offset, length, StandardCharsets.UTF_8);
-        if (!text.isEmpty() && text.charAt(0) == '﻿') {
+        if (!text.isEmpty() && text.charAt(0) == '\uFEFF') {
             text = text.substring(1);
         }
         return text;

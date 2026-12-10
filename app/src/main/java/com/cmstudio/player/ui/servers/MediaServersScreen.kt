@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,14 +15,21 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +41,7 @@ import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -58,6 +67,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -79,6 +89,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.cmstudio.player.download.StreamDownloadManager
+import com.cmstudio.player.net.StreamThumbnailStore
 import com.cmstudio.player.ui.AppSettings
 import com.cmstudio.player.ui.library.formatCompactDuration
 import com.cmstudio.player.ui.music.AudioPlayerManager
@@ -91,7 +103,9 @@ import java.util.Locale
 fun MediaServerTabContent(
     kind: MediaServerKind,
     onPlayVideoUrl: (Uri, String?, Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    embeddedInHub: Boolean = false,
+    onBrowsingStateChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -103,51 +117,79 @@ fun MediaServerTabContent(
     var editingServer by remember(kind) { mutableStateOf<MediaServerProfile?>(null) }
     var reauthServer by remember(kind) { mutableStateOf<MediaServerProfile?>(null) }
 
+    LaunchedEffect(activeServer) {
+        onBrowsingStateChanged(activeServer != null)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onBrowsingStateChanged(false) }
+    }
+
     if (activeServer != null) {
         val srv = activeServer!!
+        val paneModifier = if (embeddedInHub) modifier else modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
         when (kind) {
-            MediaServerKind.JELLYFIN -> JellyfinBrowserPane(
+            MediaServerKind.JELLYFIN, MediaServerKind.EMBY -> JellyfinBrowserPane(
                 server = srv,
                 onBack = { activeServer = null },
                 onRequireReauth = { reauthServer = srv },
                 onPlayItem = { item ->
                     val url = item.streamUrl ?: return@JellyfinBrowserPane
+                    if (!item.artworkUrl.isNullOrBlank()) {
+                        StreamThumbnailStore.registerArtwork(context, url, item.artworkUrl)
+                    }
                     onPlayVideoUrl(Uri.parse(url), item.name, item.resumePositionMs)
                 },
-                modifier = modifier
+                modifier = paneModifier
+            )
+            MediaServerKind.JELLYSEERR -> SeerrBrowserPane(
+                server = srv,
+                onBack = { activeServer = null },
+                onRequireReauth = { reauthServer = srv },
+                modifier = paneModifier
             )
             MediaServerKind.NAVIDROME -> NavidromeBrowserPane(
                 server = srv,
                 onBack = { activeServer = null },
                 onRequireReauth = { reauthServer = srv },
-                modifier = modifier
+                modifier = paneModifier
             )
             MediaServerKind.AUDIOBOOKSHELF -> AudiobookshelfBrowserPane(
                 server = srv,
                 onBack = { activeServer = null },
                 onRequireReauth = { reauthServer = srv },
-                modifier = modifier
+                modifier = paneModifier
             )
         }
     } else {
-        LazyColumn(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        Column(
+            modifier = modifier.fillMaxSize()
         ) {
-            item(key = "srv_header_${kind.id}") {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.background,
+                tonalElevation = 1.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (embeddedInHub) Modifier
+                            else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                        )
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(42.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.extendedColors.badgeBlueBg),
+                            .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = when (kind) {
-                                MediaServerKind.JELLYFIN -> Icons.Rounded.Movie
+                                MediaServerKind.JELLYFIN, MediaServerKind.EMBY -> Icons.Rounded.Movie
+                                MediaServerKind.JELLYSEERR -> Icons.Rounded.Dns
                                 MediaServerKind.NAVIDROME -> Icons.Rounded.LibraryMusic
                                 MediaServerKind.AUDIOBOOKSHELF -> Icons.Rounded.Book
                             },
@@ -157,10 +199,12 @@ fun MediaServerTabContent(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(kind.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(kind.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             text = when (kind) {
                                 MediaServerKind.JELLYFIN -> "Self-hosted movies, shows & personal libraries"
+                                MediaServerKind.EMBY -> "Personal Emby libraries & resume sync"
+                                MediaServerKind.JELLYSEERR -> "Discover movies/TV & send media requests"
                                 MediaServerKind.NAVIDROME -> "Subsonic / OpenSubsonic music libraries"
                                 MediaServerKind.AUDIOBOOKSHELF -> "Audiobooks, chapters & synced progress"
                             },
@@ -183,77 +227,94 @@ fun MediaServerTabContent(
                 }
             }
 
-            if (servers.isEmpty()) {
-                item(key = "srv_empty_${kind.id}") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 96.dp)
+            ) {
+                if (servers.isEmpty()) {
+                    item(key = "srv_empty_${kind.id}") {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                         ) {
-                            Icon(Icons.Rounded.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(44.dp))
-                            Text("No ${kind.label} Server Connected", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text(
-                                "Connect your own ${kind.label} instance over LAN or HTTPS to browse and stream your authorized media.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Button(onClick = {
-                                editingServer = null
-                                showAddOrEditDialog = true
-                            }) { Text("Add ${kind.label} Server") }
-                        }
-                    }
-                }
-            } else {
-                items(servers, key = { it.id }) { srv ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { activeServer = srv },
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
+                            Column(
                                 modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth()
+                                    .padding(28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Rounded.Verified, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.Rounded.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(44.dp))
+                                Text("No ${kind.label} Server Connected", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                Text(
+                                    "Connect your own ${kind.label} instance over LAN or HTTPS to browse and stream your authorized media.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Button(onClick = {
+                                    editingServer = null
+                                    showAddOrEditDialog = true
+                                }) { Text("Add ${kind.label} Server") }
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(srv.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${srv.username.ifBlank { "user" }} • ${srv.baseUrl}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            IconButton(onClick = {
-                                editingServer = srv
-                                showAddOrEditDialog = true
-                            }) {
-                                Icon(Icons.Rounded.Edit, contentDescription = "Edit Server")
-                            }
-                            IconButton(onClick = { AppSettings.removeMediaServer(srv.id) }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove Server")
+                        }
+                    }
+                } else {
+                    items(servers, key = { it.id }) { srv ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { activeServer = srv },
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Verified, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(srv.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("${srv.username.ifBlank { "user" }} • ${srv.baseUrl}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                IconButton(onClick = {
+                                    editingServer = srv
+                                    showAddOrEditDialog = true
+                                }) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit Server")
+                                }
+                                IconButton(onClick = { AppSettings.removeMediaServer(srv.id) }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove Server")
+                                }
                             }
                         }
                     }
                 }
+                item { Spacer(Modifier.height(80.dp)) }
             }
-            item { Spacer(Modifier.height(80.dp)) }
         }
     }
 
@@ -300,11 +361,23 @@ fun MediaServerTabContent(
                         busy = true
                         err = null
                         when (kind) {
-                            MediaServerKind.JELLYFIN -> when (val res = JellyfinClient.authenticate(srv.baseUrl, srv.username, pwd)) {
+                            MediaServerKind.JELLYFIN, MediaServerKind.EMBY -> when (val res = JellyfinClient.authenticate(srv.baseUrl, srv.username, pwd)) {
                                 is ServerCallResult.Ok -> {
                                     val updated = srv.copy(userId = res.data.second)
                                     AppSettings.saveMediaServer(updated, res.data.first)
                                     activeServer = updated
+                                    reauthServer = null
+                                }
+                                is ServerCallResult.Err -> err = res.message
+                            }
+                            MediaServerKind.JELLYSEERR -> when (val res = if (srv.username.isBlank()) {
+                                SeerrApiClient.authenticateWithApiKey(srv.baseUrl, pwd)
+                            } else {
+                                SeerrApiClient.authenticateWithCredentials(srv.baseUrl, srv.username, pwd)
+                            }) {
+                                is ServerCallResult.Ok -> {
+                                    AppSettings.saveMediaServer(srv, res.data)
+                                    activeServer = srv
                                     reauthServer = null
                                 }
                                 is ServerCallResult.Err -> err = res.message
@@ -363,7 +436,8 @@ private fun MediaServerConnectDialog(
                     placeholder = {
                         Text(
                             when (kind) {
-                                MediaServerKind.JELLYFIN -> "http://192.168.1.50:8096"
+                                MediaServerKind.JELLYFIN, MediaServerKind.EMBY -> "http://192.168.1.50:8096"
+                                MediaServerKind.JELLYSEERR -> "http://192.168.1.50:5055"
                                 MediaServerKind.NAVIDROME -> "http://192.168.1.50:4533"
                                 MediaServerKind.AUDIOBOOKSHELF -> "http://192.168.1.50:13378"
                             }
@@ -372,7 +446,13 @@ private fun MediaServerConnectDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(value = username, onValueChange = { username = it; error = null }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it; error = null },
+                    label = { Text(if (kind == MediaServerKind.JELLYSEERR) "Username (blank = API Key)" else "Username") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it; error = null },
@@ -398,12 +478,28 @@ private fun MediaServerConnectDialog(
                     error = null
                     val id = initial?.id ?: "srv_${kind.id.lowercase(Locale.ROOT)}_${System.currentTimeMillis()}"
                     when (kind) {
-                        MediaServerKind.JELLYFIN -> {
+                        MediaServerKind.JELLYFIN, MediaServerKind.EMBY -> {
                             when (val res = JellyfinClient.authenticate(cleanUrl, username.trim(), password)) {
                                 is ServerCallResult.Ok -> {
                                     onConnected(
                                         MediaServerProfile(id, kind, name.ifBlank { kind.label }, cleanUrl, username.trim(), res.data.second),
                                         res.data.first
+                                    )
+                                }
+                                is ServerCallResult.Err -> error = res.message
+                            }
+                        }
+                        MediaServerKind.JELLYSEERR -> {
+                            val res = if (username.trim().isEmpty()) {
+                                SeerrApiClient.authenticateWithApiKey(cleanUrl, password.trim())
+                            } else {
+                                SeerrApiClient.authenticateWithCredentials(cleanUrl, username.trim(), password)
+                            }
+                            when (res) {
+                                is ServerCallResult.Ok -> {
+                                    onConnected(
+                                        MediaServerProfile(id, kind, name.ifBlank { kind.label }, cleanUrl, username.trim()),
+                                        res.data
                                     )
                                 }
                                 is ServerCallResult.Err -> error = res.message
@@ -550,6 +646,22 @@ private fun JellyfinBrowserPane(
                                 }
                             }
                             if (!item.isFolder) {
+                                val streamUrl = item.streamUrl
+                                if (!streamUrl.isNullOrBlank()) {
+                                    IconButton(
+                                        onClick = {
+                                            StreamDownloadManager.enqueueDownload(
+                                                context = context,
+                                                url = streamUrl,
+                                                title = item.name,
+                                                artworkUrl = item.artworkUrl.orEmpty()
+                                            )
+                                            Toast.makeText(context, "Downloading ${item.name} to Downloads/MPVX", Toast.LENGTH_SHORT).show()
+                                        }
+                                    ) {
+                                        Icon(Icons.Rounded.Download, contentDescription = "Download")
+                                    }
+                                }
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = MaterialTheme.colorScheme.primary)
                             }
                         }
@@ -628,7 +740,7 @@ private fun NavidromeBrowserPane(
                 artworkUri = s.coverArtUrl?.let(Uri::parse),
                 path = s.streamUrl,
                 folderName = s.album,
-                isRadio = true,
+                isRadio = false,
                 streamUrl = s.streamUrl
             )
         }
@@ -662,7 +774,7 @@ private fun NavidromeBrowserPane(
             isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             err != null -> ServerErrorBox(err!!, onRetry = { loadTab() }, onSignIn = onRequireReauth)
             activeSongsTitle != null -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 100.dp)) {
-                items(songs.indices.toList(), key = { songs[it].id }) { idx ->
+                items(songs.size, key = { idx -> "${songs[idx].id}#$idx" }) { idx ->
                     val s = songs[idx]
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable { playNavidromeQueue(songs, idx) },
@@ -782,6 +894,14 @@ private fun AudiobookshelfBrowserPane(
     var absSpeed by remember { mutableFloatStateOf(1.0f) }
     var isLoading by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf<String?>(null) }
+    var showAddBookmarkDialog by remember { mutableStateOf(false) }
+    val allAudiobookBookmarks by AppSettings.audiobookBookmarks.collectAsState()
+
+    LaunchedEffect(selectedBook?.id) {
+        selectedBook?.id?.let { id ->
+            absSpeed = AppSettings.getAudiobookSpeed(id, 1.0f)
+        }
+    }
 
     fun loadInitial() {
         scope.launch {
@@ -831,7 +951,7 @@ private fun AudiobookshelfBrowserPane(
             artworkUri = book.coverUrl?.let(Uri::parse),
             path = stream,
             folderName = book.author,
-            isRadio = true,
+            isRadio = false,
             streamUrl = stream
         )
         AudioPlayerManager.playQueue(listOf(track), 0, startPositionMs = startMs)
@@ -893,18 +1013,45 @@ private fun AudiobookshelfBrowserPane(
                                     listOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f).forEach { spd ->
                                         FilterChip(selected = kotlin.math.abs(absSpeed - spd) < 0.05f, onClick = {
                                             absSpeed = spd
+                                            AppSettings.setAudiobookSpeed(book.id, spd)
                                             AudioPlayerManager.setPlaybackSpeed(spd)
                                         }, label = { Text("${spd}x") })
                                     }
                                 }
-                                Button(
-                                    onClick = { startAudiobook(book, book.currentTimeMs) },
-                                    enabled = !book.streamUrl.isNullOrBlank(),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (book.currentTimeMs > 0L) "Resume (${formatCompactDuration(book.currentTimeMs)})" else "Play Audiobook")
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { startAudiobook(book, book.currentTimeMs) },
+                                        enabled = !book.streamUrl.isNullOrBlank(),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (book.currentTimeMs > 0L) "Resume (${formatCompactDuration(book.currentTimeMs)})" else "Play Audiobook")
+                                    }
+                                    OutlinedButton(onClick = { showAddBookmarkDialog = true }) {
+                                        Text("+ Bookmark")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    val bookBookmarks = allAudiobookBookmarks.filter { it.bookId == book.id }
+                    if (bookBookmarks.isNotEmpty()) {
+                        item { Text("Saved Bookmarks (${bookBookmarks.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
+                        items(bookBookmarks, key = { it.id }) { bm ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                                modifier = Modifier.fillMaxWidth().clickable { startAudiobook(book, bm.positionMs) }
+                            ) {
+                                Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(bm.note, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(formatCompactDuration(bm.positionMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                    TextButton(onClick = { AppSettings.removeAudiobookBookmark(bm.id) }) {
+                                        Text("Remove")
+                                    }
                                 }
                             }
                         }
@@ -924,6 +1071,40 @@ private fun AudiobookshelfBrowserPane(
                             }
                         }
                     }
+                }
+                if (showAddBookmarkDialog) {
+                    var noteDraft by remember { mutableStateOf("") }
+                    val activeAudio = AudioPlayerManager.currentTrack.collectAsState().value
+                    val livePos = AudioPlayerManager.currentPositionMs.collectAsState().value
+                    val bookmarkPosMs = if (activeAudio?.id == "abs_${book.id}" && livePos > 0L) livePos else book.currentTimeMs
+                    AlertDialog(
+                        onDismissRequest = { showAddBookmarkDialog = false },
+                        title = { Text("Add Audiobook Bookmark", fontWeight = FontWeight.Bold) },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Position: ${formatCompactDuration(bookmarkPosMs)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                OutlinedTextField(
+                                    value = noteDraft,
+                                    onValueChange = { noteDraft = it },
+                                    label = { Text("Bookmark Note") },
+                                    placeholder = { Text("e.g. Key chapter quote") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                AppSettings.addAudiobookBookmark(book.id, bookmarkPosMs, noteDraft)
+                                showAddBookmarkDialog = false
+                            }) {
+                                Text("Save")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showAddBookmarkDialog = false }) { Text("Cancel") }
+                        }
+                    )
                 }
             }
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 100.dp)) {
@@ -991,6 +1172,178 @@ private fun ServerErrorBox(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onRetry) { Text("Retry") }
                 OutlinedButton(onClick = onSignIn) { Text("Sign In") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeerrBrowserPane(
+    server: MediaServerProfile,
+    onBack: () -> Unit,
+    onRequireReauth: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var category by remember { mutableStateOf("trending") }
+    var searchQuery by remember { mutableStateOf("") }
+    var cards by remember { mutableStateOf<List<SeerrMediaCard>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var requestingId by remember { mutableStateOf<Int?>(null) }
+
+    fun loadCatalog() {
+        scope.launch {
+            isLoading = true
+            err = null
+            val cred = AppSettings.getMediaServerSecret(server.id)
+            val res = if (searchQuery.isNotBlank()) {
+                SeerrApiClient.search(server.baseUrl, cred, searchQuery)
+            } else {
+                SeerrApiClient.fetchDiscover(server.baseUrl, cred, category)
+            }
+            when (res) {
+                is ServerCallResult.Ok -> cards = res.data
+                is ServerCallResult.Err -> {
+                    err = res.message
+                    if (res.authExpired) onRequireReauth()
+                }
+            }
+            isLoading = false
+        }
+    }
+
+    LaunchedEffect(server.id, category) {
+        if (searchQuery.isBlank()) loadCatalog()
+    }
+
+    BackHandler(enabled = true) { onBack() }
+
+    Column(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(server.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Jellyseerr / Overseerr • ${server.baseUrl}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+            IconButton(onClick = { loadCatalog() }) {
+                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                label = { Text("Search movies & series") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            Button(
+                onClick = { loadCatalog() },
+                modifier = Modifier.align(Alignment.CenterVertically)
+            ) {
+                Text("Go")
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("trending" to "Trending", "movies" to "Movies", "tv" to "TV Shows").forEach { (id, lbl) ->
+                FilterChip(
+                    selected = category == id && searchQuery.isBlank(),
+                    onClick = {
+                        searchQuery = ""
+                        category = id
+                    },
+                    label = { Text(lbl) }
+                )
+            }
+        }
+        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+
+        when {
+            isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            err != null -> ServerErrorBox(err!!, onRetry = { loadCatalog() }, onSignIn = onRequireReauth)
+            cards.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No results found.") }
+            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 100.dp)) {
+                items(cards.size, key = { idx -> val c = cards[idx]; "${idx}_${c.mediaType}_${c.tmdbId}" }) { idx ->
+                    val card = cards[idx]
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 56.dp, height = 82.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.Movie, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                if (card.posterUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context).data(card.posterUrl).crossfade(true).build(),
+                                        contentDescription = card.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(card.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val sub = buildList {
+                                    add(card.mediaType.uppercase(Locale.US))
+                                    if (card.year.isNotBlank()) add(card.year)
+                                    if (card.rating > 0.0) add(String.format(Locale.US, "★ %.1f", card.rating))
+                                    add(card.statusLabel)
+                                }.joinToString(" • ")
+                                Text(sub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                                if (card.overview.isNotBlank()) {
+                                    Text(card.overview, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            val canRequest = card.statusCode <= 1
+                            OutlinedButton(
+                                enabled = canRequest && requestingId != card.tmdbId,
+                                onClick = {
+                                    requestingId = card.tmdbId
+                                    scope.launch {
+                                        val cred = AppSettings.getMediaServerSecret(server.id)
+                                        when (val r = SeerrApiClient.requestMedia(server.baseUrl, cred, card.mediaType, card.tmdbId)) {
+                                            is ServerCallResult.Ok -> {
+                                                Toast.makeText(context, "Requested ${card.title}", Toast.LENGTH_SHORT).show()
+                                                loadCatalog()
+                                            }
+                                            is ServerCallResult.Err -> {
+                                                Toast.makeText(context, r.message, Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                        requestingId = null
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    when {
+                                        requestingId == card.tmdbId -> "..."
+                                        canRequest -> "Request"
+                                        else -> card.statusLabel
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

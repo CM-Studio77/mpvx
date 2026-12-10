@@ -6,6 +6,7 @@ import android.content.Intent
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -50,6 +51,10 @@ object AudioPlayerManager {
     private var equalizer: Equalizer? = null
     private var loudnessNormEnhancer: LoudnessEnhancer? = null
     private var activeSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+    private var boundAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+
+    private val _audioSessionId = MutableStateFlow(C.AUDIO_SESSION_ID_UNSET)
+    val audioSessionId: StateFlow<Int> = _audioSessionId.asStateFlow()
 
     private val _sleepTimerRemainingMs = MutableStateFlow(0L)
     val sleepTimerRemainingMs: StateFlow<Long> = _sleepTimerRemainingMs.asStateFlow()
@@ -123,6 +128,7 @@ object AudioPlayerManager {
 
         override fun onAudioSessionIdChanged(audioSessionId: Int) {
             activeSessionId = audioSessionId
+            _audioSessionId.value = audioSessionId
             applyAudioEffectsNow()
         }
 
@@ -169,15 +175,25 @@ object AudioPlayerManager {
         if (mediaControllerFuture == null) {
             try {
                 val token = SessionToken(ctx, ComponentName(ctx, MediaPlaybackService::class.java))
-                mediaControllerFuture = MediaController.Builder(ctx, token).buildAsync()
+                val future = MediaController.Builder(ctx, token).buildAsync()
+                mediaControllerFuture = future
+                future.addListener({
+                    try {
+                        val controller = future.get()
+                        if (mediaControllerFuture !== future) {
+                            runCatching { controller.release() }
+                        }
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "MediaController connection error: ${t.message}")
+                        if (mediaControllerFuture === future) {
+                            mediaControllerFuture = null
+                        }
+                    }
+                }, ContextCompat.getMainExecutor(ctx))
             } catch (t: Throwable) {
                 Log.w(TAG, "MediaController bind failed: ${t.message}")
+                mediaControllerFuture = null
             }
-        }
-        try {
-            ctx.startService(Intent(ctx, MediaPlaybackService::class.java))
-        } catch (t: Throwable) {
-            Log.w(TAG, "Audio service start deferred: ${t.message}")
         }
     }
 
@@ -194,17 +210,39 @@ object AudioPlayerManager {
                     _durationMs.value = dur
                     val progress = if (dur > 0L) (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
                     AppSettings.setMiniPlayerProgress(progress)
+
+                    // Smooth audio crossfade transition (when sleep timer is not actively fading)
+                    val fadeSec = AppSettings.audioCrossfadeSec.value.coerceIn(0, 8)
+                    if (_sleepTimerRemainingMs.value == 0L) {
+                        if (fadeSec > 0 && player.isPlaying && dur > fadeSec * 2000L) {
+                            val fadeMs = fadeSec * 1000L
+                            val remaining = dur - pos
+                            val canAdvance = player.hasNextMediaItem() || _isRepeat.value
+                            val targetVol = when {
+                                remaining in 1L..fadeMs && canAdvance ->
+                                    (remaining.toFloat() / fadeMs.toFloat()).coerceIn(0.05f, 1.0f)
+                                pos in 0L..fadeMs && player.currentMediaItemIndex > 0 ->
+                                    (pos.toFloat() / fadeMs.toFloat()).coerceIn(0.15f, 1.0f)
+                                else -> 1.0f
+                            }
+                            if (kotlin.math.abs(player.volume - targetVol) > 0.02f) {
+                                player.volume = targetVol
+                            }
+                        } else if (player.volume < 0.99f) {
+                            player.volume = 1.0f
+                        }
+                    }
                 } else {
                     break
                 }
-                delay(400L)
+                delay(200L)
             }
         }
     }
 
     private fun toMediaItem(track: RealAudioTrack): MediaItem {
         val targetUri = if (track.isRadio && track.streamUrl.isNotBlank()) {
-            android.net.Uri.parse(track.streamUrl)
+            runCatching { android.net.Uri.parse(track.streamUrl) }.getOrElse { track.uri }
         } else {
             track.uri
         }
@@ -232,16 +270,21 @@ object AudioPlayerManager {
         }
         AppSettings.updateMiniPlayer(track.title, subtitle, playing)
         appContext?.let { ctx ->
-            val targetUri = if (track.isRadio && track.streamUrl.isNotBlank()) android.net.Uri.parse(track.streamUrl) else track.uri
-            PlaybackHistoryBridge.recordPlayback(
-                context = ctx,
-                uri = targetUri,
-                title = track.title,
-                mimeType = "audio/*",
-                positionMs = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L,
-                durationMs = track.durationMs.coerceAtLeast(0L),
-                rememberPosition = false
-            )
+            val targetUri = if (track.isRadio && track.streamUrl.isNotBlank()) {
+                runCatching { android.net.Uri.parse(track.streamUrl) }.getOrElse { track.uri }
+            } else track.uri
+            val posMs = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            scope.launch(Dispatchers.IO) {
+                PlaybackHistoryBridge.recordPlaybackAsync(
+                    context = ctx,
+                    uri = targetUri,
+                    title = track.title,
+                    mimeType = "audio/*",
+                    positionMs = posMs,
+                    durationMs = track.durationMs.coerceAtLeast(0L),
+                    rememberPosition = false
+                )
+            }
         }
     }
 
@@ -249,6 +292,13 @@ object AudioPlayerManager {
         val sid = activeSessionId.takeIf { it != C.AUDIO_SESSION_ID_UNSET && it != 0 }
             ?: exoPlayer?.audioSessionId?.takeIf { it != C.AUDIO_SESSION_ID_UNSET && it != 0 }
             ?: return
+        if (boundAudioSessionId != sid) {
+            runCatching { equalizer?.release() }
+            runCatching { loudnessNormEnhancer?.release() }
+            equalizer = null
+            loudnessNormEnhancer = null
+            boundAudioSessionId = sid
+        }
         val bandsDb = EqualizerPresetsCatalog.bandsForPreset(
             AppSettings.eqPreset.value,
             AppSettings.eqCustomBandsDb.value
@@ -378,9 +428,7 @@ object AudioPlayerManager {
             return
         }
         if (player.isPlaying) {
-            player.pause()
-            _isPlaying.value = false
-            AppSettings.setMiniPlayerPlaying(false)
+            pausePlayback()
         } else {
             if (player.playbackState == Player.STATE_ENDED) {
                 player.seekTo(0L)
@@ -394,6 +442,17 @@ object AudioPlayerManager {
             startPositionPolling()
             ensureServiceStarted()
         }
+    }
+
+    /** Pauses music playback cleanly when video or external audio takes over the session. */
+    fun pausePlayback() {
+        exoPlayer?.let { player ->
+            if (player.isPlaying) {
+                player.pause()
+            }
+        }
+        _isPlaying.value = false
+        AppSettings.setMiniPlayerPlaying(false)
     }
 
     fun seekTo(positionMs: Long) {
@@ -468,6 +527,8 @@ object AudioPlayerManager {
         try { loudnessNormEnhancer?.release() } catch (_: Throwable) {}
         loudnessNormEnhancer = null
         activeSessionId = C.AUDIO_SESSION_ID_UNSET
+        boundAudioSessionId = C.AUDIO_SESSION_ID_UNSET
+        _audioSessionId.value = C.AUDIO_SESSION_ID_UNSET
         positionPollJob?.cancel()
         positionPollJob = null
         mediaControllerFuture?.let { future ->

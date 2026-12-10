@@ -63,6 +63,8 @@ val LiquidGlassBorder = Color(0x33FFFFFF)
 val FrostedGlassSheet = Color(0xC70A0A0F)
 val FrostedGlassLight = Color(0xEBFFFFFF)
 
+val controlColor = Color(0xFFFFFFFF)
+
 /**
  * Dual-mode (Light + Dark + AMOLED) color themes with full tonal surface derivation.
  * Preserves legacy `primary`/`background`/`surface`/`accent` properties alongside dedicated
@@ -81,15 +83,15 @@ enum class ThemePreset(
     val isDynamic: Boolean = false
 ) {
     MPVX_CYAN(
-        displayName = "MPVX Cyan (Default)",
-        primaryLight = Color(0xFF0E7490),
-        primaryDark = Color(0xFF70ECE4),
-        secondaryLight = Color(0xFF0F766E),
-        secondaryDark = Color(0xFF5EEAD4),
-        tertiaryLight = Color(0xFF2563EB),
-        tertiaryDark = Color(0xFF93C5FD),
-        backgroundLight = Color(0xFFF2F6F6),
-        backgroundDark = Color(0xFF111517)
+        displayName = "Violet Royal (Default)",
+        primaryLight = Color(0xFF6C5CE7),
+        primaryDark = Color(0xFF8C6CFF),
+        secondaryLight = Color(0xFF5A5878),
+        secondaryDark = Color(0xFFC5C2EA),
+        tertiaryLight = Color(0xFF7B5CFF),
+        tertiaryDark = Color(0xFFA594FF),
+        backgroundLight = Color(0xFFF8F9FE),
+        backgroundDark = Color(0xFF121318)
     ),
     MPVX_EXPRESSIVE(
         displayName = "MPVX Expressive",

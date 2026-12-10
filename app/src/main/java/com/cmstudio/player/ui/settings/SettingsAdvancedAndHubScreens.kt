@@ -35,8 +35,10 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -58,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,31 +80,77 @@ import com.cmstudio.player.home.Library
 import com.cmstudio.player.library.MediaQualityFilterType
 import com.cmstudio.player.library.SmartCollectionType
 import com.cmstudio.player.library.SmartCollectionsAndStats
+import com.cmstudio.player.security.MpvxEncryptedBackupCrypto
 import com.cmstudio.player.ui.AppSettings
 import com.cmstudio.player.ui.library.formatCompactDuration
 import com.cmstudio.player.ui.model.MediaVideoItem
 import com.cmstudio.player.ui.player.ModernPlayerActivity
 import com.cmstudio.player.ui.theme.extendedColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Composable
 internal fun JsonBackupAndRestoreCard() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val savedDavUrl by AppSettings.webdavBackupUrl.collectAsState()
+    val savedDavUser by AppSettings.webdavBackupUser.collectAsState()
+    var showCloudPanel by remember { mutableStateOf(false) }
+    var davUrlInput by remember(savedDavUrl) { mutableStateOf(savedDavUrl) }
+    var davUserInput by remember(savedDavUser) { mutableStateOf(savedDavUser) }
+    var davPwdInput by remember { mutableStateOf(AppSettings.getWebDavBackupPassword()) }
+    var syncPassphrase by remember { mutableStateOf("") }
+    var cloudBusy by remember { mutableStateOf(false) }
+    var cloudStatus by remember { mutableStateOf<String?>(null) }
+
+    var showEncryptExportDialog by remember { mutableStateOf(false) }
+    var exportPassphraseDraft by remember { mutableStateOf("") }
+    var pendingEncryptedPayloadToSave by remember { mutableStateOf<String?>(null) }
+    var pendingEncryptedPayloadToDecrypt by remember { mutableStateOf<String?>(null) }
+    var decryptPassphraseDraft by remember { mutableStateOf("") }
+    var decryptError by remember { mutableStateOf<String?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
-        runCatching {
-            val json = AppSettings.exportSettingsJson()
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(json.toByteArray(Charsets.UTF_8))
+        scope.launch {
+            runCatching {
+                val appCtx = context.applicationContext
+                withContext(Dispatchers.IO) {
+                    val json = AppSettings.exportSettingsJson()
+                    appCtx.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                }
+                Toast.makeText(context, "Settings backup exported cleanly (secrets redacted)", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, "Export failed: ${it.localizedMessage}", Toast.LENGTH_SHORT).show()
             }
-            Toast.makeText(context, "Settings backup exported cleanly (secrets redacted)", Toast.LENGTH_SHORT).show()
-        }.onFailure {
-            Toast.makeText(context, "Export failed: ${it.localizedMessage}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val encryptedExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri: Uri? ->
+        val payload = pendingEncryptedPayloadToSave
+        pendingEncryptedPayloadToSave = null
+        if (uri == null || payload == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val appCtx = context.applicationContext
+                withContext(Dispatchers.IO) {
+                    appCtx.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(payload.toByteArray(Charsets.UTF_8))
+                    }
+                }
+                Toast.makeText(context, "Encrypted .mpvxbackup exported (AES-256-GCM)", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, "Encrypted export failed: ${it.localizedMessage}", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -109,32 +158,46 @@ internal fun JsonBackupAndRestoreCard() {
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
-        runCatching {
-            val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText().orEmpty()
-            val count = AppSettings.importSettingsJson(text)
-            if (count >= 0) {
-                Toast.makeText(context, "Restored $count setting(s)", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(context, "Invalid MPVX backup JSON file", Toast.LENGTH_SHORT).show()
+        scope.launch {
+            runCatching {
+                val appCtx = context.applicationContext
+                val text = withContext(Dispatchers.IO) {
+                    appCtx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                }
+                if (MpvxEncryptedBackupCrypto.isEncryptedBackup(text)) {
+                    pendingEncryptedPayloadToDecrypt = text
+                    decryptPassphraseDraft = ""
+                    decryptError = null
+                } else {
+                    val count = withContext(Dispatchers.IO) { AppSettings.importSettingsJson(text) }
+                    if (count >= 0) {
+                        Toast.makeText(context, "Restored $count setting(s)", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Invalid MPVX backup JSON file", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }.onFailure {
+                Toast.makeText(context, "Import failed: ${it.localizedMessage}", Toast.LENGTH_SHORT).show()
             }
-        }.onFailure {
-            Toast.makeText(context, "Import failed: ${it.localizedMessage}", Toast.LENGTH_SHORT).show()
         }
     }
 
     SettingsCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Rounded.Backup, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Text("Configuration Backup & Restore", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("Configuration Backup & Cloud Sync", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         }
         Text(
-            "Export or restore all MPVX preferences, HUD layout, and theme settings as JSON (Vault PINs & server tokens are always excluded).",
+            "Export plain JSON or AES-256-GCM passphrase-encrypted backups locally or via your personal WebDAV server (Vault PINs are always excluded).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                onClick = { exportLauncher.launch("mpvx-settings-backup.json") },
+                onClick = {
+                    runCatching { exportLauncher.launch("mpvx-settings-backup.json") }
+                        .onFailure { Toast.makeText(context, "No document picker available", Toast.LENGTH_SHORT).show() }
+                },
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp)
             ) {
@@ -143,15 +206,226 @@ internal fun JsonBackupAndRestoreCard() {
                 Text("Export JSON")
             }
             OutlinedButton(
-                onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                onClick = {
+                    runCatching { importLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*")) }
+                        .onFailure { Toast.makeText(context, "No file picker available", Toast.LENGTH_SHORT).show() }
+                },
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Restore JSON")
+                Text("Restore File")
             }
         }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    exportPassphraseDraft = ""
+                    showEncryptExportDialog = true
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Encrypted File")
+            }
+            OutlinedButton(
+                onClick = { showCloudPanel = !showCloudPanel },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (showCloudPanel) "Hide WebDAV" else "WebDAV Sync")
+            }
+        }
+
+        if (showCloudPanel) {
+            HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+            OutlinedTextField(
+                value = davUrlInput,
+                onValueChange = { davUrlInput = it },
+                label = { Text("WebDAV Server / File URL") },
+                placeholder = { Text("https://cloud.example.com/remote.php/dav/files/user/mpvx") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = davUserInput,
+                    onValueChange = { davUserInput = it },
+                    label = { Text("Username") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = davPwdInput,
+                    onValueChange = { davPwdInput = it },
+                    label = { Text("Password / App Token") },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            OutlinedTextField(
+                value = syncPassphrase,
+                onValueChange = { syncPassphrase = it },
+                label = { Text("Encryption Passphrase (min 4 chars)") },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = !cloudBusy && davUrlInput.isNotBlank() && syncPassphrase.trim().length >= 4,
+                    onClick = {
+                        AppSettings.setWebDavBackupConfig(davUrlInput, davUserInput, davPwdInput)
+                        cloudBusy = true
+                        cloudStatus = "Encrypting & uploading..."
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val json = AppSettings.exportSettingsJson()
+                                    val encrypted = MpvxEncryptedBackupCrypto.encryptBackupJson(json, syncPassphrase)
+                                    MpvxEncryptedBackupCrypto.uploadToWebDav(davUrlInput, davUserInput, davPwdInput, encrypted).getOrThrow()
+                                }
+                            }
+                            cloudBusy = false
+                            cloudStatus = res.fold(
+                                onSuccess = { "Encrypted backup uploaded to $it" },
+                                onFailure = { it.localizedMessage ?: "Upload failed" }
+                            )
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(if (cloudBusy) "Working..." else "Upload Sync")
+                }
+                OutlinedButton(
+                    enabled = !cloudBusy && davUrlInput.isNotBlank() && syncPassphrase.trim().length >= 4,
+                    onClick = {
+                        AppSettings.setWebDavBackupConfig(davUrlInput, davUserInput, davPwdInput)
+                        cloudBusy = true
+                        cloudStatus = "Downloading & decrypting..."
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val raw = MpvxEncryptedBackupCrypto.downloadFromWebDav(davUrlInput, davUserInput, davPwdInput).getOrThrow()
+                                    val json = if (MpvxEncryptedBackupCrypto.isEncryptedBackup(raw)) {
+                                        MpvxEncryptedBackupCrypto.decryptBackupJson(raw, syncPassphrase)
+                                            ?: error("Incorrect decryption passphrase")
+                                    } else {
+                                        raw
+                                    }
+                                    val count = AppSettings.importSettingsJson(json)
+                                    if (count < 0) error("Invalid backup format")
+                                    count
+                                }
+                            }
+                            cloudBusy = false
+                            cloudStatus = res.fold(
+                                onSuccess = { "Restored $it setting(s) from WebDAV" },
+                                onFailure = { it.localizedMessage ?: "Sync restore failed" }
+                            )
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Sync & Restore")
+                }
+            }
+            if (!cloudStatus.isNullOrBlank()) {
+                Text(cloudStatus!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+
+    if (showEncryptExportDialog) {
+        AlertDialog(
+            onDismissRequest = { showEncryptExportDialog = false },
+            title = { Text("Encrypt Backup (AES-256-GCM)", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter a passphrase (minimum 4 characters) to encrypt your backup file.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = exportPassphraseDraft,
+                        onValueChange = { exportPassphraseDraft = it },
+                        label = { Text("Backup Passphrase") },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = exportPassphraseDraft.trim().length >= 4,
+                    onClick = {
+                        val plain = AppSettings.exportSettingsJson()
+                        pendingEncryptedPayloadToSave = MpvxEncryptedBackupCrypto.encryptBackupJson(plain, exportPassphraseDraft)
+                        showEncryptExportDialog = false
+                        runCatching { encryptedExportLauncher.launch("mpvx-settings.mpvxbackup") }
+                            .onFailure {
+                                pendingEncryptedPayloadToSave = null
+                                Toast.makeText(context, "No document picker available", Toast.LENGTH_SHORT).show()
+                            }
+                    }
+                ) { Text("Encrypt & Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEncryptExportDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (pendingEncryptedPayloadToDecrypt != null) {
+        AlertDialog(
+            onDismissRequest = { pendingEncryptedPayloadToDecrypt = null },
+            title = { Text("Decrypt MPVX Backup", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter the passphrase used when creating this encrypted backup.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = decryptPassphraseDraft,
+                        onValueChange = { decryptPassphraseDraft = it; decryptError = null },
+                        label = { Text("Passphrase") },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (!decryptError.isNullOrBlank()) {
+                        Text(decryptError!!, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = decryptPassphraseDraft.isNotBlank(),
+                    onClick = {
+                        val envelope = pendingEncryptedPayloadToDecrypt ?: return@Button
+                        val decrypted = MpvxEncryptedBackupCrypto.decryptBackupJson(envelope, decryptPassphraseDraft)
+                        if (decrypted == null) {
+                            decryptError = "Wrong passphrase or corrupted backup"
+                        } else {
+                            val count = AppSettings.importSettingsJson(decrypted)
+                            pendingEncryptedPayloadToDecrypt = null
+                            if (count >= 0) {
+                                Toast.makeText(context, "Decrypted & restored $count setting(s)", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Decrypted payload was invalid", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                ) { Text("Decrypt & Restore") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingEncryptedPayloadToDecrypt = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 
@@ -441,11 +715,15 @@ internal fun GenuineExtraHubCards() {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (health.missingFileEntries.isNotEmpty()) {
+            val scope = rememberCoroutineScope()
             OutlinedButton(
                 onClick = {
-                    health.missingFileEntries.forEach { PlaybackHistoryBridge.removeHistoryEntry(context, it.uri) }
-                    reloadCounter++
-                    Toast.makeText(context, "Cleaned ${health.missingFileEntries.size} stale history entry(s)", Toast.LENGTH_SHORT).show()
+                    val uris = health.missingFileEntries.map { it.uri }
+                    scope.launch {
+                        PlaybackHistoryBridge.removeHistoryEntriesAsync(context, uris)
+                        reloadCounter++
+                        Toast.makeText(context, "Cleaned ${uris.size} stale history entry(s)", Toast.LENGTH_SHORT).show()
+                    }
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {

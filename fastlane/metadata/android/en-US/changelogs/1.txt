@@ -1,0 +1,5 @@
+Initial v1.0.0 release:
+- Dual-engine playback with Media3 ExoPlayer and libmpv + automatic stream recovery
+- HTTP VOD disk caching and improved SMB/FTP/SFTP/HLS streaming stability
+- Full 5-tab MediaInfo inspector and codec/HDR specification badges
+- Glass & Classic customizable player HUD, subtitles, audio EQ, and Private Vault

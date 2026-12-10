@@ -55,7 +55,6 @@
     <string-array name="subtitle_language_values" translatable="false">
         <item>en</item>
         <item>ar</item>
-    <item>fa</item>
         <item>zh</item>
         <item>nl</item>
         <item>fr</item>
@@ -64,7 +63,6 @@
         <item>id</item>
         <item>it</item>
         <item>ja</item>
-    <item>ko</item>
         <item>ko</item>
         <item>pl</item>
         <item>pt</item>
@@ -266,7 +264,7 @@
         <item>@string/hud_layout_minimal_floating_desc</item>
     </string-array>
 
-    <!-- Glass Navigation Bar Style Arrays (me20.studio) -->
+    <!-- Glass Navigation Bar Style Arrays -->
     <string-array name="glass_nav_style_entries">
         <item>@string/nav_style_gooey</item>
         <item>@string/nav_style_capsule</item>

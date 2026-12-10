@@ -6,9 +6,15 @@ import android.net.Uri
 import androidx.preference.PreferenceManager
 import androidx.annotation.Keep
 import com.cmstudio.player.ui.AppSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder
@@ -63,8 +69,42 @@ object PlaybackHistoryBridge {
     private val _historyRevision = MutableStateFlow(0L)
     val historyRevision: StateFlow<Long> = _historyRevision.asStateFlow()
 
+    private val cacheLock = Any()
+    private val ioWriterScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+    @Volatile
+    private var cachedDefaultRecords: List<PlaybackHistoryRecord>? = null
+    @Volatile
+    private var cachedPrefsRef: SharedPreferences? = null
+
     private fun defaultPrefs(context: Context): SharedPreferences =
         PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+
+    private fun getOrLoadDefaultRecords(app: Context): List<PlaybackHistoryRecord> {
+        val prefs = defaultPrefs(app)
+        val cached = cachedDefaultRecords
+        if (cached != null && cachedPrefsRef === prefs) {
+            return cached
+        }
+        return synchronized(cacheLock) {
+            val current = cachedDefaultRecords
+            if (current != null && cachedPrefsRef === prefs) {
+                return current
+            }
+            loadLocalRecordsFromPrefs(prefs).also {
+                cachedDefaultRecords = it
+                cachedPrefsRef = prefs
+            }
+        }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun clearInMemoryCacheForTest() {
+        synchronized(cacheLock) {
+            cachedDefaultRecords = null
+            cachedPrefsRef = null
+        }
+    }
 
     fun isNetworkScheme(uriString: String): Boolean {
         val lower = uriString.trim().lowercase(Locale.ROOT)
@@ -179,12 +219,43 @@ object PlaybackHistoryBridge {
     ): List<PlaybackHistoryRecord> {
         val cleanUri = uriString.trim()
         if (cleanUri.isEmpty()) return loadLocalRecordsFromPrefs(prefs)
-        val existing = loadLocalRecordsFromPrefs(prefs).toMutableList()
+        val existing = loadLocalRecordsFromPrefs(prefs)
+        val updatedList = mergeUpdatedRecord(
+            existing = existing,
+            uriString = cleanUri,
+            title = title,
+            mimeType = mimeType,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            rememberPosition = rememberPosition,
+            watchedThresholdPct = watchedThresholdPct,
+            playedOverride = playedOverride,
+            timestampMs = timestampMs
+        )
+        saveRecordsToPrefs(prefs, updatedList)
+        return updatedList
+    }
+
+    internal fun mergeUpdatedRecord(
+        existing: List<PlaybackHistoryRecord>,
+        uriString: String,
+        title: String?,
+        mimeType: String?,
+        positionMs: Long,
+        durationMs: Long,
+        rememberPosition: Boolean = true,
+        watchedThresholdPct: Int = 95,
+        playedOverride: Boolean? = null,
+        timestampMs: Long = System.currentTimeMillis()
+    ): List<PlaybackHistoryRecord> {
+        val cleanUri = uriString.trim()
+        if (cleanUri.isEmpty()) return existing
+        val mutable = existing.toMutableList()
         val normPath = normalizeStoragePath(cleanUri)
         val fileName = extractFileName(cleanUri)
         val cleanTitleKey = title?.trim()?.lowercase(Locale.ROOT).orEmpty()
 
-        val matchIdx = existing.indexOfFirst { item ->
+        val matchIdx = mutable.indexOfFirst { item ->
             item.uriString == cleanUri ||
                 (normPath.isNotEmpty() && normalizeStoragePath(item.uriString) == normPath) ||
                 (!isNetworkScheme(cleanUri) && !item.isNetwork && (
@@ -193,13 +264,26 @@ object PlaybackHistoryBridge {
                             (durationMs <= 0L || item.durationMs <= 0L || kotlin.math.abs(durationMs - item.durationMs) < 2000L))
                     ))
         }
-        val prev = if (matchIdx >= 0) existing.removeAt(matchIdx) else null
+        val prev = if (matchIdx >= 0) mutable.removeAt(matchIdx) else null
 
         val safeDuration = durationMs.coerceAtLeast(prev?.durationMs ?: 0L).coerceAtLeast(0L)
         val safePosition = if (rememberPosition) positionMs.coerceAtLeast(0L) else (prev?.positionMs ?: 0L)
-        val resolvedTitle = title?.trim()?.takeIf { it.isNotEmpty() }
-            ?: prev?.title?.takeIf { it.isNotBlank() }
-            ?: extractFileName(cleanUri).ifBlank { cleanUri }
+        val cleanCandidate = title?.trim()?.takeIf {
+            it.isNotEmpty() && !com.cmstudio.player.net.StreamTitleResolver.isOpaqueStreamToken(it)
+        }
+        val prevValidTitle = prev?.title?.trim()?.takeIf {
+            it.isNotBlank() && !com.cmstudio.player.net.StreamTitleResolver.isOpaqueStreamToken(it)
+        }
+        val resolvedTitle = cleanCandidate
+            ?: prevValidTitle
+            ?: com.cmstudio.player.net.StreamTitleResolver.resolveBestTitle(
+                explicitTitle = null,
+                uriString = cleanUri,
+                contentDisposition = null,
+                fallback = extractFileName(cleanUri).ifBlank {
+                    com.cmstudio.player.net.StreamTitleResolver.safeSourceLabel(cleanUri, null)
+                }
+            )
         val resolvedPlayed = playedOverride ?: isWatchedByThreshold(safePosition, safeDuration, watchedThresholdPct)
 
         val updated = PlaybackHistoryRecord(
@@ -213,9 +297,8 @@ object PlaybackHistoryBridge {
             pinned = prev?.pinned ?: false,
             isNetwork = isNetworkScheme(cleanUri)
         )
-        existing.add(0, updated)
-        saveRecordsToPrefs(prefs, existing)
-        return existing
+        mutable.add(0, updated)
+        return mutable
     }
 
     internal fun setWatchedStateInPrefs(
@@ -288,22 +371,22 @@ object PlaybackHistoryBridge {
 
     fun savedPositionFor(context: Context, uri: Uri, fallbackTitle: String? = null): Long {
         val app = context.applicationContext
-        val rec = findMatchingRecord(loadLocalRecordsFromPrefs(defaultPrefs(app)), uri.toString(), fallbackTitle)
+        val rec = findMatchingRecord(getOrLoadDefaultRecords(app), uri.toString(), fallbackTitle)
         return if (rec != null && !rec.played) rec.positionMs else 0L
     }
 
     fun savedDurationFor(context: Context, uri: Uri, fallbackTitle: String? = null): Long {
         val app = context.applicationContext
-        return findMatchingRecord(loadLocalRecordsFromPrefs(defaultPrefs(app)), uri.toString(), fallbackTitle)
+        return findMatchingRecord(getOrLoadDefaultRecords(app), uri.toString(), fallbackTitle)
             ?.durationMs ?: 0L
     }
 
     fun loadHistory(context: Context): List<PlaybackHistoryEntry> {
         val app = context.applicationContext
-        val sharedPrefs = defaultPrefs(app)
-        return loadLocalRecordsFromPrefs(sharedPrefs).map { rec ->
+        return getOrLoadDefaultRecords(app).mapNotNull { rec ->
+            val parsedUri = runCatching { Uri.parse(rec.uriString) }.getOrNull() ?: return@mapNotNull null
             PlaybackHistoryEntry(
-                uri = Uri.parse(rec.uriString),
+                uri = parsedUri,
                 title = rec.title,
                 positionMs = rec.positionMs,
                 durationMs = rec.durationMs,
@@ -330,18 +413,26 @@ object PlaybackHistoryBridge {
         val threshold = AppSettings.watchedThresholdPct.value
         val safeDuration = durationMs.coerceAtLeast(0L)
         val safePos = positionMs.coerceAtLeast(0L)
-
-        recordEntryToPrefs(
-            prefs = sharedPrefs,
-            uriString = uri.toString(),
-            title = title,
-            mimeType = mimeType,
-            positionMs = safePos,
-            durationMs = safeDuration,
-            rememberPosition = rememberPosition,
-            watchedThresholdPct = threshold
-        )
-        _historyRevision.value += 1L
+        val updatedSnapshot: List<PlaybackHistoryRecord> = synchronized(cacheLock) {
+            val existing = getOrLoadDefaultRecords(app)
+            mergeUpdatedRecord(
+                existing = existing,
+                uriString = uri.toString(),
+                title = title,
+                mimeType = mimeType,
+                positionMs = safePos,
+                durationMs = safeDuration,
+                rememberPosition = rememberPosition,
+                watchedThresholdPct = threshold
+            ).also {
+                cachedDefaultRecords = it
+                cachedPrefsRef = sharedPrefs
+            }
+        }
+        _historyRevision.update { it + 1L }
+        ioWriterScope.launch {
+            saveRecordsToPrefs(sharedPrefs, updatedSnapshot)
+        }
     }
 
     fun setWatchedState(
@@ -353,29 +444,113 @@ object PlaybackHistoryBridge {
     ) {
         val app = context.applicationContext
         val sharedPrefs = defaultPrefs(app)
-        setWatchedStateInPrefs(
-            prefs = sharedPrefs,
-            uriString = uri.toString(),
-            title = title,
-            durationMs = durationMs,
-            watched = watched
-        )
-        _historyRevision.value += 1L
+        val updatedSnapshot: List<PlaybackHistoryRecord> = synchronized(cacheLock) {
+            val existing = getOrLoadDefaultRecords(app)
+            val existingRec = findMatchingRecord(existing, uri.toString(), title)
+            val dur = durationMs.coerceAtLeast(existingRec?.durationMs ?: 0L)
+            val targetPos = if (watched) dur else 0L
+            mergeUpdatedRecord(
+                existing = existing,
+                uriString = existingRec?.uriString ?: uri.toString(),
+                title = title ?: existingRec?.title,
+                mimeType = existingRec?.mimeType ?: "video/*",
+                positionMs = targetPos,
+                durationMs = dur,
+                rememberPosition = true,
+                watchedThresholdPct = 95,
+                playedOverride = watched
+            ).also {
+                cachedDefaultRecords = it
+                cachedPrefsRef = sharedPrefs
+            }
+        }
+        _historyRevision.update { it + 1L }
+        ioWriterScope.launch {
+            saveRecordsToPrefs(sharedPrefs, updatedSnapshot)
+        }
     }
 
     fun removeHistoryEntry(context: Context, uri: Uri) {
         val app = context.applicationContext
         val sharedPrefs = defaultPrefs(app)
-        removeEntryFromPrefs(sharedPrefs, uri.toString())
-        _historyRevision.value += 1L
+        val target = uri.toString()
+        val normPath = normalizeStoragePath(target)
+        val updatedSnapshot: List<PlaybackHistoryRecord> = synchronized(cacheLock) {
+            getOrLoadDefaultRecords(app).filterNot { item ->
+                item.uriString == target ||
+                    (normPath.isNotEmpty() && normalizeStoragePath(item.uriString) == normPath)
+            }.also {
+                cachedDefaultRecords = it
+                cachedPrefsRef = sharedPrefs
+            }
+        }
+        _historyRevision.update { it + 1L }
+        ioWriterScope.launch {
+            saveRecordsToPrefs(sharedPrefs, updatedSnapshot)
+        }
+    }
+
+    suspend fun removeHistoryEntriesAsync(context: Context, uris: List<Uri>) = withContext(Dispatchers.IO) {
+        if (uris.isEmpty()) return@withContext
+        val app = context.applicationContext
+        val sharedPrefs = defaultPrefs(app)
+        val targets = uris.map { it.toString() }.toSet()
+        val normTargets = targets.mapNotNull { normalizeStoragePath(it).takeIf(String::isNotEmpty) }.toSet()
+        val updatedSnapshot = synchronized(cacheLock) {
+            getOrLoadDefaultRecords(app).filterNot { item ->
+                item.uriString in targets || normalizeStoragePath(item.uriString) in normTargets
+            }.also {
+                cachedDefaultRecords = it
+                cachedPrefsRef = sharedPrefs
+            }
+        }
+        saveRecordsToPrefs(sharedPrefs, updatedSnapshot)
+        _historyRevision.update { it + 1L }
     }
 
     fun clearHistory(context: Context) {
         val app = context.applicationContext
         val sharedPrefs = defaultPrefs(app)
-        clearAllHistoryPrefs(sharedPrefs)
-        app.deleteFile("positions")
-        app.deleteFile("durations")
-        _historyRevision.value += 1L
+        synchronized(cacheLock) {
+            cachedDefaultRecords = emptyList()
+            cachedPrefsRef = sharedPrefs
+        }
+        _historyRevision.update { it + 1L }
+        ioWriterScope.launch {
+            clearAllHistoryPrefs(sharedPrefs)
+            runCatching { app.deleteFile("positions") }
+            runCatching { app.deleteFile("durations") }
+        }
     }
+
+    // ── Async helpers (IO-safe, never block Main thread) ──────────────────────
+
+    /** Loads history on [Dispatchers.IO]; safe to call from any coroutine or LaunchedEffect. */
+    suspend fun loadHistoryAsync(context: Context): List<PlaybackHistoryEntry> =
+        withContext(Dispatchers.IO) { loadHistory(context) }
+
+    /** Returns the saved resume position on [Dispatchers.IO]. */
+    suspend fun savedPositionForAsync(context: Context, uri: Uri, fallbackTitle: String? = null): Long =
+        withContext(Dispatchers.IO) { savedPositionFor(context, uri, fallbackTitle) }
+
+    /** Records playback on [Dispatchers.IO]; safe to call from onPause / onDestroy. */
+    suspend fun recordPlaybackAsync(
+        context: Context,
+        uri: Uri,
+        title: String?,
+        mimeType: String?,
+        positionMs: Long,
+        durationMs: Long,
+        rememberPosition: Boolean = true
+    ) = withContext(Dispatchers.IO) {
+        recordPlayback(context, uri, title, mimeType, positionMs, durationMs, rememberPosition)
+    }
+
+    /** Removes a single history entry on [Dispatchers.IO]. */
+    suspend fun removeHistoryEntryAsync(context: Context, uri: Uri) =
+        withContext(Dispatchers.IO) { removeHistoryEntry(context, uri) }
+
+    /** Clears all history on [Dispatchers.IO]. */
+    suspend fun clearHistoryAsync(context: Context) =
+        withContext(Dispatchers.IO) { clearHistory(context) }
 }

@@ -1,0 +1,11 @@
+<resources>
+
+    <style name="BaseTheme.Player.CutoutPlatform" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+    </style>
+
+    <style name="BaseTheme.Player.VideoPlatform" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+    </style>
+
+</resources>

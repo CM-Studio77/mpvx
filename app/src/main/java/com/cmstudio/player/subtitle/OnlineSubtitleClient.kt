@@ -2,7 +2,6 @@ package com.cmstudio.player.subtitle
 
 import android.content.Context
 import android.net.Uri
-import com.cmstudio.player.BuildConfig
 import com.cmstudio.player.player.IntroOutroManager
 import com.sigpwned.chardet4j.io.DecodedInputStreamReader
 import kotlinx.coroutines.Dispatchers
@@ -10,13 +9,20 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.net.URLEncoder
+import java.nio.ByteBuffer
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -101,11 +107,19 @@ object OnlineSubtitleClient {
         "ta" to "Tamil",
         "te" to "Telugu",
         "bn" to "Bengali",
+        "ml" to "Malayalam",
+        "mr" to "Marathi",
+        "ur" to "Urdu",
         "es" to "Spanish",
         "fr" to "French",
+        "de" to "German",
+        "pt" to "Portuguese",
+        "ru" to "Russian",
         "ar" to "Arabic",
         "ja" to "Japanese",
-        "ko" to "Korean"
+        "ko" to "Korean",
+        "id" to "Indonesian",
+        "tr" to "Turkish"
     )
 
     private val ISO639_TO_SHORT = mapOf(
@@ -179,11 +193,24 @@ object OnlineSubtitleClient {
         val cleanLang = normalizeLanguageCode(languageCode).let {
             if (languageCode.trim().equals("all", ignoreCase = true)) "all" else it
         }
-        val matches = searchMediaCatalog(
+        var matches = searchMediaCatalog(
             cleanTitle = parsed.cleanTitle,
             preferredYear = parsed.year,
             isSeriesHint = parsed.season != null || parsed.episode != null
         )
+        if (matches.isEmpty()) {
+            val fallbackTitle = parsed.cleanTitle
+                .replace(Regex("""(?i)\b(hindi|english|eng|tamil|telugu|malayalam|kannada|punjabi|bengali|marathi|dual[\s._-]*audio|multi[\s._-]*audio|dubbed|esub|esubs|uncut|extended|remastered)\b.*"""), "")
+                .replace(Regex("""\s+"""), " ")
+                .trim(' ', '-', '_', '|', ':')
+            if (fallbackTitle.length >= 2 && !fallbackTitle.equals(parsed.cleanTitle, ignoreCase = true)) {
+                matches = searchMediaCatalog(
+                    cleanTitle = fallbackTitle,
+                    preferredYear = parsed.year,
+                    isSeriesHint = parsed.season != null || parsed.episode != null
+                )
+            }
+        }
 
         val chosen = when {
             !parsed.imdbId.isNullOrBlank() -> OnlineMediaMatch(
@@ -365,7 +392,7 @@ object OnlineSubtitleClient {
         val url = "$CINEMETA_BASE/catalog/$type/top/search=$encodedTitle.json"
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "MPVXPlayer/${BuildConfig.VERSION_NAME}")
+            .header("User-Agent", "MPVX Player/2.0")
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
@@ -378,7 +405,7 @@ object OnlineSubtitleClient {
         val encoded = URLEncoder.encode(title, "UTF-8")
         val req = Request.Builder()
             .url("$WYZIE_BASE/api/tmdb/search?q=$encoded")
-            .header("User-Agent", "MPVXPlayer/${BuildConfig.VERSION_NAME}")
+            .header("User-Agent", "MPVX Player/2.0")
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
@@ -427,11 +454,12 @@ object OnlineSubtitleClient {
                 else -> null
             }
             val mType = obj.optString("mediaType").ifBlank { obj.optString("media_type") }
+            val normalizedType = if (mType == "tv" || mType == "series") "series" else "movie"
             out += OnlineMediaMatch(
-                id = "tmdb:$tmdbId",
+                id = "tmdb:$normalizedType:$tmdbId",
                 title = title,
                 year = year,
-                mediaType = if (mType == "tv" || mType == "series") "series" else "movie",
+                mediaType = normalizedType,
                 tmdbId = tmdbId,
                 posterUrl = posterUrl
             )
@@ -457,7 +485,7 @@ object OnlineSubtitleClient {
 
         val req = Request.Builder()
             .url(path)
-            .header("User-Agent", "MPVXPlayer/${BuildConfig.VERSION_NAME}")
+            .header("User-Agent", "MPVX Player/2.0")
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
@@ -525,7 +553,7 @@ object OnlineSubtitleClient {
 
         val req = Request.Builder()
             .url(urlBuilder.build())
-            .header("User-Agent", "MPVXPlayer/${BuildConfig.VERSION_NAME}")
+            .header("User-Agent", "MPVX Player/2.0")
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
@@ -556,7 +584,7 @@ object OnlineSubtitleClient {
 
         val req = Request.Builder()
             .url(urlBuilder.build())
-            .header("User-Agent", "MPVXPlayer/${BuildConfig.VERSION_NAME}")
+            .header("User-Agent", "MPVX Player/2.0")
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
@@ -626,106 +654,438 @@ object OnlineSubtitleClient {
         return out
     }
 
+    private const val MAX_UNCOMPRESSED_SUB_BYTES = 16 * 1024 * 1024
+
+    internal fun readBoundedBytes(
+        input: InputStream,
+        maxBytes: Int,
+        maxCumulativeBytes: Int = maxBytes,
+        alreadyReadTotal: Int = 0
+    ): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var totalForEntry = 0
+        while (true) {
+            val read = input.read(buf)
+            if (read <= 0) break
+            totalForEntry += read
+            if (totalForEntry > maxBytes || alreadyReadTotal + totalForEntry > maxCumulativeBytes) {
+                error("Subtitle payload exceeds ${maxBytes / (1024 * 1024)} MB safety limit")
+            }
+            out.write(buf, 0, read)
+        }
+        return out.toByteArray()
+    }
+
     internal fun extractSubtitleBytesIfArchive(rawBytes: ByteArray, hintExt: String): Pair<ByteArray, String> {
         if (rawBytes.size >= 4 && rawBytes[0] == 0x50.toByte() && rawBytes[1] == 0x4B.toByte()) {
             var bestBytes: ByteArray? = null
             var bestExt = "srt"
+            var totalUncompressed = 0
             ZipInputStream(ByteArrayInputStream(rawBytes)).use { zis ->
                 var entry = zis.nextEntry
                 while (entry != null) {
-                    if (!entry.isDirectory) {
-                        val ext = entry.name.substringAfterLast('.', "").lowercase(Locale.ROOT)
-                        if (ext in setOf("srt", "ass", "ssa", "vtt", "ttml", "sub")) {
-                            val data = zis.readBytes()
-                            if (bestBytes == null || data.size > bestBytes!!.size) {
-                                bestBytes = data
-                                bestExt = ext
+                    try {
+                        if (!entry.isDirectory) {
+                            if (entry.size > MAX_UNCOMPRESSED_SUB_BYTES) {
+                                error("Subtitle archive entry exceeds safety limit")
+                            }
+                            val ext = entry.name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                            if (ext in setOf("srt", "ass", "ssa", "vtt", "ttml", "sub")) {
+                                val data = readBoundedBytes(
+                                    input = zis,
+                                    maxBytes = MAX_UNCOMPRESSED_SUB_BYTES,
+                                    maxCumulativeBytes = MAX_UNCOMPRESSED_SUB_BYTES,
+                                    alreadyReadTotal = totalUncompressed
+                                )
+                                totalUncompressed += data.size
+                                val currentBest = bestBytes
+                                if (currentBest == null || data.size > currentBest.size) {
+                                    bestBytes = data
+                                    bestExt = ext
+                                }
                             }
                         }
+                    } finally {
+                        runCatching { zis.closeEntry() }
                     }
                     entry = zis.nextEntry
                 }
             }
-            if (bestBytes != null) return bestBytes!! to bestExt
+            bestBytes?.let { return it to bestExt }
             error("ZIP archive contains no supported subtitle file")
         }
         if (rawBytes.size >= 2 && rawBytes[0] == 0x1F.toByte() && rawBytes[1] == 0x8B.toByte()) {
-            val unzipped = GZIPInputStream(ByteArrayInputStream(rawBytes)).use { it.readBytes() }
-            val ext = hintExt.takeIf { it in setOf("srt", "ass", "ssa", "vtt") } ?: "srt"
+            val unzipped = GZIPInputStream(ByteArrayInputStream(rawBytes)).use { gzis ->
+                readBoundedBytes(gzis, MAX_UNCOMPRESSED_SUB_BYTES)
+            }
+            val ext = hintExt.lowercase(Locale.ROOT).takeIf { it in setOf("srt", "ass", "ssa", "vtt") } ?: "srt"
             return unzipped to ext
         }
         val cleanExt = hintExt.lowercase(Locale.ROOT).takeIf { it in setOf("srt", "ass", "ssa", "vtt") } ?: "srt"
         return rawBytes to cleanExt
     }
 
-    suspend fun downloadSubtitleToCache(
-        context: Context,
-        item: OnlineSubtitleResult
-    ): Result<Uri> = withContext(Dispatchers.IO) {
+    fun rankSubtitleResults(
+        results: List<OnlineSubtitleResult>,
+        preferredLang: String,
+        releaseTitleHint: String
+    ): List<OnlineSubtitleResult> {
+        if (results.size <= 1) return results
+        val normLang = normalizeLanguageCode(preferredLang)
+        val epInfo = IntroOutroManager.parseEpisodeInfo(releaseTitleHint)
+        val hintTokens = releaseTitleHint
+            .lowercase(Locale.ROOT)
+            .split(Regex("""[^a-z0-9]+"""))
+            .filter { it.length >= 3 }
+            .toSet()
+        val sxeToken = if (epInfo.season != null && epInfo.episode != null) {
+            String.format(Locale.US, "s%02de%02d", epInfo.season, epInfo.episode)
+        } else null
+
+        return results.sortedByDescending { item ->
+            var score = 0
+            if (normLang == "all" || item.languageCode.equals(normLang, ignoreCase = true)) {
+                score += 1000
+            }
+            val lowerTitle = item.title.lowercase(Locale.ROOT)
+            if (sxeToken != null && sxeToken in lowerTitle) {
+                score += 200
+            }
+            val tokenOverlap = hintTokens.count { it in lowerTitle }
+            score += (tokenOverlap * 40).coerceAtMost(240)
+            if (!item.isHearingImpaired) score += 300
+            when (item.format.lowercase(Locale.ROOT)) {
+                "srt" -> score += 30
+                "ass", "ssa" -> score += 25
+                "vtt" -> score += 15
+            }
+            score += (item.downloadCount.coerceIn(0, 100_000) / 1000)
+            score
+        }
+    }
+
+    internal fun decodeSubtitleBytes(subBytes: ByteArray): String {
+        val strictUtf8 = runCatching {
+            val dec = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+            dec.decode(ByteBuffer.wrap(subBytes)).toString()
+        }.getOrNull()
+        if (strictUtf8 != null) return strictUtf8
+
+        val detected = DecodedInputStreamReader(ByteArrayInputStream(subBytes), StandardCharsets.UTF_8).use {
+            it.readText()
+        }
+        return if ('\uFFFD' !in detected) {
+            detected
+        } else {
+            String(subBytes, Charset.forName("windows-1252"))
+        }
+    }
+
+    suspend fun downloadSubtitleToDirectory(
+        item: OnlineSubtitleResult,
+        targetDir: File
+    ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val req = Request.Builder()
                 .url(item.downloadUrl)
-                .header("User-Agent", "MPVXPlayer/${BuildConfig.VERSION_NAME}")
+                .header("User-Agent", "MPVX Player/2.0")
                 .get()
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) error("Download failed (HTTP ${resp.code})")
-                val rawBytes = resp.body.bytes()
+                if (resp.body.contentLength() > MAX_SUB_BYTES) {
+                    error("Subtitle file exceeds 8 MB safety cap")
+                }
+                val rawBytes = resp.body.byteStream().use { stream ->
+                    readBoundedBytes(stream, MAX_SUB_BYTES)
+                }
                 if (rawBytes.isEmpty()) error("Downloaded subtitle file is empty")
-                if (rawBytes.size > MAX_SUB_BYTES) error("Subtitle file exceeds 8 MB safety cap")
 
                 val (subBytes, resolvedExt) = extractSubtitleBytesIfArchive(rawBytes, item.format)
-                val dir = File(context.cacheDir, "online_subs").apply { mkdirs() }
+                targetDir.mkdirs()
                 val safeName = item.title
                     .replace(Regex("""[^A-Za-z0-9._-]"""), "_")
                     .take(48)
                     .ifBlank { "online_sub" }
-                val outFile = File(dir, "${safeName}_${item.languageCode}.$resolvedExt")
+                val outFile = File(targetDir, "${safeName}_${item.languageCode}.$resolvedExt")
 
-                // Normalize non-UTF-8 encodings via chardet4j so accented/CJK/Indic captions render cleanly
-                DecodedInputStreamReader(ByteArrayInputStream(subBytes), StandardCharsets.UTF_8).use { reader ->
-                    val utf8Text = reader.readText()
-                    outFile.writeText(utf8Text, StandardCharsets.UTF_8)
-                }
-                Uri.fromFile(outFile)
+                outFile.writeText(decodeSubtitleBytes(subBytes), StandardCharsets.UTF_8)
+                outFile
             }
         }
     }
 
-    suspend fun translateCueCached(text: String, targetLang: String): String = withContext(Dispatchers.IO) {
-        val clean = text.trim()
-        if (clean.isEmpty()) return@withContext ""
+    suspend fun autoFetchBestSubtitleToDir(
+        title: String,
+        preferredLang: String,
+        searchMode: String,
+        subdlApiKey: String = "",
+        wyzieApiKey: String = "",
+        targetDir: File,
+        resultsOverride: List<OnlineSubtitleResult>? = null
+    ): File? = withContext(Dispatchers.IO) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank() && resultsOverride.isNullOrEmpty()) return@withContext null
+        val candidates = resultsOverride ?: search(
+            query = cleanTitle,
+            languageCode = preferredLang,
+            searchMode = searchMode,
+            subdlApiKey = subdlApiKey,
+            wyzieApiKey = wyzieApiKey
+        ).results
+        if (candidates.isEmpty()) return@withContext null
+        val ranked = rankSubtitleResults(candidates, preferredLang, cleanTitle)
+        for (item in ranked.take(3)) {
+            val file = downloadSubtitleToDirectory(item, targetDir).getOrNull()
+            if (file != null && file.isFile && file.length() > 0L) {
+                return@withContext file
+            }
+        }
+        null
+    }
+
+    suspend fun autoDownloadBestSubtitleToCache(
+        context: Context,
+        title: String,
+        preferredLang: String,
+        searchMode: String,
+        subdlApiKey: String = "",
+        wyzieApiKey: String = ""
+    ): Uri? = withContext(Dispatchers.IO) {
+        val dir = File(context.applicationContext.cacheDir, "online_subs")
+        val downloaded = autoFetchBestSubtitleToDir(
+            title = title,
+            preferredLang = preferredLang,
+            searchMode = searchMode,
+            subdlApiKey = subdlApiKey,
+            wyzieApiKey = wyzieApiKey,
+            targetDir = dir
+        ) ?: return@withContext null
+        Uri.fromFile(downloaded)
+    }
+
+    suspend fun downloadSubtitleToCache(
+        context: Context,
+        item: OnlineSubtitleResult
+    ): Result<Uri> = withContext(Dispatchers.IO) {
+        val dir = File(context.applicationContext.cacheDir, "online_subs")
+        downloadSubtitleToDirectory(item, dir).map { Uri.fromFile(it) }
+    }
+
+    data class SubtitleTranslationOutcome(
+        val text: String,
+        val succeeded: Boolean,
+        val provider: String
+    )
+
+    private val ASS_OVERRIDE_REGEX = Regex("\\{\\\\[^}]*\\}|\\{[^}]*\\\\[^}]*\\}")
+    private val HTML_TAG_REGEX = Regex("<[^>]+>")
+
+    /**
+     * Removes ASS/SSA override blocks and inline HTML tags while preserving natural dialogue line breaks.
+     */
+    fun sanitizeSubtitleCue(raw: String): String {
+        if (raw.isBlank()) return ""
+        val cleaned = raw
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .replace("\\N", "\n")
+            .replace("\\n", "\n")
+            .replace("\\h", " ")
+            .let { ASS_OVERRIDE_REGEX.replace(it, "") }
+            .let { HTML_TAG_REGEX.replace(it, "") }
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&nbsp;", " ")
+        return cleaned.lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
+    }
+
+    fun peekCachedTranslation(text: String, targetLang: String, providerTag: String = "auto"): String? {
+        val clean = sanitizeSubtitleCue(text)
+        if (clean.isEmpty()) return ""
         val lang = normalizeLanguageCode(targetLang)
-        val cacheKey = "$lang|$clean"
+        val tag = providerTag.trim().ifEmpty { "auto" }
+        val scopedKey = "$lang|$tag|$clean"
         synchronized(translationCache) {
-            translationCache[cacheKey]?.let { return@withContext it }
+            translationCache[scopedKey]?.let { return it }
+            if (tag != "auto") return null
+            return translationCache["$lang|$clean"]
         }
-        val translated = runCatching {
-            val encoded = URLEncoder.encode(clean, "UTF-8")
-            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$lang&dt=t&q=$encoded"
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", "Mozilla/5.0")
-                .get()
-                .build()
-            translateClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use clean
-                val outer = JSONArray(resp.body.string())
-                val sentences = outer.optJSONArray(0) ?: return@use clean
-                val sb = StringBuilder()
-                for (i in 0 until sentences.length()) {
-                    val part = sentences.optJSONArray(i)?.optString(0).orEmpty()
-                    sb.append(part)
-                }
-                sb.toString().ifBlank { clean }
-            }
-        }.getOrDefault(clean)
-
-        if (translated.isNotBlank()) {
-            synchronized(translationCache) {
-                translationCache[cacheKey] = translated
-            }
-        }
-        translated
     }
+
+    suspend fun translateCueCached(text: String, targetLang: String): String =
+        translateCueSmart(text = text, targetLang = targetLang).text
+
+    suspend fun translateCueSmart(
+        text: String,
+        targetLang: String,
+        aiApiKey: String = "",
+        aiEndpoint: String = "",
+        aiModel: String = ""
+    ): SubtitleTranslationOutcome = withContext(Dispatchers.IO) {
+        val clean = sanitizeSubtitleCue(text)
+        if (clean.isEmpty()) return@withContext SubtitleTranslationOutcome("", succeeded = true, provider = "empty")
+
+        val lang = normalizeLanguageCode(targetLang)
+        val cleanKey = aiApiKey.trim()
+        val providerTag = if (cleanKey.isNotEmpty()) {
+            "ai:${aiModel.trim().ifBlank { "default" }}"
+        } else {
+            "auto"
+        }
+        val scopedKey = "$lang|$providerTag|$clean"
+        synchronized(translationCache) {
+            translationCache[scopedKey]?.let { cached ->
+                return@withContext SubtitleTranslationOutcome(cached, succeeded = true, provider = "cache:$providerTag")
+            }
+        }
+
+        // 1. Optional user-configured OpenAI-compatible AI model when API key is present
+        if (cleanKey.isNotEmpty()) {
+            translateViaAiEndpoint(clean, lang, cleanKey, aiEndpoint, aiModel)?.let { aiText ->
+                synchronized(translationCache) {
+                    translationCache[scopedKey] = aiText
+                }
+                return@withContext SubtitleTranslationOutcome(aiText, succeeded = true, provider = "AI")
+            }
+        }
+
+        // 2. Primary fast keyless translation with language detection
+        val primary = translateViaGoogleGtx(clean, lang)
+        if (primary != null) {
+            synchronized(translationCache) {
+                translationCache[scopedKey] = primary.first
+                translationCache["$lang|$clean"] = primary.first
+            }
+            return@withContext SubtitleTranslationOutcome(primary.first, succeeded = true, provider = "Direct")
+        }
+
+        // 3. Resilient fallback #1: Lingva public JSON bridge
+        val lingva = translateViaLingva(clean, lang)
+        if (lingva != null) {
+            synchronized(translationCache) {
+                translationCache[scopedKey] = lingva
+                translationCache["$lang|$clean"] = lingva
+            }
+            return@withContext SubtitleTranslationOutcome(lingva, succeeded = true, provider = "Fallback-L")
+        }
+
+        // 4. Resilient fallback #2: MyMemory (when ASCII source differs from target language)
+        val detectedEn = clean.any { it in 'A'..'Z' || it in 'a'..'z' } && lang != "en"
+        if (detectedEn) {
+            val mm = translateViaMyMemory(clean, sourceLang = "en", targetLang = lang)
+            if (mm != null) {
+                synchronized(translationCache) {
+                    translationCache[scopedKey] = mm
+                    translationCache["$lang|$clean"] = mm
+                }
+                return@withContext SubtitleTranslationOutcome(mm, succeeded = true, provider = "Fallback-M")
+            }
+        }
+
+        // Never poison translationCache with untranslated text on HTTP/network failure
+        SubtitleTranslationOutcome(clean, succeeded = false, provider = "original")
+    }
+
+    private fun translateViaGoogleGtx(clean: String, targetLang: String): Pair<String, String?>? = runCatching {
+        val encoded = URLEncoder.encode(clean, "UTF-8")
+        val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=$targetLang&dt=t&q=$encoded"
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Mozilla/5.0")
+            .get()
+            .build()
+        translateClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            val rawBody = resp.body.string()
+            val outer = JSONArray(rawBody)
+            val sentences = outer.optJSONArray(0) ?: return@runCatching null
+            val sb = StringBuilder()
+            for (i in 0 until sentences.length()) {
+                sb.append(sentences.optJSONArray(i)?.optString(0).orEmpty())
+            }
+            val result = sb.toString().trim()
+            if (result.isBlank()) return@runCatching null
+            val detectedLang = outer.optString(2).takeIf { it.isNotBlank() }
+            result to detectedLang
+        }
+    }.getOrNull()
+
+    private fun translateViaLingva(clean: String, targetLang: String): String? = runCatching {
+        val encodedPath = URLEncoder.encode(clean, "UTF-8").replace("+", "%20")
+        val url = "https://lingva.ml/api/v1/auto/$targetLang/$encodedPath"
+        val req = Request.Builder().url(url).get().build()
+        translateClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            val obj = JSONObject(resp.body.string())
+            obj.optString("translation").trim().takeIf { it.isNotBlank() }
+        }
+    }.getOrNull()
+
+    private fun translateViaMyMemory(clean: String, sourceLang: String, targetLang: String): String? = runCatching {
+        val encoded = URLEncoder.encode(clean, "UTF-8")
+        val url = "https://api.mymemory.translated.net/get?q=$encoded&langpair=$sourceLang|$targetLang"
+        val req = Request.Builder().url(url).get().build()
+        translateClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            val obj = JSONObject(resp.body.string())
+            if (obj.optInt("responseStatus", 0) != 200) return@runCatching null
+            val match = obj.optJSONObject("responseData")?.optString("translatedText")?.trim().orEmpty()
+            if (match.isBlank() || match.contains("MYMEMORY WARNING", ignoreCase = true)) return@runCatching null
+            match
+        }
+    }.getOrNull()
+
+    private fun translateViaAiEndpoint(
+        clean: String,
+        targetLang: String,
+        apiKey: String,
+        endpointUrl: String,
+        model: String
+    ): String? = runCatching {
+        val url = endpointUrl.trim().ifBlank { "https://api.openai.com/v1/chat/completions" }
+        val resolvedModel = model.trim().ifBlank { "gpt-4o-mini" }
+        val targetName = languageDisplayName(targetLang)
+        val payload = JSONObject().apply {
+            put("model", resolvedModel)
+            put("temperature", 0.2)
+            put("messages", JSONArray().apply {
+                put(JSONObject().apply {
+                    put("role", "system")
+                    put("content", "Translate movie/video subtitle dialogue accurately into $targetName. Keep natural tone and line breaks. Output ONLY the translated subtitle text without explanations or surrounding quotes.")
+                })
+                put(JSONObject().apply {
+                    put("role", "user")
+                    put("content", clean)
+                })
+            })
+        }
+        val req = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $apiKey")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        translateClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            val json = JSONObject(resp.body.string())
+            val content = json.optJSONArray("choices")
+                ?.optJSONObject(0)
+                ?.optJSONObject("message")
+                ?.optString("content")
+                ?.trim()
+                .orEmpty()
+            content.takeIf { it.isNotBlank() }
+        }
+    }.getOrNull()
 }

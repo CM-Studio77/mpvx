@@ -8,8 +8,6 @@
     <string name="video_orientation_sensor">Автоповорот</string>
     <string name="onboarding_open_title">Выберите видео</string>
     <string name="onboarding_open_description">Нажмите, чтобы открыть видеофайл. Долгое нажатие — загрузить внешние субтитры.</string>
-    <string name="onboarding_key_title">Нужен ключ TMDB</string>
-    <string name="onboarding_key_description">Настройки здесь. Бесплатный ключ TMDB находит названия, постеры, субтитры и метки заставок.</string>
     <string name="open_subtitles">Загрузить субтитры</string>
     <string name="error_title">Ошибка воспроизведения</string>
     <string name="error_share">Поделиться деталями</string>
@@ -64,40 +62,11 @@
     <string name="pref_file_access_home">Главный экран</string>
     <string name="pref_file_access_legacy">Старый способ</string>
     <string name="mediastore_empty">Видеофайлы не найдены</string>
-    <string name="pref_online_header">Онлайн-данные</string>
     <string name="pref_identify_auto">Автоматически \u2022 экспериментально</string>
     <string name="pref_identify_manual">Только по запросу</string>
     <string name="pref_identify">Определять фильмы</string>
     <string name="pref_auto_search">Искать автоматически</string>
-    <string name="pref_setup_phone">Настроить с телефона</string>
-    <string name="pref_setup_phone_summary">Введите ключи на телефоне в той же сети, а не пультом</string>
-    <string name="pref_setup_phone_title">Откройте это на телефоне</string>
-    <string name="pref_setup_phone_body">Перейдите на
-
-%1$s
-
-и введите этот PIN, когда попросят:
-
-%2$s
-
-На телефоне ничего не показывается, пока не введён PIN. Страница перестанет работать, когда вы нажмёте кнопку ниже или уйдёте с этого экрана.</string>
-    <string name="pref_setup_phone_stop">Остановить страницу</string>
-    <string name="pref_setup_phone_failed">Не удалось запустить страницу. Возможно, устройство этого не позволяет или не подключено к сети — введите ключи здесь.</string>
-    <string name="pref_online_note">Для карточки, кнопок пропуска и поиска субтитров нужен ключ TMDB.</string>
-    <string name="pref_key_tmdb">Ключ TMDB</string>
-    <string name="pref_key_tmdb_dialog">Бесплатно на themoviedb.org → Настройки → API.</string>
-    <string name="pref_key_opensubtitles">Ключ OpenSubtitles</string>
-    <string name="pref_key_opensubtitles_dialog">На opensubtitles.com → My Account → API Consumers. 5 загрузок в день, 10 со входом в аккаунт.</string>
-    <string name="pref_key_opensubtitles_user">Логин OpenSubtitles</string>
-    <string name="pref_key_opensubtitles_password">Пароль OpenSubtitles</string>
-    <string name="pref_key_subdl">Ключ SubDL</string>
-    <string name="pref_key_subdl_dialog">Бесплатно: subdl.com/panel/api.</string>
-    <string name="pref_key_wyzie">Ключ Wyzie</string>
-    <string name="pref_key_wyzie_dialog">Бесплатно: sub.wyzie.io/redeem.</string>
     <string name="pref_reopens_file">Изменение откроет текущее видео заново.</string>
-    <string name="pref_key_checking">Проверка ключа…</string>
-    <string name="pref_key_set">Задан</string>
-    <string name="pref_key_not_set">Не задан</string>
     <string name="pref_subtitle_language">Язык поиска</string>
     <string name="pref_link_titles">Общее название</string>
     <string name="pref_link_titles_on">У карточки и поиска субтитров одно название</string>
@@ -106,11 +75,8 @@
     <string name="pref_overlay_background_summary">Непрозрачность карточки</string>
     <string name="pref_skip">Пропуск заставок и титров</string>
     <string name="quick_skip">Пропуск заставок и титров</string>
-    <string name="online_search_subtitles">Найти субтитры онлайн…</string>
     <string name="subtitle_source_title">Субтитры</string>
     <string name="subtitle_source_file">Открыть файл субтитров…</string>
-    <string name="online_needs_tmdb">Сначала добавьте ключ TMDB в настройках — именно он превращает имя файла в запрос, понятный источникам субтитров.</string>
-    <string name="online_needs_source">Источник субтитров не настроен. Добавьте в настройках аддон Stremio или ключ OpenSubtitles, SubDL или Wyzie.</string>
     <string name="online_identify_title">Какой из них?</string>
     <string name="online_searching">Поиск…</string>
     <string name="online_identifying">Определение…</string>
@@ -212,8 +178,6 @@
     <string name="intro_open_settings">К настройкам</string>
     <string name="intro_folders_title">Ваши фильмы и папки</string>
     <string name="intro_folders_body">«Недавние» вверху помнят, что вы смотрели и где остановились. Удерживайте фильм, чтобы закрепить его, начать заново, открыть сведения или убрать.\n\nНиже — ваши папки с видео. Отметьте папку звёздочкой, чтобы она была вверху. Строка выше ищет любой файл по названию и сортирует четырьмя способами.</string>
-    <string name="intro_key_title">Ключ TMDB включит остальное</string>
-    <string name="intro_key_body">Для просмотра ничего не нужно. Постерам, названиям, поиску субтитров и пропуску заставок нужен ключ TMDB — он бесплатный, а получить его можно за минуту.\n\nПока вы его не добавите, плеер не выходит в сеть. Вводить ключ пультом мучительно, поэтому настройки могут открыть страницу на вашем телефоне.</string>
     <string name="intro_gestures_title">Картинка и есть управление</string>
     <string name="intro_gestures_body">Дважды коснитесь левой или правой трети, чтобы перемотать назад или вперёд, а середины — чтобы поставить на паузу или продолжить.\n\nУдерживайте палец где угодно для двойной скорости и отпустите, чтобы вернуться. Ведите вверх и вниз по левой половине для яркости, по правой — для громкости, а дальше максимума — для усиления. Ведите поперёк для перемотки.</string>
     <string name="intro_holds_title">Удержание даёт больше</string>
@@ -296,11 +260,6 @@
     <string name="pref_language_subtitle_priority">Порядок языков</string>
     <string name="pref_language_subtitle_priority_summary">Проверяются до языка поиска</string>
     <string name="pref_language_priority_hint">Языки через запятую, лучший первым — например: jpn, eng, spa. Будет выбран первый язык, который реально есть в файле.</string>
-    <string name="pref_check_all">Проверить ключи и аддоны</string>
-    <string name="pref_check_all_summary">Спрашивает каждый сервис, отвечает ли он ещё</string>
-    <string name="pref_checking_all">Проверка…</string>
-    <string name="pref_check_all_title">Кто ответил</string>
-    <string name="pref_check_all_none">Ещё ничего не настроено</string>
     <string name="pref_about_header">О приложении</string>
     <string name="pref_about_title">Автор</string>
     <string name="pref_about_version">Версия %1$s</string>
@@ -321,12 +280,6 @@
         <item quantity="many">%d папок</item>
         <item quantity="other">%d папки</item>
     </plurals>
-    <plurals name="pref_addons_summary_count">
-        <item quantity="one">%d аддон</item>
-        <item quantity="few">%d аддона</item>
-        <item quantity="many">%d аддонов</item>
-        <item quantity="other">%d аддона</item>
-    </plurals>
     <plurals name="pref_history_summary">
         <item quantity="one">%d ссылка</item>
         <item quantity="few">%d ссылки</item>
@@ -345,7 +298,6 @@ URL, открытые по сети, запоминаются, чтобы к н�
     <string name="pref_backup_import_summary">Вернуть всё, что есть в файле</string>
     <string name="pref_backup_choose">Что в него включить?</string>
     <string name="pref_backup_part_settings">Настройки</string>
-    <string name="pref_backup_part_keys">Ключи и аддоны</string>
     <string name="pref_backup_part_history">История и запомненные названия</string>
     <string name="pref_backup_part_per_file">Задержки и скорости для файлов</string>
     <string name="pref_backup_export_go">Экспорт</string>
@@ -408,27 +360,6 @@ URL, открытые по сети, запоминаются, чтобы к н�
     <string name="osd_subtitle_typeface_bold">Жирный</string>
     <string name="osd_subtitle_embedded_styles_title">Встроенные стили</string>
     <string name="osd_subtitle_caption_preferences_title">@string/pref_captioning_preferences</string>
-    <string name="pref_addons">Аддоны субтитров Stremio</string>
-    <string name="pref_addons_summary">До 5</string>
-    <string name="pref_addons_note">Вставьте ссылку на аддон субтитров Stremio — URL со страницы его настройки, с /manifest.json или без. Ключ API не нужен, а каждый аддон перед сохранением проверяется на известном фильме.
-
-Аддон 1 изначально настроен на официальный аддон OpenSubtitles, который работает как есть. Остальные заполните сами — обычно добавляют OpenSubtitles PRO, SubSource Subtitles и SubSense.</string>
-    <string name="pref_addon_slot">Аддон %1$d</string>
-    <string name="pref_addon_dialog_message">Вставьте URL аддона или оставьте поле пустым, чтобы удалить его.</string>
-    <string name="pref_addon_empty">Не задан</string>
-    <string name="pref_addon_unnamed">Аддон</string>
-    <string name="pref_addon_checking">Проверка аддона…</string>
-    <string name="pref_addon_ok">%1$s добавлен — субтитров: %2$d, языков: %3$d.</string>
-    <string name="pref_addon_ok_unverified">Тестовую загрузку ограничили, поэтому проверить не удалось.</string>
-    <string name="pref_addon_invalid">Это не рабочий URL аддона.</string>
-    <string name="pref_addon_unreachable">Аддон не ответил.</string>
-    <string name="pref_addon_not_an_addon">Этот URL — не аддон Stremio.</string>
-    <string name="pref_addon_no_subtitles_resource">Этот аддон не даёт субтитров.</string>
-    <string name="pref_addon_needs_configuration">Этот аддон сначала нужно настроить — откройте его страницу настройки и вставьте полученный URL.</string>
-    <string name="pref_addon_fetch_failed">Аддон отклонил запрос субтитров.</string>
-    <string name="pref_addon_no_subtitles">Аддон ничего не вернул для фильма, у которого субтитры есть везде, — значит, и для ваших файлов ничего не вернёт.</string>
-    <string name="pref_addon_no_usable_url">Аддон вернул субтитры без рабочих ссылок.</string>
-    <string name="pref_addon_not_downloadable">Ссылки аддона не дали файла субтитров.</string>
     <string name="key_check_cleared">Удалён</string>
     <string name="key_check_saved">Сохранён</string>
     <string name="key_check_accepted">%1$s принял ключ</string>
@@ -436,23 +367,6 @@ URL, открытые по сети, запоминаются, чтобы к н�
     <string name="key_check_rate_limited">%1$s ограничивает запросы; повторите чуть позже</string>
     <string name="key_check_no_answer">%1$s не отвечает — проверьте подключение</string>
     <string name="key_check_http">%1$s ответил HTTP %2$d</string>
-    <string name="setup_enter_pin">Введите PIN, показанный в плеере.</string>
-    <string name="setup_pin">PIN</string>
-    <string name="setup_continue">Продолжить</string>
-    <string name="setup_wrong_pin">Этот PIN не совпадает с PIN в плеере.</string>
-    <string name="setup_saved">Сохранено: %1$s. Плеер всё получил — эту страницу можно закрыть.</string>
-    <string name="setup_not_saved">Не сохранено: %1$s</string>
-    <string name="setup_keys">Ключи</string>
-    <string name="setup_keys_note">Уже заданный ключ не показывается. Оставьте поле пустым, чтобы его сохранить.</string>
-    <string name="setup_already_set">%1$s — уже задан</string>
-    <string name="setup_test">Тест</string>
-    <string name="setup_two_letter_code">Двухбуквенный код</string>
-    <string name="setup_addons_note">Они показаны, потому что это не секреты.</string>
-    <string name="setup_check_and_save">Проверить и сохранить</string>
-    <string name="setup_gone">Плеер больше не на связи</string>
-    <string name="setup_nothing_to_test">Нечего проверять</string>
-    <string name="setup_nothing_entered">Ничего не введено</string>
-    <string name="setup_addon_works">%1$s работает — субтитров: %2$d, языков: %3$d.</string>
     <string name="pref_appearance_header">Оформление</string>
     <string name="pref_app_language">Язык</string>
     <string name="pref_app_language_system">Как в системе</string>
@@ -550,10 +464,6 @@ URL, открытые по сети, запоминаются, чтобы к н�
     <string name="set_hub_audio">%1$s \u2022 усиление %2$s</string>
     <string name="set_hub_gestures">Двойное касание %1$d с \u2022 управление скрывается через %2$d с</string>
     <string name="set_hub_subtitles">Поиск: %1$s</string>
-    <string name="set_hub_online_set">Ключ TMDB задан \u2022 %1$s</string>
-    <string name="set_hub_online_unset">Нет ключа TMDB</string>
-    <string name="set_anilist">Больше данных об аниме</string>
-    <string name="set_anilist_summary">Спрашивает AniList о названиях и сезонах аниме. Бесплатно, без аккаунта</string>
     <string name="set_hub_storage">Папки, ссылки, резервная копия</string>
     <string name="set_hub_advanced">Декодеры, доступ к файлам, туннельный режим</string>
     <string name="set_hub_about">v%1$s</string>

@@ -4,17 +4,15 @@ import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
 import android.content.res.Configuration;
-import android.graphics.Color;
-import android.os.Build;
 import android.os.Bundle;
-import android.view.View;
 import android.view.Window;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
-import androidx.core.graphics.ColorUtils;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.preference.PreferenceManager;
 
 // AppCompat screens only; the player has its own dark theme, a TV is always dark
@@ -148,37 +146,18 @@ public final class AppTheme {
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    // dark icons on a light bar, or on the page behind a see-through one
-    @SuppressWarnings("deprecation")
+    // dark icons on a light bar, or light icons on dark/edge-to-edge surfaces
     static void barIcons(final Activity activity) {
         final Window window = activity.getWindow();
-        if (isAmoled(activity)) {
-            window.setStatusBarColor(Color.BLACK);
-            window.setNavigationBarColor(Color.BLACK);
+        if (window == null) {
+            return;
         }
         final boolean night = isNight(activity);
-        final boolean lightStatus = isLight(window.getStatusBarColor(), night);
-        boolean lightNavigation = isLight(window.getNavigationBarColor(), night);
-        // too old for dark navigation icons: a dark bar instead
-        if (lightNavigation && Build.VERSION.SDK_INT < 27) {
-            window.setNavigationBarColor(Color.BLACK);
-            lightNavigation = false;
+        final WindowInsetsControllerCompat controller =
+                WindowCompat.getInsetsController(window, window.getDecorView());
+        if (controller != null) {
+            controller.setAppearanceLightStatusBars(!night);
+            controller.setAppearanceLightNavigationBars(!night);
         }
-        final View decor = window.getDecorView();
-        int flags = decor.getSystemUiVisibility();
-        flags = lightStatus ? flags | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-                : flags & ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-        if (Build.VERSION.SDK_INT >= 27) {
-            flags = lightNavigation ? flags | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-                    : flags & ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-        }
-        decor.setSystemUiVisibility(flags);
-    }
-
-    private static boolean isLight(final int bar, final boolean night) {
-        if (Color.alpha(bar) < 0xFF) {
-            return !night;
-        }
-        return ColorUtils.calculateLuminance(bar) > 0.5;
     }
 }

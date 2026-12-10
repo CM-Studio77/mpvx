@@ -8,8 +8,6 @@
     <string name="video_orientation_sensor">چرخش خودکار</string>
     <string name="onboarding_open_title">انتخاب ویدیو برای پخش</string>
     <string name="onboarding_open_description">برای باز کردن فایل ویدیو ضربه بزنید. برای بارگذاری زیرنویس خارجی، لمس طولانی کنید.</string>
-    <string name="onboarding_key_title">افزودن کلید TMDB</string>
-    <string name="onboarding_key_description">تنظیمات اینجاست. با یک کلید رایگان TMDB، عنوان‌ها، پوسترها، زیرنویس‌ها و نشانگرهای تیتراژ پیدا می‌شوند.</string>
     <string name="open_subtitles">بارگذاری زیرنویس</string>
     <string name="error_title">این فایل پخش نشد</string>
     <string name="error_share">هم‌رسانی جزئیات</string>
@@ -64,40 +62,11 @@
     <string name="pref_file_access_home">مرورگر صفحه اصلی</string>
     <string name="pref_file_access_legacy">قدیمی</string>
     <string name="mediastore_empty">فایل ویدیویی پیدا نشد</string>
-    <string name="pref_online_header">اطلاعات آنلاین</string>
     <string name="pref_identify_auto">خودکار \u2022 آزمایشی</string>
     <string name="pref_identify_manual">فقط وقتی بخواهم</string>
     <string name="pref_identify">شناسایی فیلم‌ها</string>
     <string name="pref_auto_search">جستجوی خودکار</string>
-    <string name="pref_setup_phone">راه‌اندازی با تلفن</string>
-    <string name="pref_setup_phone_summary">کلیدها را به‌جای کنترل از راه دور، با تلفنی در همان شبکه وارد کنید</string>
-    <string name="pref_setup_phone_title">این را در تلفنتان باز کنید</string>
-    <string name="pref_setup_phone_body">به این نشانی بروید:
-
-%1$s
-
-و وقتی PIN خواسته شد، این PIN را وارد کنید:
-
-%2$s
-
-تا PIN وارد نشود، چیزی روی تلفن نشان داده نمی‌شود. وقتی دکمه زیر را فشار دهید یا از این صفحه خارج شوید، صفحه متوقف می‌شود.</string>
-    <string name="pref_setup_phone_stop">توقف صفحه</string>
-    <string name="pref_setup_phone_failed">صفحه راه‌اندازی نشد. شاید این دستگاه اجازه ندهد، یا به شبکه‌ای وصل نباشد — به‌جای آن، کلیدها را همین‌جا وارد کنید.</string>
-    <string name="pref_online_note">کارت اطلاعات، نشانگرهای پرش و جستجوی زیرنویس همگی به کلید TMDB نیاز دارند.</string>
-    <string name="pref_key_tmdb">کلید TMDB</string>
-    <string name="pref_key_tmdb_dialog">رایگان از themoviedb.org → Settings → API.</string>
-    <string name="pref_key_opensubtitles">کلید OpenSubtitles</string>
-    <string name="pref_key_opensubtitles_dialog">از opensubtitles.com → My Account → API Consumers. روزانه ۵ بارگیری، و ۱۰ بارگیری با ورود به حساب.</string>
-    <string name="pref_key_opensubtitles_user">نام کاربری OpenSubtitles</string>
-    <string name="pref_key_opensubtitles_password">گذرواژه OpenSubtitles</string>
-    <string name="pref_key_subdl">کلید SubDL</string>
-    <string name="pref_key_subdl_dialog">رایگان از subdl.com/panel/api.</string>
-    <string name="pref_key_wyzie">کلید Wyzie</string>
-    <string name="pref_key_wyzie_dialog">رایگان از sub.wyzie.io/redeem.</string>
     <string name="pref_reopens_file">با تغییر آن، آنچه در حال پخش است دوباره باز می‌شود.</string>
-    <string name="pref_key_checking">در حال بررسی کلید…</string>
-    <string name="pref_key_set">ثبت‌شده</string>
-    <string name="pref_key_not_set">ثبت‌نشده</string>
     <string name="pref_subtitle_language">زبان جستجو</string>
     <string name="pref_link_titles">یک عنوان برای هر دو</string>
     <string name="pref_link_titles_on">کارت و جستجوی زیرنویس یک عنوان مشترک دارند</string>
@@ -106,11 +75,8 @@
     <string name="pref_overlay_background_summary">میزان کدر بودن کارت</string>
     <string name="pref_skip">پرش از مقدمه و تیتراژ</string>
     <string name="quick_skip">پرش از مقدمه و تیتراژ</string>
-    <string name="online_search_subtitles">جستجوی زیرنویس آنلاین…</string>
     <string name="subtitle_source_title">زیرنویس</string>
     <string name="subtitle_source_file">بارگذاری فایل زیرنویس…</string>
-    <string name="online_needs_tmdb">ابتدا در تنظیمات یک کلید TMDB اضافه کنید — همین کلید است که نام فایل را به چیزی تبدیل می‌کند که بتوان از منابع زیرنویس درباره‌اش پرسید.</string>
-    <string name="online_needs_source">هیچ منبع زیرنویسی تنظیم نشده است. در تنظیمات یک افزونه Stremio، یا کلیدی برای OpenSubtitles، SubDL یا Wyzie اضافه کنید.</string>
     <string name="online_identify_title">این کدام است؟</string>
     <string name="online_searching">در حال جستجو…</string>
     <string name="online_identifying">در حال شناسایی…</string>
@@ -212,8 +178,6 @@
     <string name="intro_open_settings">باز کردن تنظیمات</string>
     <string name="intro_folders_title">فیلم‌ها و پوشه‌های شما</string>
     <string name="intro_folders_body">بخش «اخیر» در بالا آنچه را پخش کرده‌اید و جایی را که متوقف شده‌اید نگه می‌دارد. با لمس طولانی یک فیلم، آن را سنجاق کنید، از اول پخش کنید، اطلاعاتش را ببینید یا حذفش کنید.\n\nدر پایین، پوشه‌هایی هستند که ویدیو دارند. به یکی ستاره بدهید تا در بالا بماند. نوار بالا همه فایل‌ها را با نام جستجو می‌کند و به چهار روش مرتب می‌کند.</string>
-    <string name="intro_key_title">بقیه با یک کلید رایگان</string>
-    <string name="intro_key_body">پخش به چیزی نیاز ندارد. پوسترها، عنوان‌ها، جستجوی زیرنویس و پرش از مقدمه به کلید TMDB نیاز دارند که رایگان است و یک دقیقه وقت می‌گیرد.\n\nتا وقتی کلیدی اضافه نکنید، پخش‌کننده هرگز به شبکه وصل نمی‌شود. تایپ کلید با کنترل از راه دور عذاب است، برای همین تنظیمات می‌تواند به‌جای آن صفحه‌ای را برای تلفن شما فراهم کند.</string>
     <string name="intro_gestures_title">تصویر همان کنترل است</string>
     <string name="intro_gestures_body">روی یک‌سوم چپ یا راست دو ضربه بزنید تا به عقب یا جلو بپرید، و روی وسط برای پخش یا مکث.\n\nهر جا را لمس طولانی کنید تا سرعت دو برابر شود، و رها کنید تا برگردد. در نیمه چپ بالا و پایین بکشید برای روشنایی، در نیمه راست برای صدا، و برای تقویت از حداکثر هم فراتر بروید. برای جابه‌جایی، افقی بکشید.</string>
     <string name="intro_holds_title">بیشتر با لمس طولانی دکمه</string>
@@ -296,11 +260,6 @@
     <string name="pref_language_subtitle_priority">ترتیب زبان‌ها</string>
     <string name="pref_language_subtitle_priority_summary">پیش از زبان جستجو امتحان می‌شود</string>
     <string name="pref_language_priority_hint">زبان‌ها با ویرگول جدا شوند، بهترین اول — مثلاً: jpn, eng, spa. اولین زبانی که واقعاً در فایل باشد، پخش می‌شود.</string>
-    <string name="pref_check_all">آزمایش کلیدها و افزونه‌ها</string>
-    <string name="pref_check_all_summary">از هر سرویس می‌پرسد که آیا هنوز پاسخ می‌دهد</string>
-    <string name="pref_checking_all">در حال بررسی…</string>
-    <string name="pref_check_all_title">پاسخ سرویس‌ها</string>
-    <string name="pref_check_all_none">هنوز چیزی تنظیم نشده است</string>
     <string name="pref_about_header">درباره</string>
     <string name="pref_about_title">ساخته‌شده توسط</string>
     <string name="pref_about_version">نسخه %1$s</string>
@@ -319,10 +278,6 @@
         <item quantity="one">%d پوشه</item>
         <item quantity="other">%d پوشه</item>
     </plurals>
-    <plurals name="pref_addons_summary_count">
-        <item quantity="one">%d افزونه</item>
-        <item quantity="other">%d افزونه</item>
-    </plurals>
     <plurals name="pref_history_summary">
         <item quantity="one">%d پیوند</item>
         <item quantity="other">%d پیوند</item>
@@ -339,7 +294,6 @@
     <string name="pref_backup_import_summary">بازگرداندن هر چه در فایل هست</string>
     <string name="pref_backup_choose">چه چیزهایی در آن باشد؟</string>
     <string name="pref_backup_part_settings">تنظیمات</string>
-    <string name="pref_backup_part_keys">کلیدها و افزونه‌ها</string>
     <string name="pref_backup_part_history">سابقه و عنوان‌های ذخیره‌شده</string>
     <string name="pref_backup_part_per_file">تأخیرها و سرعت‌ها، برای هر فایل</string>
     <string name="pref_backup_export_go">صادر کردن</string>
@@ -402,27 +356,6 @@
     <string name="osd_subtitle_typeface_bold">پررنگ</string>
     <string name="osd_subtitle_embedded_styles_title">سبک‌های جاسازی‌شده</string>
     <string name="osd_subtitle_caption_preferences_title">@string/pref_captioning_preferences</string>
-    <string name="pref_addons">افزونه‌های زیرنویس Stremio</string>
-    <string name="pref_addons_summary">حداکثر ۵</string>
-    <string name="pref_addons_note">پیوند یک افزونه زیرنویس Stremio را بچسبانید — همان نشانی‌ای که صفحه پیکربندی‌اش به شما می‌دهد، با یا بدون /manifest.json. کلید API لازم نیست، و هر افزونه پیش از ذخیره با یک فیلم شناخته‌شده آزمایش می‌شود.
-
-افزونه ۱ از قبل روی افزونه رسمی OpenSubtitles تنظیم شده که همان‌طور کار می‌کند. بقیه را خودتان پر کنید — OpenSubtitles PRO، SubSource Subtitles و SubSense همان‌هایی هستند که معمولاً اضافه می‌شوند.</string>
-    <string name="pref_addon_slot">افزونه %1$d</string>
-    <string name="pref_addon_dialog_message">نشانی افزونه را بچسبانید، یا برای حذف آن خالی بگذارید.</string>
-    <string name="pref_addon_empty">ثبت‌نشده</string>
-    <string name="pref_addon_unnamed">افزونه</string>
-    <string name="pref_addon_checking">در حال بررسی افزونه…</string>
-    <string name="pref_addon_ok">افزونه %1$s اضافه شد — %2$d زیرنویس به %3$d زبان.</string>
-    <string name="pref_addon_ok_unverified">بارگیری آزمایشی محدود شد، پس تأیید آن ممکن نبود.</string>
-    <string name="pref_addon_invalid">این نشانی افزونه قابل استفاده نیست.</string>
-    <string name="pref_addon_unreachable">افزونه پاسخ نداد.</string>
-    <string name="pref_addon_not_an_addon">این نشانی، افزونه Stremio نیست.</string>
-    <string name="pref_addon_no_subtitles_resource">این افزونه زیرنویس ارائه نمی‌دهد.</string>
-    <string name="pref_addon_needs_configuration">این افزونه ابتدا باید پیکربندی شود — از صفحه پیکربندی آن استفاده کنید و نشانی‌ای را که می‌دهد بچسبانید.</string>
-    <string name="pref_addon_fetch_failed">افزونه درخواست زیرنویس را رد کرد.</string>
-    <string name="pref_addon_no_subtitles">افزونه برای فیلمی که همه‌جا زیرنویس دارد چیزی برنگرداند، پس برای فایل‌های شما هم چیزی برنمی‌گرداند.</string>
-    <string name="pref_addon_no_usable_url">افزونه زیرنویس‌هایی بدون پیوند قابل استفاده برگرداند.</string>
-    <string name="pref_addon_not_downloadable">پیوندهای افزونه فایل زیرنویسی تحویل ندادند.</string>
     <string name="key_check_cleared">پاک شد</string>
     <string name="key_check_saved">ذخیره شد</string>
     <string name="key_check_accepted">کلید را %1$s پذیرفت</string>
@@ -430,23 +363,6 @@
     <string name="key_check_rate_limited">محدودیت درخواست از %1$s؛ کمی بعد دوباره امتحان کنید</string>
     <string name="key_check_no_answer">پاسخی از %1$s نیامد — اتصال را بررسی کنید</string>
     <string name="key_check_http">پاسخ %1$s: HTTP %2$d</string>
-    <string name="setup_enter_pin">کد PIN نمایش داده شده روی پخش‌کننده را وارد کنید.</string>
-    <string name="setup_pin">PIN</string>
-    <string name="setup_continue">ادامه</string>
-    <string name="setup_wrong_pin">این PIN با PIN روی پخش‌کننده مطابقت ندارد.</string>
-    <string name="setup_saved">ذخیره شد: %1$s. پخش‌کننده آن را دارد — اکنون می‌توانید این صفحه را ببندید.</string>
-    <string name="setup_not_saved">ذخیره نشد: %1$s</string>
-    <string name="setup_keys">کلیدها</string>
-    <string name="setup_keys_note">کلیدی که از قبل تنظیم شده نشان داده نمی‌شود. برای نگه‌داشتن آن، خالی بگذارید.</string>
-    <string name="setup_already_set">%1$s — از قبل تنظیم شده</string>
-    <string name="setup_test">آزمایش</string>
-    <string name="setup_two_letter_code">کد دوحرفی</string>
-    <string name="setup_addons_note">این‌ها نشان داده می‌شوند چون محرمانه نیستند.</string>
-    <string name="setup_check_and_save">بررسی و ذخیره</string>
-    <string name="setup_gone">پخش‌کننده دیگر در حال گوش دادن نیست</string>
-    <string name="setup_nothing_to_test">چیزی برای آزمایش نیست</string>
-    <string name="setup_nothing_entered">چیزی وارد نشده</string>
-    <string name="setup_addon_works">افزونه %1$s کار می‌کند — %2$d زیرنویس به %3$d زبان.</string>
     <string name="pref_appearance_header">ظاهر</string>
     <string name="pref_app_language">زبان</string>
     <string name="pref_app_language_system">پیش‌فرض سیستم</string>
@@ -544,10 +460,6 @@
     <string name="set_hub_audio">%1$s \u2022 تقویت %2$s</string>
     <string name="set_hub_gestures">دو ضربه %1$d ثانیه \u2022 پنهان شدن کنترل‌ها پس از %2$d ثانیه</string>
     <string name="set_hub_subtitles">جستجو به زبان %1$s</string>
-    <string name="set_hub_online_set">کلید TMDB ثبت‌شده \u2022 %1$s</string>
-    <string name="set_hub_online_unset">هنوز کلید TMDB ندارید</string>
-    <string name="set_anilist">پوشش بیشتر برای انیمه</string>
-    <string name="set_anilist_summary">از AniList نام و فصل‌های انیمه را می‌پرسد. رایگان، بدون حساب</string>
     <string name="set_hub_storage">پوشه‌ها، پیوندهای پخش‌شده، پشتیبان</string>
     <string name="set_hub_advanced">رمزگشاها، دسترسی به فایل، پخش تونلی</string>
     <string name="set_hub_about">v%1$s</string>

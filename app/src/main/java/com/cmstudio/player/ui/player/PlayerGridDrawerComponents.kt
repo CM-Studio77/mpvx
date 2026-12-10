@@ -1,6 +1,8 @@
 package com.cmstudio.player.ui.player
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -18,13 +20,18 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +45,13 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.isActive
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FastForward
@@ -78,6 +92,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -108,9 +123,11 @@ fun PlayerControlEdgeHandle(
         exit = fadeOut() + slideOutHorizontally { it / 2 },
         modifier = modifier
     ) {
+        val isLightFrost = glassFill.luminance() > 0.45f
+        val iconTint = if (isLightFrost) Color(0xFF1D1B20) else Color.White.copy(alpha = 0.9f)
         Surface(
             shape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
-            color = glassFill.copy(alpha = 0.72f),
+            color = glassFill.copy(alpha = if (isLightFrost) 0.85f else 0.72f),
             border = BorderStroke(1.dp, glassBorder),
             shadowElevation = 4.dp,
             modifier = Modifier
@@ -143,7 +160,7 @@ fun PlayerControlEdgeHandle(
                 Icon(
                     imageVector = Icons.Rounded.ChevronLeft,
                     contentDescription = "Open More Controls",
-                    tint = Color.White.copy(alpha = 0.9f),
+                    tint = iconTint,
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -207,7 +224,10 @@ fun PlayerControlGridDrawer(
     onOpenEqualizer: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onCaptureScreenshot: () -> Unit,
-    onOpenCast: () -> Unit
+    onOpenCast: () -> Unit,
+    onOpenVideoFilters: () -> Unit = {},
+    onOpenSyncplay: () -> Unit = {},
+    onDownloadStream: () -> Unit = {}
 ) {
     val showRotOv by AppSettings.showScreenRotationOverlay.collectAsState()
     val showAspectOv by AppSettings.showAspectRatioOverlay.collectAsState()
@@ -242,8 +262,11 @@ fun PlayerControlGridDrawer(
         GridDrawerTileItem("Background\nPlay", Icons.Rounded.Headphones, bgPlaybackEnabled) { onToggleBackgroundPlay() },
         GridDrawerTileItem("Ambience\nMode", Icons.Rounded.AutoAwesome, ambientEnabled) { onToggleAmbient() },
         GridDrawerTileItem("Equalizer", Icons.Rounded.GraphicEq, false) { onDismiss(); onOpenEqualizer() },
+        GridDrawerTileItem("Video\nFilters", Icons.Rounded.Tune, false) { onDismiss(); onOpenVideoFilters() },
+        GridDrawerTileItem("Syncplay", Icons.Rounded.Cast, false) { onDismiss(); onOpenSyncplay() },
         GridDrawerTileItem("Sleep Timer", Icons.Rounded.Bedtime, sleepTimerRemainingMs > 0L) { onDismiss(); onOpenSleepTimer() },
         GridDrawerTileItem("Screenshot", Icons.Rounded.CameraAlt, false) { onDismiss(); onCaptureScreenshot() },
+        GridDrawerTileItem("Download\nStream", Icons.Rounded.Download, false) { onDismiss(); onDownloadStream() },
         GridDrawerTileItem("Cast", Icons.Rounded.Cast, false) { onDismiss(); onOpenCast() }
     )
 
@@ -269,8 +292,9 @@ fun PlayerControlGridDrawer(
                 shadowElevation = 18.dp,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .width(342.dp)
+                    .width(356.dp)
                     .fillMaxHeight()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
                     .padding(vertical = 8.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -315,61 +339,69 @@ fun PlayerControlGridDrawer(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                            val gap = 8.dp
-                            val tileW = ((maxWidth - gap * 2f) / 3f).coerceAtLeast(80.dp)
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(gap),
-                                verticalArrangement = Arrangement.spacedBy(gap),
-                                maxItemsInEachRow = 3
-                            ) {
-                                tiles.forEach { tile ->
-                                    Surface(
-                                        onClick = tile.onClick,
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = if (tile.active) accent.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.10f),
-                                        border = BorderStroke(
-                                            width = if (tile.active) 1.2.dp else 0.7.dp,
-                                            color = if (tile.active) accent else Color.White.copy(alpha = 0.14f)
-                                        ),
-                                        modifier = Modifier
-                                            .width(tileW)
-                                            .height(86.dp)
-                                    ) {
-                                        Box(modifier = Modifier.fillMaxSize().padding(7.dp)) {
-                                            if (tile.badge.isNotBlank()) {
-                                                Text(
-                                                    text = tile.badge,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontSize = 9.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (tile.active) accent else Color.White.copy(alpha = 0.75f),
-                                                    modifier = Modifier.align(Alignment.TopEnd)
-                                                )
-                                            }
-                                            Column(
-                                                modifier = Modifier.align(Alignment.Center),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = tile.icon,
-                                                    contentDescription = tile.label.replace("\n", " "),
-                                                    tint = if (tile.active) accent else Color.White,
-                                                    modifier = Modifier.size(21.dp)
-                                                )
-                                                Text(
-                                                    text = tile.label,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = Color.White,
-                                                    maxLines = 2,
-                                                    lineHeight = 13.sp,
-                                                    textAlign = TextAlign.Center,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
+                        val gap = 8.dp
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(gap)
+                        ) {
+                            tiles.chunked(3).forEach { rowTiles ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(gap)
+                                ) {
+                                    rowTiles.forEach { tile ->
+                                        Surface(
+                                            onClick = tile.onClick,
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = if (tile.active) accent.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.10f),
+                                            border = BorderStroke(
+                                                width = if (tile.active) 1.2.dp else 0.7.dp,
+                                                color = if (tile.active) accent else Color.White.copy(alpha = 0.14f)
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(74.dp)
+                                        ) {
+                                            Box(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                                if (tile.badge.isNotBlank()) {
+                                                    Text(
+                                                        text = tile.badge,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (tile.active) accent else Color.White.copy(alpha = 0.75f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.align(Alignment.TopEnd)
+                                                    )
+                                                }
+                                                Column(
+                                                    modifier = Modifier.align(Alignment.Center),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = tile.icon,
+                                                        contentDescription = tile.label.replace("\n", " "),
+                                                        tint = if (tile.active) accent else Color.White,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                    Text(
+                                                        text = tile.label,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontSize = 11.sp,
+                                                        color = Color.White,
+                                                        maxLines = 2,
+                                                        lineHeight = 13.sp,
+                                                        textAlign = TextAlign.Center,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
                                             }
                                         }
+                                    }
+                                    repeat(3 - rowTiles.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
@@ -441,6 +473,60 @@ private fun GridDrawerSwitchRow(
 }
 
 /**
+ * Animated 3-arrow sequencing indicator for double-tap seek feedback (MPVX style).
+ */
+@Composable
+fun DoubleTapSeekTriangles(
+    isForward: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val animationDuration = 650L
+    val stepDuration = (animationDuration / 4).toInt()
+
+    val alpha1 = remember { Animatable(0.2f) }
+    val alpha2 = remember { Animatable(0.2f) }
+    val alpha3 = remember { Animatable(0.2f) }
+    val tweenIn = remember(stepDuration) { tween<Float>(stepDuration) }
+    val tweenOut = remember(stepDuration) { tween<Float>(stepDuration) }
+
+    LaunchedEffect(animationDuration) {
+        while (isActive) {
+            alpha1.animateTo(1f, animationSpec = tweenIn)
+            alpha2.animateTo(1f, animationSpec = tweenIn)
+            alpha3.animateTo(1f, animationSpec = tweenIn)
+            alpha1.animateTo(0.2f, animationSpec = tweenOut)
+            alpha2.animateTo(0.2f, animationSpec = tweenOut)
+            alpha3.animateTo(0.2f, animationSpec = tweenOut)
+        }
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy((-4).dp),
+        modifier = if (isForward) modifier else modifier.scale(scaleX = -1f, scaleY = 1f)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.PlayArrow,
+            contentDescription = null,
+            modifier = Modifier.size(26.dp).graphicsLayer { alpha = alpha1.value },
+            tint = Color.White
+        )
+        Icon(
+            imageVector = Icons.Rounded.PlayArrow,
+            contentDescription = null,
+            modifier = Modifier.size(26.dp).graphicsLayer { alpha = alpha2.value },
+            tint = Color.White
+        )
+        Icon(
+            imageVector = Icons.Rounded.PlayArrow,
+            contentDescription = null,
+            modifier = Modifier.size(26.dp).graphicsLayer { alpha = alpha3.value },
+            tint = Color.White
+        )
+    }
+}
+
+/**
  * Circular semi-transparent arc ripple displayed on Left/Right double-tap seeks (`-10s` / `+20s`).
  */
 @Composable
@@ -460,17 +546,44 @@ fun DoubleTapSeekArcOverlay(
             .fillMaxHeight()
             .fillMaxWidth(0.42f)
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.14f)),
+            .background(Color.White.copy(alpha = 0.16f)),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                imageVector = if (isLeft) Icons.Rounded.Replay10 else Icons.Rounded.Forward10,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(44.dp)
+            DoubleTapSeekTriangles(isForward = !isLeft)
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = if (isLeft) "-${accumulatedSec}s" else "+${accumulatedSec}s",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.White
             )
-            Spacer(modifier = Modifier.height(4.dp))
+        }
+    }
+}
+
+/**
+ * Compact floating skip pill displayed when double-tap ripple arcs are disabled (`showSeekRipple = false`).
+ */
+@Composable
+fun DoubleTapCompactSeekPill(
+    side: String,
+    accumulatedSec: Int,
+    modifier: Modifier = Modifier
+) {
+    val isLeft = side == "LEFT"
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = Color.Black.copy(alpha = 0.78f),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            DoubleTapSeekTriangles(isForward = !isLeft)
             Text(
                 text = if (isLeft) "-${accumulatedSec}s" else "+${accumulatedSec}s",
                 style = MaterialTheme.typography.titleMedium,

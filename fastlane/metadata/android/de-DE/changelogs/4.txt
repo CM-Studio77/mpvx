@@ -1,0 +1,6 @@
+Neu in v1.1.0:
+- Untertitel-Wörterbuch: Wörter antippen, Lernkarten speichern & SRT/VTT batch-übersetzen
+- Watch Party: Syncplay Live-Chat, Reaktionen & QR-Einladungen
+- Musik & Auto: Weicher 0-8s Audio-Crossfade & Fahrmodus
+- Hörbücher: Tempo-Speicher pro Buch & Lesezeichen
+- Schutz & Sync: Decoy-Tresor-PIN, AES-256-Backup, WebDAV & Ordnerprofile

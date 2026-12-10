@@ -54,9 +54,9 @@ import com.sigpwned.chardet4j.io.DecodedInputStreamReader;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStreamWriter;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -117,12 +117,13 @@ public class Utils {
     }
 
     public static boolean fileExists(final Context context, final Uri uri) {
+        if (context == null || uri == null) {
+            return false;
+        }
         final String scheme = uri.getScheme();
         if (ContentResolver.SCHEME_CONTENT.equals(scheme)) {
-            try {
-                final InputStream inputStream = context.getContentResolver().openInputStream(uri);
-                inputStream.close();
-                return true;
+            try (InputStream inputStream = context.getContentResolver().openInputStream(uri)) {
+                return inputStream != null;
             } catch (Exception e) {
                 return false;
             }
@@ -132,6 +133,9 @@ public class Utils {
                 path = uri.getPath();
             } else {
                 path = uri.toString();
+            }
+            if (path == null || path.isEmpty()) {
+                return false;
             }
             final File file = new File(path);
             return file.exists();
@@ -176,10 +180,12 @@ public class Utils {
     }
 
     public static boolean isVolumeMax(final AudioManager audioManager) {
+        if (audioManager == null) return false;
         return audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) == audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
     }
 
     public static boolean isVolumeMin(final AudioManager audioManager) {
+        if (audioManager == null) return false;
         int min = Build.VERSION.SDK_INT >= 28 ? audioManager.getStreamMinVolume(AudioManager.STREAM_MUSIC) : 0;
         return audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) == min;
     }
@@ -301,6 +307,9 @@ public class Utils {
     }
 
     public static boolean isDeletable(final Context context, final Uri uri) {
+        if (context == null || uri == null) {
+            return false;
+        }
         try {
             if (ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
                 try (Cursor cursor = context.getContentResolver().query(uri, new String[]{DocumentsContract.Document.COLUMN_FLAGS}, null, null, null)) {
@@ -320,7 +329,11 @@ public class Utils {
                         return false;
                     }
                 }
-                final File file = new File(uri.getSchemeSpecificPart());
+                final String ssp = uri.getSchemeSpecificPart();
+                if (ssp == null || ssp.isEmpty()) {
+                    return false;
+                }
+                final File file = new File(ssp);
                 return file.canWrite();
             }
         } catch (Exception e) {
@@ -386,50 +399,104 @@ public class Utils {
         } catch (Exception ignored) {}
 
         // Strategy 2: Query MediaStore DATA column
-        try (android.database.Cursor cursor = context.getContentResolver().query(
-                uri, new String[]{android.provider.MediaStore.MediaColumns.DATA}, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                int col = cursor.getColumnIndex(android.provider.MediaStore.MediaColumns.DATA);
-                if (col != -1) {
-                    String data = cursor.getString(col);
-                    if (data != null && !data.isEmpty() && new java.io.File(data).canRead()) {
-                        return data;
+        final Context resolverCtx = context != null
+                ? (context.getApplicationContext() != null ? context.getApplicationContext() : context)
+                : null;
+        if (resolverCtx != null) {
+            try (android.database.Cursor cursor = resolverCtx.getContentResolver().query(
+                    uri, new String[]{android.provider.MediaStore.MediaColumns.DATA}, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    int col = cursor.getColumnIndex(android.provider.MediaStore.MediaColumns.DATA);
+                    if (col != -1) {
+                        String data = cursor.getString(col);
+                        if (data != null && !data.isEmpty() && new java.io.File(data).canRead()) {
+                            return data;
+                        }
                     }
                 }
-            }
-        } catch (Exception ignored) {}
+            } catch (Exception ignored) {}
 
-        // Strategy 3: Open file descriptor and pass as fd:// for native libmpv
-        try {
-            android.os.ParcelFileDescriptor pfd = context.getContentResolver().openFileDescriptor(uri, "r");
-            if (pfd != null) {
-                int fd = pfd.detachFd();
-                return "fd://" + fd;
+            // Strategy 3: Open file descriptor and pass as fd:// for native libmpv
+            try {
+                android.os.ParcelFileDescriptor pfd = resolverCtx.getContentResolver().openFileDescriptor(uri, "r");
+                if (pfd != null) {
+                    int fd = pfd.detachFd();
+                    return "fd://" + fd;
+                }
+            } catch (Exception e) {
+                log("resolvePlayableUriForMpv fallback failed: " + e);
             }
-        } catch (Exception e) {
-            log("resolvePlayableUriForMpv fallback failed: " + e);
         }
 
         return uri.toString();
     }
 
+    /**
+     * Parses a `"fd://N"` URI into a non-negative file descriptor, or returns `-1` if invalid.
+     */
+    public static int parseDetachedFd(final String uriOrPath) {
+        if (uriOrPath == null) {
+            return -1;
+        }
+        final String trimmed = uriOrPath.trim();
+        if (trimmed.length() <= 5 || !trimmed.regionMatches(true, 0, "fd://", 0, 5)) {
+            return -1;
+        }
+        final String digits = trimmed.substring(5);
+        for (int i = 0; i < digits.length(); i++) {
+            final char c = digits.charAt(i);
+            if (c < '0' || c > '9') {
+                return -1;
+            }
+        }
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException ignored) {
+            return -1;
+        }
+    }
+
+    /**
+     * Reclaims a detached `"fd://N"` file descriptor if an MPV load/init step aborts before native ownership.
+     */
+    public static boolean closeDetachedFdIfNeeded(final String uriOrPath) {
+        final int fd = parseDetachedFd(uriOrPath);
+        if (fd < 0) {
+            return false;
+        }
+        try (android.os.ParcelFileDescriptor pfd = android.os.ParcelFileDescriptor.adoptFd(fd)) {
+            return pfd != null;
+        } catch (Throwable t) {
+            log("closeDetachedFdIfNeeded failed for fd=" + fd + ": " + t);
+            return false;
+        }
+    }
+
     public static boolean isTvBox(Context context) {
+        if (context == null) {
+            return false;
+        }
         if (Showcase.on(context, Showcase.PREF_TV)) {
             return true;
         }
         final PackageManager pm = context.getPackageManager();
 
         UiModeManager uiModeManager = (UiModeManager) context.getSystemService(UI_MODE_SERVICE);
-        if (uiModeManager.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION) {
+        if (uiModeManager != null && uiModeManager.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION) {
             return true;
         }
 
+        if (pm == null) {
+            return false;
+        }
+
+        final boolean hasSaf = hasSAFChooser(pm);
         if (pm.hasSystemFeature(FEATURE_FIRE_TV)) {
             return true;
         }
 
         // no Files app (DocumentsUI) means a box, though some boxes ship a stub
-        if (!hasSAFChooser(pm)) {
+        if (!hasSaf) {
             return true;
         }
 
@@ -453,6 +520,9 @@ public class Utils {
     }
 
     public static boolean hasSAFChooser(final PackageManager pm) {
+        if (pm == null) {
+            return false;
+        }
         final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("video/*");
@@ -472,36 +542,32 @@ public class Utils {
     // keepCopy: write a copy even if already UTF-8, and return null on failure
     public static Uri convertInputStreamToUTF(Context context, Uri subtitleUri, InputStream inputStream,
                                               boolean keepCopy) {
+        if (context == null || subtitleUri == null || inputStream == null) {
+            return keepCopy ? null : subtitleUri;
+        }
+        File createdFile = null;
         try {
             DecodedInputStreamReader decodedInputStreamReader = Chardet.decode(inputStream, StandardCharsets.UTF_8);
             Charset charset = decodedInputStreamReader.charset();
             if (keepCopy || !StandardCharsets.UTF_8.equals(charset)) {
                 // named after the subtitle; a content URI's last segment can be a row id
                 final File file = SubtitleFiles.fileFor(context, subtitleUri, null);
-                final BufferedReader bufferedReader = new BufferedReader(decodedInputStreamReader);
-                final BufferedWriter bufferedWriter = new BufferedWriter(new FileWriter(file));
-                char[] buffer = new char[512];
-                int num;
-                int pass = 0;
-                boolean success = true;
-                while ((num = bufferedReader.read(buffer)) != -1) {
-                    bufferedWriter.write(buffer, 0, num);
-                    pass++;
-                    if (pass * 512 > 2_000_000) {
-                        success = false;
-                        break;
-                    }
-                }
-                bufferedWriter.close();
-                bufferedReader.close();
-                if (success) {
+                createdFile = file;
+                if (writeDecodedReaderToUtf8File(decodedInputStreamReader, file, 2_000_000)) {
                     subtitleUri = Uri.fromFile(file);
                 } else {
+                    if (file.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        file.delete();
+                    }
                     subtitleUri = null;
                 }
             }
-        } catch (IOException e) {
-            e.printStackTrace();
+        } catch (Throwable t) {
+            if (createdFile != null && createdFile.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                createdFile.delete();
+            }
             if (keepCopy) {
                 return null;
             }
@@ -509,8 +575,66 @@ public class Utils {
         return subtitleUri;
     }
 
+    static boolean writeStreamAsUtf8File(final InputStream inputStream, final File file, final int maxChars) {
+        if (inputStream == null || file == null) {
+            return false;
+        }
+        try (DecodedInputStreamReader decodedReader = Chardet.decode(inputStream, StandardCharsets.UTF_8)) {
+            return writeDecodedReaderToUtf8File(decodedReader, file, maxChars);
+        } catch (Throwable t) {
+            if (file.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+            return false;
+        }
+    }
+
+    private static boolean writeDecodedReaderToUtf8File(final java.io.Reader reader, final File file, final int maxChars)
+            throws IOException {
+        final File parent = file.getParentFile();
+        if (parent != null && !parent.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            parent.mkdirs();
+        }
+        boolean success = true;
+        try (BufferedReader bufferedReader = new BufferedReader(reader);
+             BufferedWriter bufferedWriter = new BufferedWriter(
+                     new OutputStreamWriter(new java.io.FileOutputStream(file), StandardCharsets.UTF_8))) {
+            char[] buffer = new char[512];
+            int num;
+            long totalChars = 0L;
+            while ((num = bufferedReader.read(buffer)) != -1) {
+                bufferedWriter.write(buffer, 0, num);
+                totalChars += num;
+                if (totalChars > maxChars) {
+                    success = false;
+                    break;
+                }
+            }
+            bufferedWriter.flush();
+        } catch (Throwable t) {
+            if (file.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+            throw t;
+        }
+        if (!success && file.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
+        }
+        return success;
+    }
+
     public static boolean isPiPSupported(Context context) {
+        if (context == null) {
+            return false;
+        }
         PackageManager packageManager = context.getPackageManager();
+        if (packageManager == null) {
+            return false;
+        }
         if (BuildConfig.FLAVOR_distribution.equals("amazon") && packageManager.hasSystemFeature(FEATURE_FIRE_TV)) {
             return false;
         }
@@ -528,11 +652,14 @@ public class Utils {
     }
 
     public static boolean isProgressiveContainerUri(final Uri uri) {
+        if (uri == null) {
+            return false;
+        }
         String path = uri.getPath();
         if (path == null) {
             return false;
         }
-        path = path.toLowerCase();
+        path = path.toLowerCase(Locale.ROOT);
         for (String extension : supportedExtensionsVideo) {
             if (path.endsWith(extension)) {
                 return true;
@@ -556,13 +683,19 @@ public class Utils {
     }
 
     public static ComponentName getSystemComponent(Context context, Intent intent) {
+        if (context == null || intent == null || context.getPackageManager() == null) {
+            return null;
+        }
         List<ResolveInfo> resolveInfos = context.getPackageManager().queryIntentActivities(intent, 0);
-        if (resolveInfos.size() < 2) {
+        if (resolveInfos == null || resolveInfos.size() < 2) {
             return null;
         }
         int systemCount = 0;
         ComponentName componentName = null;
         for (ResolveInfo resolveInfo : resolveInfos) {
+            if (resolveInfo == null || resolveInfo.activityInfo == null || resolveInfo.activityInfo.applicationInfo == null) {
+                continue;
+            }
             int flags = resolveInfo.activityInfo.applicationInfo.flags;
             boolean system = (flags & ApplicationInfo.FLAG_SYSTEM) != 0;
             if (system) {
@@ -581,7 +714,7 @@ public class Utils {
     }
 
     public static boolean isTablet(Context context) {
-        return context.getResources().getConfiguration().smallestScreenWidthDp >= 720;
+        return context != null && context.getResources().getConfiguration().smallestScreenWidthDp >= 720;
     }
 
     public static <K, V> void orderByValue(LinkedHashMap<K, V> m, final Comparator<? super V> c) {
@@ -595,7 +728,13 @@ public class Utils {
 
     @RequiresApi(api = Build.VERSION_CODES.R)
     public static void scanMediaStorage(Context context) {
+        if (context == null) {
+            return;
+        }
         StorageManager storageManager = (StorageManager) context.getSystemService(Context.STORAGE_SERVICE);
+        if (storageManager == null) {
+            return;
+        }
         List<StorageVolume> storageVolumes = storageManager.getStorageVolumes();
         List<String> storagePaths = new ArrayList<>();
         for (StorageVolume volume : storageVolumes) {
@@ -604,14 +743,19 @@ public class Utils {
                 storagePaths.add(directory.getAbsolutePath());
             }
         }
-        MediaScannerConnection.scanFile(context, storagePaths.toArray(new String[0]), new String[]{"*/*"}, null);
+        if (!storagePaths.isEmpty()) {
+            MediaScannerConnection.scanFile(context, storagePaths.toArray(new String[0]), new String[]{"*/*"}, null);
+        }
     }
 
     public static double getFrameRate(Context context, Uri videoUri) {
+        if (context == null || videoUri == null) {
+            return Format.NO_VALUE;
+        }
         MediaExtractor mediaExtractor = new MediaExtractor();
         ArrayList<Long> timestamps = new ArrayList<>();
         double frameRate = Format.NO_VALUE;
-        int ignoreSamples = 30;
+        final int ignoreSamples = 30;
         try {
             mediaExtractor.setDataSource(context, videoUri, null);
             for (int i = 0; i < mediaExtractor.getTrackCount(); i++) {
@@ -630,34 +774,53 @@ public class Utils {
                     break;
                 }
             }
-            Collections.sort(timestamps);
-            long totalFrameDuration = 0;
-            for (int i = 1; i < (timestamps.size() - ignoreSamples); i++) {
-                totalFrameDuration += (timestamps.get(i) - timestamps.get(i - 1));
-            }
-            if (timestamps.size() > 1) {
-                double averageFrameDuration = (double) totalFrameDuration / (timestamps.size() - ignoreSamples - 1);
-                frameRate = 1_000_000.0 / averageFrameDuration;
-                if (frameRate > 23.95 && frameRate < 23.988) {
-                    frameRate = 24000.0 / 1001.0;
-                } else if (frameRate > 23.988 && frameRate < 24.1) {
-                    frameRate = 24.0;
-                } else if (frameRate > 24.9 && frameRate < 25.1) {
-                    frameRate = 25.0;
-                } else if (frameRate > 29.95 && frameRate < 29.985) {
-                    frameRate = 30000.0 / 1001.0;
-                } else if (frameRate > 29.985 && frameRate < 30.1) {
-                    frameRate = 30.0;
-                } else if (frameRate > 49.9f && frameRate < 50.1) {
-                    frameRate = 50.0;
-                } else if (frameRate > 59.9f && frameRate < 59.97) {
-                    frameRate = 60000.0 / 1001.0;
-                }
-            }
+            frameRate = computeFrameRateFromTimestamps(timestamps);
         } catch (Exception e) {
             Log.w(TAG, e);
         } finally {
             mediaExtractor.release();
+        }
+        return frameRate;
+    }
+
+    public static double computeFrameRateFromTimestamps(final List<Long> rawTimestamps) {
+        if (rawTimestamps == null || rawTimestamps.size() < 2) {
+            return Format.NO_VALUE;
+        }
+        final ArrayList<Long> timestamps = new ArrayList<>(rawTimestamps);
+        Collections.sort(timestamps);
+        final int ignoreSamples = timestamps.size() > 35 ? 30 : 0;
+        final int usableEnd = timestamps.size() - ignoreSamples;
+        final int intervals = usableEnd - 1;
+        if (intervals <= 0) {
+            return Format.NO_VALUE;
+        }
+        long totalFrameDuration = 0L;
+        for (int i = 1; i < usableEnd; i++) {
+            totalFrameDuration += Math.max(0L, timestamps.get(i) - timestamps.get(i - 1));
+        }
+        if (totalFrameDuration <= 0L) {
+            return Format.NO_VALUE;
+        }
+        final double averageFrameDuration = (double) totalFrameDuration / intervals;
+        if (averageFrameDuration <= 0.0) {
+            return Format.NO_VALUE;
+        }
+        double frameRate = 1_000_000.0 / averageFrameDuration;
+        if (frameRate > 23.95 && frameRate < 23.988) {
+            frameRate = 24000.0 / 1001.0;
+        } else if (frameRate > 23.988 && frameRate < 24.1) {
+            frameRate = 24.0;
+        } else if (frameRate > 24.9 && frameRate < 25.1) {
+            frameRate = 25.0;
+        } else if (frameRate > 29.95 && frameRate < 29.985) {
+            frameRate = 30000.0 / 1001.0;
+        } else if (frameRate > 29.985 && frameRate < 30.1) {
+            frameRate = 30.0;
+        } else if (frameRate > 49.9f && frameRate < 50.1) {
+            frameRate = 50.0;
+        } else if (frameRate > 59.9f && frameRate < 59.97) {
+            frameRate = 60000.0 / 1001.0;
         }
         return frameRate;
     }

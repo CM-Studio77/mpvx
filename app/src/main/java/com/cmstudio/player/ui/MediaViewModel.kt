@@ -14,6 +14,7 @@ import com.cmstudio.player.ui.model.MediaFolderItem
 import com.cmstudio.player.ui.model.MediaVideoItem
 import com.cmstudio.player.ui.model.WatchStreakGoal
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,6 +59,8 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+    private var loadJob: Job? = null
+
     init {
         loadMedia()
         viewModelScope.launch {
@@ -70,10 +73,30 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        viewModelScope.launch {
+            com.cmstudio.player.net.StreamThumbnailStore.revision.collect { rev ->
+                if (rev > 0L) {
+                    val app = getApplication<Application>()
+                    val updated = _continueWatching.value.map { item ->
+                        val scheme = item.uri.scheme?.lowercase().orEmpty()
+                        if (scheme in setOf("http", "https", "rtsp", "rtmp", "udp", "rtp")) {
+                            val newThumb = com.cmstudio.player.net.StreamThumbnailStore.resolveThumbnailUri(app, item.uri)
+                            if (newThumb != item.thumbnailUri) item.copy(thumbnailUri = newThumb) else item
+                        } else {
+                            item
+                        }
+                    }
+                    if (updated != _continueWatching.value) {
+                        _continueWatching.value = updated
+                    }
+                }
+            }
+        }
     }
 
     fun loadMedia() {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             _isLoading.value = true
             val app = getApplication<Application>()
             val excludedFolders = AppSettings.excludedFolders.value
@@ -184,7 +207,7 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
                     includeHidden = showHiddenFolders,
                     historyByUri = historyByUri,
                     historyByFileName = historyByFileName
-                ).filterNot { it.id in existingIds }
+                ).distinctBy { it.id }.filterNot { it.id in existingIds }
 
                 val visibleItems = (allItems + audioExtras + safExtras).filter { item ->
                     val inVault = item.id in vaultUris
@@ -195,7 +218,7 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     val hiddenDotFolder = !showHiddenFolders && isDotHiddenItem(item)
                     !inVault && !inExcluded && !hiddenDotFolder
-                }
+                }.distinctBy { it.id }
 
                 val recent = visibleItems.sortedByDescending { it.dateAddedTimestamp }
 
@@ -225,17 +248,34 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
                                 .takeIf { it.isNotEmpty() }
                                 ?.let { visibleByFileName[it] }
                         local ?: if (entry.durationMs > 0L || entry.positionMs > 0L) {
+                            val resolvedTitle = com.cmstudio.player.net.StreamTitleResolver.resolveBestTitle(
+                                explicitTitle = entry.title.takeUnless {
+                                    com.cmstudio.player.net.StreamTitleResolver.isOpaqueStreamToken(it)
+                                },
+                                uriString = key,
+                                contentDisposition = null,
+                                fallback = "Video"
+                            )
+                            val sourceLabel = if (entry.isNetwork) {
+                                com.cmstudio.player.net.StreamTitleResolver.safeSourceLabel(key, null)
+                            } else {
+                                "Local File"
+                            }
                             MediaVideoItem(
                                 id = entry.uri.toString(),
-                                title = entry.title,
+                                title = resolvedTitle,
                                 uri = entry.uri,
                                 durationText = if (entry.durationMs > 0L) formatDuration(entry.durationMs) else formatDuration(entry.positionMs),
                                 remainingText = if (entry.durationMs > entry.positionMs) "${formatDuration(entry.durationMs - entry.positionMs)} left" else "",
                                 progress = entry.progress,
-                                sizeText = if (entry.isNetwork) "Network Stream" else "Local File",
+                                sizeText = sourceLabel,
                                 dateModifiedText = formatDate(entry.lastPlayedAtMs),
-                                sourceTag = if (entry.isNetwork) "Stream" else "Local File",
-                                thumbnailUri = if (entry.isNetwork) null else entry.uri,
+                                sourceTag = if (entry.isNetwork) sourceLabel else "Local File",
+                                thumbnailUri = if (entry.isNetwork) {
+                                    com.cmstudio.player.net.StreamThumbnailStore.resolveThumbnailUri(app, entry.uri)
+                                } else {
+                                    entry.uri
+                                },
                                 durationMs = entry.durationMs,
                                 modifiedTimestamp = entry.lastPlayedAtMs,
                                 dateAddedTimestamp = entry.lastPlayedAtMs,
@@ -471,7 +511,14 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun formatDate(epochMs: Long): String {
         if (epochMs <= 0L) return ""
-        return SimpleDateFormat("MMM d, yyyy", Locale.US).format(Date(epochMs))
+        val fmt = dateFormatThreadLocal.get() ?: SimpleDateFormat("MMM d, yyyy", Locale.US)
+        return fmt.format(Date(epochMs))
+    }
+
+    companion object {
+        private val dateFormatThreadLocal = ThreadLocal.withInitial {
+            SimpleDateFormat("MMM d, yyyy", Locale.US)
+        }
     }
 
     private fun isDotHiddenItem(item: MediaVideoItem): Boolean {

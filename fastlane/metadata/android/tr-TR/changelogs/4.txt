@@ -1,0 +1,6 @@
+v1.1.0 Yenilikleri:
+- Altyazı Öğrenme: Kelime dokunmatik sözlük, kelime kartları ve toplu SRT/VTT çevirisi
+- Syncplay: Canlı oda sohbeti, tepkiler ve QR davet linki
+- Müzik ve Araç: 0-8 sn crossfade geçişi ve Sürüş Modu
+- Sesli Kitap: Kitaba özel hız hafızası ve zaman damgalı yer imleri
+- Gizlilik: Decoy Kasa PIN, AES-256 yedekleme, WebDAV senkronizasyonu ve klasör profilleri

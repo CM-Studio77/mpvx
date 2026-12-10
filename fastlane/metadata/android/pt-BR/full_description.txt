@@ -1,0 +1,22 @@
+MPVX: Player de Vídeo 4K HDR une AndroidX Media3 ExoPlayer e libmpv nativo em um reprodutor de vídeo 4K UHD, MKV, streaming em rede e estúdio musical sem anúncios para Android e Android TV.
+
+REPRODUÇÃO DUAL-ENGINE 4K HDR
+- Alternância Inteligente: Media3 ExoPlayer (HDR10+, Dolby Vision, AV1 dav1d, HEVC) e libmpv (gpu-next, Vulkan, shaders Anime4K e mpv.conf).
+- Todos os Formatos: MKV, MP4, AVI, MOV, WebM, TS, FLAC, ALAC e Opus.
+- Controles Avançados: HUD personalizável, gestos de brilho/volume, PiP, loop A-B, avanço quadro a quadro e Cast/TV.
+
+LEGENDAS IA, DICIONÁRIO E TRADUTOR EM LOTE
+- Suporte completo a ASS/SSA (libass), SRT, WebVTT, PGS e legendas duplas.
+- Toque em qualquer palavra da legenda para ver a tradução e salvar flashcards de vocabulário.
+- Tradução ao vivo e em lote de arquivos .srt e .vtt.
+
+TORRENT, NAS, JELLYFIN E SYNCPLAY
+- Streaming Magnet & Torrent: reproduza links magnet e arquivos .torrent fornecidos pelo usuário sem esperar o download completo.
+- Servidores e Rede: SMB, FTP, SFTP, WebDAV, Jellyfin, Emby, Navidrome, Audiobookshelf e IPTV M3U.
+- Syncplay Watch Party: assista em sincronia com chat na sala, reações rápidas e convite por QR Code.
+
+MÚSICA HI-RES, MODO DIREÇÃO E COFRE PRIVADO
+- Crossfade suave (0-8s), Modo Direção sem distrações, equalizador de 10 bandas e favoritos de audiolivros.
+- Cofre Privado com biometria/PIN + PIN Isca (Decoy), perfis automáticos por pasta e backup criptografado AES-256 / WebDAV. Sem anúncios e sem coleta de dados.
+
+AVISO: O MPVX Player é apenas um reprodutor para arquivos locais, servidores e links do usuário, sem hospedar nenhum conteúdo.

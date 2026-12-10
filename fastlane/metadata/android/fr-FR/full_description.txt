@@ -1,0 +1,22 @@
+MPVX : Lecteur Vidéo 4K HDR associe Media3 ExoPlayer et libmpv natif dans un lecteur vidéo 4K HDR, lecteur MKV, client réseau et studio audio Hi-Res sans publicité pour Android et Android TV.
+
+MOTEUR DOUBLE 4K UHD & HDR
+- Bascule Intelligente : Media3 ExoPlayer (HDR10+, Dolby Vision, AV1 dav1d, HEVC) et libmpv (gpu-next, Vulkan, shaders Anime4K, mpv.conf).
+- Tous Formats : MKV, MP4, MOV, AVI, WebM, TS, FLAC, ALAC et Opus.
+- Contrôles Avancés : HUD personnalisable, gestes tactiles, PiP, boucle A-B, image par image et Cast/TV.
+
+SOUS-TITRES IA, DICTIONNAIRE & TRADUCTEUR SRT/VTT
+- Prise en charge complète ASS/SSA (libass), SRT, WebVTT, PGS et doubles sous-titres.
+- Touchez n'importe quel mot d'un sous-titre pour consulter sa définition et l'enregistrer en carte mémoire.
+- Traduction en direct ou par lot de fichiers .srt/.vtt complets.
+
+TORRENT, NAS, JELLYFIN & WATCH PARTY
+- Lecture progressive de liens magnet et fichiers .torrent fournis par l'utilisateur.
+- Serveurs Réseau : SMB, FTP, SFTP, WebDAV, Jellyfin, Emby, Navidrome, Audiobookshelf et M3U/IPTV.
+- Syncplay Watch Party avec chat en direct, réactions rapides et invitations par QR Code.
+
+MUSIQUE HI-RES, MODE CONDUITE & COFFRE PRIVÉ
+- Fondu enchaîné audio (0-8s), Mode Conduite haute lisibilité, égaliseur 10 bandes et signets de livres audio.
+- Coffre Vidéo Privé par PIN/biométrie + PIN Leurre (Decoy), profils par dossier et sauvegarde chiffrée AES-256 / WebDAV sans pub ni pistage.
+
+AVERTISSEMENT : MPVX Player est uniquement un lecteur multimédia pour vos fichiers locaux, serveurs et liens personnels.

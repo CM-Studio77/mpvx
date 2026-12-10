@@ -6,8 +6,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
@@ -15,6 +17,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,14 +28,23 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -40,10 +52,14 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -57,11 +73,14 @@ import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lan
@@ -75,6 +94,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Star
@@ -91,6 +111,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -106,6 +127,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -113,27 +135,41 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.cmstudio.player.PlaybackHistoryEntry
+import com.cmstudio.player.net.StreamThumbnailStore
+import com.cmstudio.player.net.StreamTitleResolver
+import com.cmstudio.player.ui.library.CleanHomeScreen
 import com.cmstudio.player.ui.library.LibraryScreen
 import com.cmstudio.player.ui.model.MediaFolderItem
 import com.cmstudio.player.ui.model.MediaVideoItem
@@ -145,11 +181,22 @@ import com.cmstudio.player.ui.music.AudioPlayerManager
 import com.cmstudio.player.ui.music.FourArtMosaicBox
 import com.cmstudio.player.ui.music.FullNowPlayingContent
 import com.cmstudio.player.ui.music.MusicScreen
+import com.cmstudio.player.syncplay.SyncplayManager
 import com.cmstudio.player.ui.network.NetworkBrowseResult
 import com.cmstudio.player.ui.network.NetworkBrowserClient
 import com.cmstudio.player.ui.network.NetworkConnectionTestResult
+import com.cmstudio.player.ui.network.SyncplayPanel
+import com.cmstudio.player.download.StreamDownloadManager
 import com.cmstudio.player.ui.servers.MediaServerKind
 import com.cmstudio.player.ui.servers.MediaServerTabContent
+import com.cmstudio.player.ui.servers.TorrentMagnetParser
+import com.cmstudio.player.ui.settings.ModernSettingsActivity
+import com.cmstudio.player.ui.streams.CatalogsIptvPane
+import com.cmstudio.player.ui.streams.DownloadsSheet
+import com.cmstudio.player.ui.streams.TorrentFilesSheet
+import com.cmstudio.player.ui.streams.TorrentMagnetPane
+import com.cmstudio.player.ui.streams.YtdlpStreamResolverSheet
+import com.cmstudio.player.ytdlp.YtdlpManager
 import com.cmstudio.player.ui.player.EqualizerBottomSheet
 import com.cmstudio.player.ui.player.EqualizerPresetsCatalog
 import com.cmstudio.player.ui.player.SleepTimerBottomSheet
@@ -157,26 +204,35 @@ import com.cmstudio.player.ui.theme.ElectricIndigo
 import com.cmstudio.player.ui.theme.GlassSurface
 import com.cmstudio.player.ui.theme.extendedColors
 import com.cmstudio.player.ui.vault.VaultScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
 
 enum class MainNavDestination(
     val title: String,
     val icon: ImageVector,
     val activeWidth: Dp
 ) {
+    // Core tabs follow NavTabRegistry order; server tabs are appended last.
     HOME("Home", Icons.Rounded.Home, 96.dp),
-    MUSIC("Music", Icons.Rounded.MusicNote, 96.dp),
+    LIBRARY("Library", Icons.Rounded.VideoLibrary, 104.dp),
     RECENTS("Recents", Icons.Rounded.History, 108.dp),
     PLAYLISTS("Playlists", Icons.AutoMirrored.Rounded.QueueMusic, 112.dp),
+    MUSIC("Music", Icons.Rounded.MusicNote, 96.dp),
     STREAMS("Streams", Icons.Rounded.Podcasts, 108.dp),
     NETWORK("Network", Icons.Rounded.Lan, 108.dp),
+    VAULT("Vault", Icons.Rounded.Lock, 96.dp),
     JELLYFIN("Jellyfin", Icons.Rounded.Movie, 108.dp),
     NAVIDROME("Navidrome", Icons.Rounded.LibraryMusic, 116.dp),
-    AUDIOBOOKS("Audiobooks", Icons.Rounded.Book, 120.dp),
-    VAULT("Vault", Icons.Rounded.Lock, 96.dp)
+    AUDIOBOOKS("Audiobooks", Icons.Rounded.Book, 120.dp)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -194,6 +250,8 @@ fun MainScreen(
     onVideoClick: (MediaVideoItem) -> Unit,
     onVideoQueuePlay: (MediaVideoItem, List<MediaVideoItem>) -> Unit = { v, _ -> onVideoClick(v) },
     onPlayNetworkStreamClick: (String) -> Unit = {},
+    onPlayResolvedStream: (String, String?, String?, Map<String, String>) -> Unit = { url, _, _, _ -> onPlayNetworkStreamClick(url) },
+    onPlayResolvedQueue: (List<String>, List<String>, Int) -> Unit = { urls, _, idx -> urls.getOrNull(idx)?.let(onPlayNetworkStreamClick) },
     onPlayUriWithTitle: (Uri, String?, Long) -> Unit = { uri, _, _ -> onPlayNetworkStreamClick(uri.toString()) },
     onRefreshLibrary: () -> Unit = {},
     onRemoveHistoryEntry: (Uri) -> Unit = {},
@@ -212,34 +270,114 @@ fun MainScreen(
     val mediaServers by AppSettings.mediaServers.collectAsState()
     val enabledServerTabs by AppSettings.enabledServerTabs.collectAsState()
 
-    val destinations = remember(enabledTabIds, orderedTabIds, vaultEntryHidden, mediaServers, enabledServerTabs) {
+    val destinations = remember(enabledTabIds, orderedTabIds, vaultEntryHidden, enabledServerTabs) {
         val enabledSet = enabledTabIds.toSet()
         val core = orderedTabIds.filter { it in enabledSet && !(vaultEntryHidden && it == "VAULT") }
             .mapNotNull { id -> MainNavDestination.entries.firstOrNull { it.name == id } }
         val serverDests = buildList {
-            if (mediaServers.any { it.kind == MediaServerKind.JELLYFIN } || "JELLYFIN" in enabledServerTabs) {
-                add(MainNavDestination.JELLYFIN)
-            }
-            if (mediaServers.any { it.kind == MediaServerKind.NAVIDROME } || "NAVIDROME" in enabledServerTabs) {
-                add(MainNavDestination.NAVIDROME)
-            }
-            if (mediaServers.any { it.kind == MediaServerKind.AUDIOBOOKSHELF } || "AUDIOBOOKS" in enabledServerTabs) {
-                add(MainNavDestination.AUDIOBOOKS)
-            }
+            if ("JELLYFIN" in enabledServerTabs) add(MainNavDestination.JELLYFIN)
+            if ("NAVIDROME" in enabledServerTabs) add(MainNavDestination.NAVIDROME)
+            if ("AUDIOBOOKS" in enabledServerTabs) add(MainNavDestination.AUDIOBOOKS)
         }
         (core + serverDests).ifEmpty { listOf(MainNavDestination.HOME) }
     }
 
     var selectedDestination by rememberSaveable { mutableStateOf(MainNavDestination.HOME) }
+    var requestedNetworkSubTab by rememberSaveable { mutableStateOf(0) }
+    var requestedNetworkServerKind by rememberSaveable { mutableStateOf(MediaServerKind.JELLYFIN) }
     var isExpandedMusicPlayerOpen by rememberSaveable { mutableStateOf(false) }
     var isHomeSelectionMode by remember { mutableStateOf(false) }
+    var isHomeFolderOpen by remember { mutableStateOf(false) }
+    var isPlaylistDetailOpen by remember { mutableStateOf(false) }
+    var isNetworkSubViewOpen by remember { mutableStateOf(false) }
+    var isJellyfinServerOpen by remember { mutableStateOf(false) }
+    var isNavidromeServerOpen by remember { mutableStateOf(false) }
+    var isAudiobooksServerOpen by remember { mutableStateOf(false) }
     var showStealthVaultOverlay by rememberSaveable { mutableStateOf(false) }
+    var isNavPillDragging by remember { mutableStateOf(false) }
+    var tabNavigationJob by remember { mutableStateOf<Job?>(null) }
+    val navTransitionStyle by AppSettings.navTransitionStyle.collectAsState()
+    val navAutoCollapseLabels by AppSettings.navAutoCollapseLabels.collectAsState()
+    val navPillDragEnabled by AppSettings.navPillDragEnabled.collectAsState()
+    var isNavLabelsCollapsed by remember { mutableStateOf(false) }
+
+    val isInsideSubView = when (selectedDestination) {
+        MainNavDestination.HOME -> false
+        MainNavDestination.LIBRARY -> isHomeFolderOpen
+        MainNavDestination.PLAYLISTS -> isPlaylistDetailOpen
+        MainNavDestination.NETWORK -> isNetworkSubViewOpen
+        MainNavDestination.JELLYFIN -> isJellyfinServerOpen
+        MainNavDestination.NAVIDROME -> isNavidromeServerOpen
+        MainNavDestination.AUDIOBOOKS -> isAudiobooksServerOpen
+        else -> false
+    }
 
     val pagerState = rememberPagerState(
         initialPage = destinations.indexOf(selectedDestination).coerceAtLeast(0),
         pageCount = { destinations.size }
     )
     val coroutineScope = rememberCoroutineScope()
+
+    fun navigateToDestinationIndex(targetIdx: Int) {
+        if (targetIdx !in destinations.indices) return
+        val dest = destinations[targetIdx]
+        selectedDestination = dest
+        isNavLabelsCollapsed = false
+        if (dest != MainNavDestination.HOME) {
+            isHomeSelectionMode = false
+        }
+        tabNavigationJob?.cancel()
+        tabNavigationJob = coroutineScope.launch {
+            withFrameNanos { }
+            if (navTransitionStyle == "NONE") {
+                pagerState.scrollToPage(targetIdx)
+            } else {
+                pagerState.animateScrollToPage(
+                    page = targetIdx,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                )
+            }
+        }
+    }
+
+    fun navigateToTabTarget(rawTarget: String) {
+        val parts = rawTarget.split(":", limit = 2)
+        val tabName = parts[0]
+        val kindArg = parts.getOrNull(1)?.let { kindName ->
+            MediaServerKind.entries.firstOrNull { it.name == kindName }
+        }
+        if (tabName == "VAULT" && destinations.none { it == MainNavDestination.VAULT }) {
+            showStealthVaultOverlay = true
+            return
+        }
+        val directMatch = destinations.firstOrNull { it.name == tabName }
+        if (directMatch != null) {
+            if (directMatch == MainNavDestination.NETWORK && kindArg != null) {
+                requestedNetworkSubTab = 1
+                requestedNetworkServerKind = kindArg
+            }
+            navigateToDestinationIndex(destinations.indexOf(directMatch))
+        } else if (tabName == "STREAMS" || tabName in listOf("JELLYFIN", "NAVIDROME", "AUDIOBOOKS", "EMBY", "JELLYSEERR")) {
+            requestedNetworkSubTab = if (tabName == "STREAMS") 0 else 1
+            val resolvedKind = kindArg ?: when (tabName) {
+                "JELLYFIN" -> MediaServerKind.JELLYFIN
+                "NAVIDROME" -> MediaServerKind.NAVIDROME
+                "AUDIOBOOKS" -> MediaServerKind.AUDIOBOOKSHELF
+                "EMBY" -> MediaServerKind.EMBY
+                "JELLYSEERR" -> MediaServerKind.JELLYSEERR
+                else -> null
+            }
+            if (resolvedKind != null) {
+                requestedNetworkServerKind = resolvedKind
+            }
+            destinations.firstOrNull { it == MainNavDestination.NETWORK }?.let { netDest ->
+                navigateToDestinationIndex(destinations.indexOf(netDest))
+            }
+        }
+    }
 
     LaunchedEffect(destinations) {
         if (selectedDestination !in destinations) {
@@ -251,27 +389,21 @@ fun MainScreen(
         }
     }
 
-    LaunchedEffect(pagerState.currentPage, destinations) {
-        destinations.getOrNull(pagerState.currentPage)?.let {
-            selectedDestination = it
-        }
-        if (destinations.getOrNull(pagerState.currentPage) != MainNavDestination.HOME) {
-            isHomeSelectionMode = false
+    LaunchedEffect(pagerState, destinations) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            destinations.getOrNull(page)?.let { dest ->
+                selectedDestination = dest
+                isNavLabelsCollapsed = false
+                if (dest != MainNavDestination.HOME) {
+                    isHomeSelectionMode = false
+                }
+            }
         }
     }
 
     LaunchedEffect(requestedDestinationId, destinations) {
         if (!requestedDestinationId.isNullOrBlank()) {
-            if (requestedDestinationId == "VAULT" && destinations.none { it == MainNavDestination.VAULT }) {
-                showStealthVaultOverlay = true
-            } else {
-                val match = destinations.firstOrNull { it.name == requestedDestinationId }
-                if (match != null) {
-                    selectedDestination = match
-                    val idx = destinations.indexOf(match).coerceAtLeast(0)
-                    pagerState.animateScrollToPage(idx)
-                }
-            }
+            navigateToTabTarget(requestedDestinationId)
             onConsumeRequestedDestination()
         }
     }
@@ -286,76 +418,94 @@ fun MainScreen(
     var showMiniEqSheet by remember { mutableStateOf(false) }
     var showMiniSleepSheet by remember { mutableStateOf(false) }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onBackground,
-        bottomBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                AnimatedVisibility(
-                    visible = isMiniPlayerActive && !isHomeSelectionMode && !showStealthVaultOverlay,
-                    enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(280)),
-                    exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(220))
-                ) {
-                    SwipeableMiniPlayerDock(
-                        title = miniPlayerTitle,
-                        subtitle = miniPlayerSubtitle,
-                        isPlaying = isMiniPlayerPlaying,
-                        progress = miniPlayerProgress,
-                        artworkUri = currentAudioTrack?.artworkUri,
-                        onPlayPauseClick = { AudioPlayerManager.togglePlayPause() },
-                        onNextClick = { AudioPlayerManager.playNext() },
-                        onCloseClick = { AudioPlayerManager.release() },
-                        onExpandClick = { isExpandedMusicPlayerOpen = true }
-                    )
+    val pillCollapseNestedScroll = remember(navAutoCollapseLabels) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (!navAutoCollapseLabels || source != NestedScrollSource.UserInput) return Offset.Zero
+                if (consumed.y < -10f) {
+                    isNavLabelsCollapsed = true
+                } else if (consumed.y > 10f) {
+                    isNavLabelsCollapsed = false
                 }
-
-                AnimatedVisibility(
-                    visible = destinations.size > 1 && !isHomeSelectionMode && !showStealthVaultOverlay,
-                    enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(240)),
-                    exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(180))
-                ) {
-                    val pageProgress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                        .coerceIn(0f, (destinations.size - 1).coerceAtLeast(0).toFloat())
-                    ExpressivePillNavigationBar(
-                        destinations = destinations,
-                        selectedDestination = selectedDestination,
-                        pageProgress = pageProgress,
-                        onDestinationSelected = { dest ->
-                            selectedDestination = dest
-                            val targetIdx = destinations.indexOf(dest)
-                            if (targetIdx >= 0) {
-                                coroutineScope.launch {
-                                    pagerState.animateScrollToPage(targetIdx)
-                                }
-                            }
-                        },
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                }
+                return Offset.Zero
             }
         }
+    }
+    val navLabelVisibility by animateFloatAsState(
+        targetValue = if (navAutoCollapseLabels && isNavLabelsCollapsed && !isNavPillDragging) 0f else 1f,
+        animationSpec = tween(durationMillis = 200),
+        label = "nav_label_visibility"
+    )
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(Color.Transparent)
+                .background(MaterialTheme.colorScheme.background)
         ) {
             HorizontalPager(
                 state = pagerState,
-                userScrollEnabled = !isHomeSelectionMode && !showStealthVaultOverlay,
+                userScrollEnabled = !isHomeSelectionMode && !showStealthVaultOverlay && !isInsideSubView && !isNavPillDragging,
                 beyondViewportPageCount = 1,
-                modifier = Modifier.fillMaxSize()
+                flingBehavior = PagerDefaults.flingBehavior(
+                    state = pagerState,
+                    snapPositionalThreshold = 0.2f,
+                    snapAnimationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                ),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(pillCollapseNestedScroll)
             ) { pageIndex ->
                 val destination = destinations.getOrNull(pageIndex) ?: MainNavDestination.HOME
+                val pageOffset = ((pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction)
+                    .coerceIn(-1f, 1f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val absOff = abs(pageOffset)
+                            when (navTransitionStyle) {
+                                "FADE" -> {
+                                    alpha = (1f - absOff * 0.55f).coerceIn(0f, 1f)
+                                    translationX = pageOffset * size.width * 0.2f
+                                }
+                                "DEPTH" -> {
+                                    val scale = 1f - absOff * 0.06f
+                                    scaleX = scale
+                                    scaleY = scale
+                                    alpha = (1f - absOff * 0.35f).coerceIn(0f, 1f)
+                                }
+                            }
+                        }
+                ) {
                 when (destination) {
                     MainNavDestination.HOME -> {
+                        CleanHomeScreen(
+                            continueWatchingVideos = continueWatchingVideos,
+                            recentlyAddedVideos = recentlyAddedVideos,
+                            allVideos = allVideos,
+                            onVideoClick = onVideoClick,
+                            onVideoQueuePlay = onVideoQueuePlay,
+                            onNavigateTab = ::navigateToTabTarget,
+                            isMiniPlayerActive = isMiniPlayerActive,
+                            hasFloatingNavBar = destinations.size > 1
+                        )
+                    }
+
+                    MainNavDestination.LIBRARY -> {
                         LibraryScreen(
                             continueWatchingVideos = continueWatchingVideos,
                             recentlyAddedVideos = recentlyAddedVideos,
@@ -365,36 +515,25 @@ fun MainScreen(
                             onVideoClick = onVideoClick,
                             onVideoQueuePlay = onVideoQueuePlay,
                             onPlayNetworkStreamClick = onPlayNetworkStreamClick,
+                            onPlayResolvedStream = onPlayResolvedStream,
+                            isMiniPlayerActive = isMiniPlayerActive,
+                            hasFloatingNavBar = destinations.size > 1,
                             onRefreshClick = onRefreshLibrary,
-                            onNavigateTab = { tabName ->
-                                if (tabName == "VAULT" && destinations.none { it == MainNavDestination.VAULT }) {
-                                    showStealthVaultOverlay = true
-                                } else {
-                                    val target = destinations.firstOrNull { it.name == tabName }
-                                    if (target != null) {
-                                        selectedDestination = target
-                                        val idx = destinations.indexOf(target)
-                                        if (idx >= 0) {
-                                            coroutineScope.launch { pagerState.animateScrollToPage(idx) }
-                                        }
-                                    }
-                                }
-                            },
+                            onNavigateTab = ::navigateToTabTarget,
                             onDeleteVideoClick = onDeleteVideoClick,
                             onDeleteVideosBatch = onDeleteVideosBatch,
                             onToggleVideoWatched = onToggleVideoWatched,
                             onToggleFolderWatched = onToggleFolderWatched,
                             onOpenVaultClick = {
-                                val vaultDest = destinations.firstOrNull { it == MainNavDestination.VAULT }
-                                if (vaultDest != null) {
-                                    selectedDestination = vaultDest
-                                    val idx = destinations.indexOf(vaultDest)
-                                    if (idx >= 0) coroutineScope.launch { pagerState.animateScrollToPage(idx) }
+                                val vaultIdx = destinations.indexOf(MainNavDestination.VAULT)
+                                if (vaultIdx >= 0) {
+                                    navigateToDestinationIndex(vaultIdx)
                                 } else {
                                     showStealthVaultOverlay = true
                                 }
                             },
                             onSelectionModeChange = { active -> isHomeSelectionMode = active },
+                            onFolderOpenChanged = { open -> isHomeFolderOpen = open },
                             onOpenSystemPickerFile = onOpenSystemPickerFile
                         )
                     }
@@ -431,40 +570,55 @@ fun MainScreen(
                             onPlayQueue = { firstVideo, playlistQueue ->
                                 onVideoQueuePlay(firstVideo, playlistQueue)
                             },
-                            onPlayStreamUrl = onPlayNetworkStreamClick
+                            onPlayStreamUrl = onPlayNetworkStreamClick,
+                            onDetailOpenChanged = { open -> isPlaylistDetailOpen = open }
                         )
                     }
 
                     MainNavDestination.STREAMS -> {
                         WebStreamsModule(
-                            onPlayStream = onPlayNetworkStreamClick
+                            onPlayStream = onPlayNetworkStreamClick,
+                            onPlayResolvedStream = onPlayResolvedStream,
+                            onPlayResolvedQueue = onPlayResolvedQueue
                         )
                     }
 
                     MainNavDestination.NETWORK -> {
-                        NetworkSharesModule(
-                            onPlayStream = onPlayNetworkStreamClick
+                        NetworkHubModule(
+                            selectedSubTab = requestedNetworkSubTab,
+                            onSelectSubTab = { requestedNetworkSubTab = it },
+                            requestedMediaKind = requestedNetworkServerKind,
+                            onSelectMediaKind = { requestedNetworkServerKind = it },
+                            isMiniPlayerActive = isMiniPlayerActive,
+                            onPlayStream = onPlayNetworkStreamClick,
+                            onPlayResolvedStream = onPlayResolvedStream,
+                            onPlayResolvedQueue = onPlayResolvedQueue,
+                            onPlayUriWithTitle = onPlayUriWithTitle,
+                            onSubViewOpenChanged = { open -> isNetworkSubViewOpen = open }
                         )
                     }
 
                     MainNavDestination.JELLYFIN -> {
                         MediaServerTabContent(
                             kind = MediaServerKind.JELLYFIN,
-                            onPlayVideoUrl = onPlayUriWithTitle
+                            onPlayVideoUrl = onPlayUriWithTitle,
+                            onBrowsingStateChanged = { open -> isJellyfinServerOpen = open }
                         )
                     }
 
                     MainNavDestination.NAVIDROME -> {
                         MediaServerTabContent(
                             kind = MediaServerKind.NAVIDROME,
-                            onPlayVideoUrl = onPlayUriWithTitle
+                            onPlayVideoUrl = onPlayUriWithTitle,
+                            onBrowsingStateChanged = { open -> isNavidromeServerOpen = open }
                         )
                     }
 
                     MainNavDestination.AUDIOBOOKS -> {
                         MediaServerTabContent(
                             kind = MediaServerKind.AUDIOBOOKSHELF,
-                            onPlayVideoUrl = onPlayUriWithTitle
+                            onPlayVideoUrl = onPlayUriWithTitle,
+                            onBrowsingStateChanged = { open -> isAudiobooksServerOpen = open }
                         )
                     }
 
@@ -476,6 +630,7 @@ fun MainScreen(
                             onVaultMembershipChanged = onRefreshLibrary
                         )
                     }
+                }
                 }
             }
 
@@ -505,6 +660,62 @@ fun MainScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+            }
+
+            // Floating Bottom Dock (Mini-player & Pill Navigation Bar)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                    .padding(bottom = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                AnimatedVisibility(
+                    visible = isMiniPlayerActive && !isHomeSelectionMode && !showStealthVaultOverlay,
+                    enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(280)),
+                    exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(220))
+                ) {
+                    SwipeableMiniPlayerDock(
+                        title = miniPlayerTitle,
+                        subtitle = miniPlayerSubtitle,
+                        isPlaying = isMiniPlayerPlaying,
+                        progress = miniPlayerProgress,
+                        artworkUri = currentAudioTrack?.artworkUri,
+                        onPlayPauseClick = { AudioPlayerManager.togglePlayPause() },
+                        onNextClick = { AudioPlayerManager.playNext() },
+                        onCloseClick = { AudioPlayerManager.release() },
+                        onExpandClick = { isExpandedMusicPlayerOpen = true }
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = destinations.size > 1 && !isHomeSelectionMode && !showStealthVaultOverlay && !isInsideSubView,
+                    enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(240)),
+                    exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(180))
+                ) {
+                    val pageProgress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                        .coerceIn(0f, (destinations.size - 1).coerceAtLeast(0).toFloat())
+                    ExpressivePillNavigationBar(
+                        destinations = destinations,
+                        selectedDestination = selectedDestination,
+                        pageProgress = pageProgress,
+                        isPagerScrolling = pagerState.isScrollInProgress,
+                        navDragEnabled = navPillDragEnabled,
+                        labelVisibility = navLabelVisibility,
+                        onDragStateChanged = { dragging ->
+                            isNavPillDragging = dragging
+                            if (dragging) isNavLabelsCollapsed = false
+                        },
+                        onDestinationSelected = { dest ->
+                            val targetIdx = destinations.indexOf(dest)
+                            if (targetIdx >= 0) {
+                                navigateToDestinationIndex(targetIdx)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
@@ -550,7 +761,9 @@ fun MainScreen(
                     onMinimizeClick = { isExpandedMusicPlayerOpen = false }
                 )
             } else {
-                isExpandedMusicPlayerOpen = false
+                LaunchedEffect(Unit) {
+                    isExpandedMusicPlayerOpen = false
+                }
             }
         }
     }
@@ -598,6 +811,10 @@ private fun ExpressivePillNavigationBar(
     destinations: List<MainNavDestination>,
     selectedDestination: MainNavDestination,
     pageProgress: Float = 0f,
+    isPagerScrolling: Boolean = false,
+    navDragEnabled: Boolean = true,
+    labelVisibility: Float = 1f,
+    onDragStateChanged: (Boolean) -> Unit = {},
     onDestinationSelected: (MainNavDestination) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -605,74 +822,257 @@ private fun ExpressivePillNavigationBar(
     val hapticEnabled by AppSettings.hapticFeedback.collectAsState()
     val isLiquidGlass by AppSettings.isLiquidGlassEnabled.collectAsState()
     val glassOpacity by AppSettings.glassFrostOpacity.collectAsState()
-    val colorScheme = MaterialTheme.colorScheme
+    val isRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val scrollState = rememberScrollState()
 
-    Surface(
-        modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        shape = CircleShape,
-        color = if (isLiquidGlass) {
-            colorScheme.surfaceContainerHigh.copy(alpha = glassOpacity.coerceIn(0.45f, 0.92f))
-        } else {
-            colorScheme.surfaceContainerHigh
-        },
-        border = if (isLiquidGlass) BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.55f)) else null,
-        shadowElevation = if (isLiquidGlass) 8.dp else 4.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            destinations.forEachIndexed { index, dest ->
-                val activeFraction = (1f - kotlin.math.abs(pageProgress - index.toFloat())).coerceIn(0f, 1f)
-                val isSelected = selectedDestination == dest || activeFraction > 0.5f
-                val targetWidth = androidx.compose.ui.unit.lerp(44.dp, dest.activeWidth, activeFraction)
-                val pillAlpha = activeFraction
+    val count = destinations.size
+    val selectedIndex = remember(selectedDestination, destinations) {
+        destinations.indexOf(selectedDestination).coerceAtLeast(0)
+    }
 
-                val pillBgColor = colorScheme.primaryContainer.copy(alpha = pillAlpha)
-                val contentTint = androidx.compose.ui.graphics.lerp(
-                    colorScheme.onSurfaceVariant,
-                    colorScheme.onPrimaryContainer,
-                    activeFraction
+    var dragPosition by remember { mutableStateOf<Float?>(null) }
+    var lastHoveredIndex by remember(selectedIndex) { mutableStateOf(selectedIndex) }
+
+    val targetIndex = dragPosition ?: if (count > 0) {
+        pageProgress.coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
+    } else {
+        selectedIndex.toFloat()
+    }
+
+    val pillAnim = remember { Animatable(selectedIndex.toFloat()) }
+    LaunchedEffect(targetIndex, dragPosition, isPagerScrolling, count) {
+        if (count <= 0) return@LaunchedEffect
+        if (dragPosition != null || isPagerScrolling) {
+            pillAnim.snapTo(targetIndex)
+        } else if (abs(pillAnim.value - targetIndex) > 0.001f) {
+            pillAnim.animateTo(
+                targetValue = targetIndex,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMedium
                 )
+            )
+        }
+    }
+    val effectivePos = dragPosition ?: pillAnim.value
 
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            val maxPillWidth = (maxWidth - 8.dp).coerceAtLeast(180.dp)
+            if (count == 0) return@BoxWithConstraints
+
+            val compactWidthDp = 46.dp
+            val tabGapDp = 4.dp
+            val pillInnerPadDp = 6.dp
+            val compactWidthPx = with(density) { compactWidthDp.toPx() }
+            val gapPx = with(density) { tabGapDp.toPx() }
+            val innerPadPx = with(density) { pillInnerPadDp.toPx() }
+            val vis = labelVisibility.coerceIn(0f, 1f)
+
+            val tabFractions = FloatArray(count) { idx ->
+                (1f - abs(effectivePos - idx)).coerceIn(0f, 1f)
+            }
+            val tabWidthsPx = FloatArray(count) { idx ->
+                val expandedPx = with(density) { destinations[idx].activeWidth.toPx() }
+                val effectiveExpandedPx = compactWidthPx + (expandedPx - compactWidthPx) * vis
+                compactWidthPx + (effectiveExpandedPx - compactWidthPx) * tabFractions[idx]
+            }
+            val tabStartsPx = FloatArray(count)
+            val tabCentersList = ArrayList<Float>(count)
+            var cursorPx = innerPadPx
+            for (i in 0 until count) {
+                tabStartsPx[i] = cursorPx
+                tabCentersList.add(cursorPx + tabWidthsPx[i] / 2f)
+                cursorPx += tabWidthsPx[i] + if (i < count - 1) gapPx else innerPadPx
+            }
+            val totalContentWidthDp = with(density) { cursorPx.toDp() }
+            val latestCenters = rememberUpdatedState(tabCentersList.toList())
+
+            val floorIdx = floor(effectivePos).toInt().coerceIn(0, count - 1)
+            val ceilIdx = ceil(effectivePos).toInt().coerceIn(0, count - 1)
+            val posFrac = (effectivePos - floorIdx).coerceIn(0f, 1f)
+            val lensStartPx = tabStartsPx[floorIdx] + (tabStartsPx[ceilIdx] - tabStartsPx[floorIdx]) * posFrac
+            val lensWidthPx = tabWidthsPx[floorIdx] + (tabWidthsPx[ceilIdx] - tabWidthsPx[floorIdx]) * posFrac
+
+            LaunchedEffect(selectedIndex, count) {
+                if (dragPosition == null && scrollState.maxValue > 0) {
+                    val centerPx = latestCenters.value.getOrNull(selectedIndex) ?: return@LaunchedEffect
+                    val marginPx = with(density) { 48.dp.toPx() }
+                    val shift = MpvxNavPillMath.autoScrollDelta(
+                        lensCenterPx = centerPx,
+                        scrollPx = scrollState.value.toFloat(),
+                        viewportPx = scrollState.viewportSize.toFloat(),
+                        marginPx = marginPx
+                    )
+                    if (shift != 0f) {
+                        scrollState.animateScrollTo(
+                            (scrollState.value + shift).roundToInt().coerceIn(0, scrollState.maxValue)
+                        )
+                    }
+                }
+            }
+
+            val pillContainerColor = if (isLiquidGlass) {
+                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = (glassOpacity * 0.90f).coerceIn(0.58f, 0.95f))
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f)
+            }
+            val pillBorderColor = if (isLiquidGlass) {
+                Color.White.copy(alpha = 0.22f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = pillContainerColor,
+                tonalElevation = 6.dp,
+                shadowElevation = 10.dp,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = pillBorderColor
+                )
+            ) {
                 Box(
                     modifier = Modifier
-                        .width(targetWidth)
-                        .height(44.dp)
+                        .widthIn(max = maxPillWidth)
+                        .height(56.dp)
                         .clip(CircleShape)
-                        .background(pillBgColor)
-                        .clickable {
-                            if (hapticEnabled) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        .then(
+                            if (navDragEnabled) {
+                                Modifier.mpvxNavPillDragGesture(
+                                    tabCount = count,
+                                    selectedIndex = selectedIndex,
+                                    isRtl = isRtl,
+                                    tabCenters = { latestCenters.value },
+                                    scrollState = scrollState,
+                                    onDragPosition = { pos ->
+                                        dragPosition = pos
+                                        onDragStateChanged(pos != null)
+                                    },
+                                    onHoverChanged = { idx ->
+                                        if (idx != lastHoveredIndex) {
+                                            lastHoveredIndex = idx
+                                            if (hapticEnabled) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                        }
+                                    },
+                                    onRelease = { targetIdx ->
+                                        destinations.getOrNull(targetIdx)?.let(onDestinationSelected)
+                                    }
+                                )
+                            } else {
+                                Modifier
                             }
-                            onDestinationSelected(dest)
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = dest.icon,
-                            contentDescription = dest.title,
-                            tint = contentTint,
-                            modifier = Modifier.size(22.dp)
                         )
-                        if (activeFraction > 0.35f) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = dest.title,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = contentTint.copy(alpha = ((activeFraction - 0.35f) / 0.65f).coerceIn(0f, 1f)),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        .horizontalScroll(scrollState),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(totalContentWidthDp)
+                            .height(44.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        // Hardware accelerated sliding active pill lens
+                        Box(
+                            modifier = Modifier
+                                .width(with(density) { lensWidthPx.toDp() })
+                                .height(44.dp)
+                                .graphicsLayer {
+                                    translationX = if (isRtl) -lensStartPx else lensStartPx
+                                }
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.primary,
+                                            MaterialTheme.colorScheme.tertiary
+                                        )
+                                    )
+                                )
+                        )
+
+                        // Tab Items Layer
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = pillInnerPadDp),
+                            horizontalArrangement = Arrangement.spacedBy(tabGapDp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val unselectedNav = MaterialTheme.colorScheme.onSurfaceVariant
+                            val selectedNav = MaterialTheme.colorScheme.onPrimary
+                            destinations.forEachIndexed { index, dest ->
+                                val progress = tabFractions[index]
+                                val contentColor = androidx.compose.ui.graphics.lerp(
+                                    unselectedNav,
+                                    selectedNav,
+                                    progress
+                                )
+                                val iconScale = androidx.compose.ui.util.lerp(1.0f, 1.08f, progress)
+
+                                Box(
+                                    modifier = Modifier
+                                        .width(with(density) { tabWidthsPx[index].toDp() })
+                                        .height(44.dp)
+                                        .clip(CircleShape)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = {
+                                                if (hapticEnabled) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                }
+                                                onDestinationSelected(dest)
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            dest.icon,
+                                            contentDescription = dest.title,
+                                            tint = contentColor,
+                                            modifier = Modifier
+                                                .size(21.dp)
+                                                .graphicsLayer {
+                                                    scaleX = iconScale
+                                                    scaleY = iconScale
+                                                }
+                                        )
+                                        val labelReveal = progress * vis
+                                        if (labelReveal > 0.25f) {
+                                            val labelAlpha = ((labelReveal - 0.25f) / 0.75f).coerceIn(0f, 1f)
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = dest.title,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = contentColor,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Clip,
+                                                modifier = Modifier.graphicsLayer { alpha = labelAlpha }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -693,6 +1093,8 @@ fun RecentsHistoryModule(
 ) {
     val activeFilter by AppSettings.recentsFilter.collectAsState()
     val isGridView by AppSettings.recentsGridView.collectAsState()
+    val thumbRevision by StreamThumbnailStore.revision.collectAsState()
+    val context = LocalContext.current
     var showClearConfirm by remember { mutableStateOf(false) }
     var deleteLocalOnClear by remember { mutableStateOf(false) }
     var pendingRemoveEntry by remember { mutableStateOf<PlaybackHistoryEntry?>(null) }
@@ -707,32 +1109,37 @@ fun RecentsHistoryModule(
         }
     }
 
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(if (isGridView) 2 else 1),
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    Column(
+        modifier = modifier.fillMaxSize()
     ) {
-        item(key = "recents_header", span = { GridItemSpan(maxLineSpan) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.background,
+            tonalElevation = 1.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(42.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.extendedColors.badgeBlueBg),
+                            .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Rounded.History, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Playback History", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Playback History", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             "${filteredEntries.size} recently played items",
                             style = MaterialTheme.typography.bodySmall,
@@ -767,12 +1174,27 @@ fun RecentsHistoryModule(
             }
         }
 
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(if (isGridView) 2 else 1),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(bottom = 96.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+
         if (filteredEntries.isEmpty()) {
             item(key = "empty_recents", span = { GridItemSpan(maxLineSpan) }) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground)
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 ) {
                     Column(
                         modifier = Modifier
@@ -798,9 +1220,26 @@ fun RecentsHistoryModule(
                 }
             }
         } else {
-            items(filteredEntries, key = { it.uri.toString() }) { entry ->
+            items(filteredEntries.size, key = { idx -> val e = filteredEntries[idx]; "${idx}_${e.uri}_${e.lastPlayedAtMs}" }) { idx ->
+                val entry = filteredEntries[idx]
                 val localVideo = localMap[entry.uri]
-                val thumbUri = localVideo?.thumbnailUri ?: if (!entry.isNetwork && !entry.isAudio) entry.uri else null
+                val thumbModel = remember(entry.uri, localVideo?.thumbnailUri, thumbRevision) {
+                    localVideo?.thumbnailUri ?: if (!entry.isAudio) {
+                        StreamThumbnailStore.resolveThumbnailModel(context, entry.uri)
+                    } else null
+                }
+                val displayTitle = remember(entry.uri, entry.title, entry.isNetwork) {
+                    if (entry.isNetwork) {
+                        StreamTitleResolver.resolveBestTitle(
+                            explicitTitle = entry.title.takeUnless { StreamTitleResolver.isOpaqueStreamToken(it) },
+                            uriString = entry.uri.toString(),
+                            contentDisposition = null,
+                            fallback = "Video"
+                        )
+                    } else {
+                        entry.title
+                    }
+                }
                 val dateStr = remember(entry.lastPlayedAtMs) {
                     if (entry.lastPlayedAtMs > 0L) {
                         SimpleDateFormat("MMM d, HH:mm", Locale.US).format(Date(entry.lastPlayedAtMs))
@@ -811,7 +1250,7 @@ fun RecentsHistoryModule(
                     entry.positionMs > 0L -> "At ${formatDurationMs(entry.positionMs)}" +
                         if (entry.durationMs > 0L) " / ${formatDurationMs(entry.durationMs)}" else ""
                     entry.durationMs > 0L -> formatDurationMs(entry.durationMs)
-                    entry.isNetwork -> "Network Stream"
+                    entry.isNetwork -> StreamTitleResolver.safeSourceLabel(entry.uri.toString(), null)
                     else -> "Saved"
                 }
 
@@ -820,7 +1259,11 @@ fun RecentsHistoryModule(
                         .fillMaxWidth()
                         .clickable { onResumeEntry(entry) },
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground)
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 ) {
                     if (isGridView) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -832,10 +1275,10 @@ fun RecentsHistoryModule(
                                     .background(Color(0xFF141820)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (thumbUri != null) {
+                                if (thumbModel != null) {
                                     AsyncImage(
-                                        model = ImageRequest.Builder(LocalContext.current).data(thumbUri).crossfade(true).build(),
-                                        contentDescription = entry.title,
+                                        model = ImageRequest.Builder(context).data(thumbModel).crossfade(true).build(),
+                                        contentDescription = displayTitle,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
                                     )
@@ -849,7 +1292,7 @@ fun RecentsHistoryModule(
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(entry.title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(displayTitle, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(posLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                                 }
                                 IconButton(
@@ -877,13 +1320,13 @@ fun RecentsHistoryModule(
                                     .background(Color(0xFF141820)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (thumbUri != null) {
+                                if (thumbModel != null) {
                                     AsyncImage(
-                                        model = ImageRequest.Builder(LocalContext.current)
-                                            .data(thumbUri)
+                                        model = ImageRequest.Builder(context)
+                                            .data(thumbModel)
                                             .crossfade(true)
                                             .build(),
-                                        contentDescription = entry.title,
+                                        contentDescription = displayTitle,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
                                     )
@@ -900,7 +1343,7 @@ fun RecentsHistoryModule(
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    entry.title,
+                                    displayTitle,
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -941,6 +1384,7 @@ fun RecentsHistoryModule(
             }
             item(span = { GridItemSpan(maxLineSpan) }) { Spacer(modifier = Modifier.height(80.dp)) }
         }
+    }
     }
 
     pendingRemoveEntry?.let { target ->
@@ -1024,6 +1468,7 @@ fun PlaylistsModule(
     allVideos: List<MediaVideoItem>,
     onPlayQueue: (MediaVideoItem, List<MediaVideoItem>) -> Unit,
     onPlayStreamUrl: (String) -> Unit,
+    onDetailOpenChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -1042,16 +1487,27 @@ fun PlaylistsModule(
         allVideos.filter { it.id in favoriteUris || it.uri.toString() in favoriteUris }
     }
     val selectedPlaylist = playlists.firstOrNull { it.id == selectedPlaylistId }
+    val isDetailOpen = selectedPlaylist != null || selectedVirtualId != null
+
+    LaunchedEffect(isDetailOpen) {
+        onDetailOpenChanged(isDetailOpen)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onDetailOpenChanged(false) }
+    }
 
     val m3uFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { pickedUri ->
         if (pickedUri != null) {
             scope.launch {
-                val lines = runCatching {
-                    context.contentResolver.openInputStream(pickedUri)?.bufferedReader()?.use { it.readLines() } ?: emptyList()
-                }.getOrDefault(emptyList())
-                val entries = NetworkBrowserClient.parseM3uLines("", lines)
+                val appCtx = context.applicationContext
+                val entries = withContext(Dispatchers.IO) {
+                    val lines = runCatching {
+                        appCtx.contentResolver.openInputStream(pickedUri)?.bufferedReader()?.use { it.readLines() } ?: emptyList()
+                    }.getOrDefault(emptyList())
+                    NetworkBrowserClient.parseM3uLines("", lines)
+                }
                 if (entries.isEmpty()) {
                     Toast.makeText(context, "No stream entries found in selected M3U file", Toast.LENGTH_SHORT).show()
                 } else {
@@ -1079,8 +1535,7 @@ fun PlaylistsModule(
         val resolvedVideos = remember(selectedPlaylist, selectedVirtualId, videoMap, allVideos, favoriteVideos) {
             when {
                 selectedPlaylist != null -> selectedPlaylist.itemUris.mapNotNull { uriStr ->
-                    videoMap[uriStr] ?: run {
-                        val uri = Uri.parse(uriStr)
+                    videoMap[uriStr] ?: runCatching { Uri.parse(uriStr) }.getOrNull()?.let { uri ->
                         val title = uri.lastPathSegment?.ifBlank { uriStr } ?: uriStr
                         MediaVideoItem(id = uriStr, title = title, uri = uri, sourceTag = "Playlist")
                     }
@@ -1093,37 +1548,54 @@ fun PlaylistsModule(
         Column(
             modifier = modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            Row(
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                color = MaterialTheme.colorScheme.background
             ) {
-                IconButton(onClick = {
-                    selectedPlaylistId = null
-                    selectedVirtualId = null
-                }) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(activeTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("${resolvedVideos.size} items", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (!isVirtual && selectedPlaylist != null) {
-                    IconButton(onClick = { m3uFilePicker.launch(arrayOf("*/*")) }) {
-                        Icon(Icons.Rounded.UploadFile, contentDescription = "Import Local M3U")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = {
+                        selectedPlaylistId = null
+                        selectedVirtualId = null
+                    }) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onSurface)
                     }
-                    IconButton(onClick = { showImportM3uDialog = true }) {
-                        Icon(Icons.Rounded.Link, contentDescription = "Import M3U URL")
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(activeTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                        Text("${resolvedVideos.size} items", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    IconButton(onClick = { renameTarget = selectedPlaylist }) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Rename")
-                    }
-                    IconButton(onClick = { showAddItemsDialog = true }) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Add Videos", tint = MaterialTheme.colorScheme.primary)
+                    if (!isVirtual && selectedPlaylist != null) {
+                        IconButton(onClick = {
+                            runCatching { m3uFilePicker.launch(arrayOf("*/*")) }
+                                .onFailure { Toast.makeText(context, "No file picker available", Toast.LENGTH_SHORT).show() }
+                        }) {
+                            Icon(Icons.Rounded.UploadFile, contentDescription = "Import Local M3U", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { showImportM3uDialog = true }) {
+                            Icon(Icons.Rounded.Link, contentDescription = "Import M3U URL", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { renameTarget = selectedPlaylist }) {
+                            Icon(Icons.Rounded.Edit, contentDescription = "Rename", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { showAddItemsDialog = true }) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Add Videos", tint = MaterialTheme.colorScheme.primary)
+                        }
                     }
                 }
             }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+            ) {
 
             if (resolvedVideos.isNotEmpty()) {
                 Row(
@@ -1231,41 +1703,66 @@ fun PlaylistsModule(
                 }
             }
         }
+    }
     } else {
-        LazyColumn(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        Column(
+            modifier = modifier.fillMaxSize()
         ) {
-            item(key = "playlist_header") {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.background,
+                tonalElevation = 1.dp
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(42.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.extendedColors.badgeBlueBg),
+                            .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(
+                            Icons.AutoMirrored.Rounded.QueueMusic,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Playlists", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Playlists",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         Text(
                             "${playlists.size} saved playlists",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(onClick = { m3uFilePicker.launch(arrayOf("*/*")) }) {
-                        Icon(Icons.Rounded.UploadFile, contentDescription = "Open Local M3U File")
+                    IconButton(onClick = {
+                        runCatching { m3uFilePicker.launch(arrayOf("*/*")) }
+                            .onFailure { Toast.makeText(context, "No file picker available", Toast.LENGTH_SHORT).show() }
+                    }) {
+                        Icon(
+                            Icons.Rounded.UploadFile,
+                            contentDescription = "Open Local M3U File",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     IconButton(onClick = { showImportM3uDialog = true }) {
-                        Icon(Icons.Rounded.Link, contentDescription = "Import M3U URL")
+                        Icon(
+                            Icons.Rounded.Link,
+                            contentDescription = "Import M3U URL",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     Button(
                         onClick = { showCreateDialog = true },
@@ -1279,69 +1776,135 @@ fun PlaylistsModule(
                 }
             }
 
-            item(key = "virtual_playlists") {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Card(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { selectedVirtualId = "ALL_VIDEOS" },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground)
-                    ) {
-                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.VideoLibrary, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text("All Videos", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                                Text("${allVideos.size} items", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                    Card(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { selectedVirtualId = "FAVORITES" },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground)
-                    ) {
-                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Color(0xFFE11D48))
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text("Favorites", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                                Text("${favoriteVideos.size} items", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (playlists.isEmpty()) {
-                item(key = "empty_playlists") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground)
-                    ) {
-                        Column(
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 96.dp)
+            ) {
+                item(key = "virtual_playlists") {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Card(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                .weight(1f)
+                                .clickable { selectedVirtualId = "ALL_VIDEOS" },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(48.dp))
-                            Text("No Custom Playlists Yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("Create a playlist or import an .m3u/.m3u8 URL or local file.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Button(onClick = { showCreateDialog = true }) { Text("Create Playlist") }
+                            Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.VideoLibrary, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text("All Videos", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("${allVideos.size} items", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        Card(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { selectedVirtualId = "FAVORITES" },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        ) {
+                            Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFFE11D48).copy(alpha = 0.15f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Favorite, contentDescription = null, tint = Color(0xFFE11D48), modifier = Modifier.size(20.dp))
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text("Favorites", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("${favoriteVideos.size} items", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                     }
                 }
-            } else {
+
+                if (playlists.isEmpty()) {
+                    item(key = "empty_playlists") {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(32.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.QueueMusic,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(30.dp)
+                                    )
+                                }
+                                Text(
+                                    "No Custom Playlists Yet",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    "Create a playlist or import an .m3u/.m3u8 URL or local file.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Button(
+                                    onClick = { showCreateDialog = true },
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Create Playlist")
+                                }
+                            }
+                        }
+                    }
+                } else {
                 items(playlists, key = { it.id }) { playlist ->
                     val mosaicModels = remember(playlist, videoMap) {
                         playlist.itemUris.mapNotNull { key ->
-                            videoMap[key]?.thumbnailUri ?: Uri.parse(key).takeIf { it.scheme == "content" || it.scheme == "file" }
+                            videoMap[key]?.thumbnailUri ?: runCatching { Uri.parse(key) }.getOrNull()
+                                ?.takeIf { it.scheme == "content" || it.scheme == "file" }
                         }.distinct().take(4)
                     }
                     Card(
@@ -1349,7 +1912,11 @@ fun PlaylistsModule(
                             .fillMaxWidth()
                             .clickable { selectedPlaylistId = playlist.id },
                         shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground)
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                     ) {
                         Row(
                             modifier = Modifier
@@ -1360,7 +1927,7 @@ fun PlaylistsModule(
                             FourArtMosaicBox(models = mosaicModels, size = 54.dp)
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(playlist.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+                                Text(playlist.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                 Text(
                                     if (playlist.itemUris.size == 1) "1 video" else "${playlist.itemUris.size} videos",
                                     style = MaterialTheme.typography.bodySmall,
@@ -1376,6 +1943,7 @@ fun PlaylistsModule(
                 item { Spacer(modifier = Modifier.height(80.dp)) }
             }
         }
+    }
     }
 
     if (showImportM3uDialog) {
@@ -1421,7 +1989,8 @@ fun PlaylistsModule(
                                     if (res.entries.isEmpty()) {
                                         fetchErr = "No stream links found inside M3U."
                                     } else {
-                                        val plName = Uri.parse(m3uUrl.trim()).lastPathSegment?.substringBeforeLast('.')?.ifBlank { "M3U Stream" } ?: "M3U Stream"
+                                        val plName = runCatching { Uri.parse(m3uUrl.trim()).lastPathSegment }.getOrNull()
+                                            ?.substringBeforeLast('.')?.ifBlank { "M3U Stream" } ?: "M3U Stream"
                                         val target = selectedPlaylist ?: AppSettings.createPlaylist(plName)
                                         res.entries.forEach { AppSettings.addVideoToPlaylist(target.id, it.url) }
                                         selectedPlaylistId = target.id
@@ -1540,18 +2109,34 @@ fun PlaylistsModule(
 @Composable
 fun WebStreamsModule(
     onPlayStream: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPlayResolvedStream: (String, String?, String?, Map<String, String>) -> Unit = { url, _, _, _ -> onPlayStream(url) },
+    onPlayResolvedQueue: (List<String>, List<String>, Int) -> Unit = { urls, _, idx -> urls.getOrNull(idx)?.let(onPlayStream) }
 ) {
+    val context = LocalContext.current
     val savedStreams by AppSettings.savedStreams.collectAsState()
+    val thumbRevision by StreamThumbnailStore.revision.collectAsState()
+    val downloadQueue by StreamDownloadManager.downloads.collectAsState()
+    val activeDownloadCount = remember(downloadQueue) { downloadQueue.count { it.isActive } }
+    var activeSubTab by rememberSaveable { mutableStateOf(0) }
+    var showDownloadsSheet by remember { mutableStateOf(false) }
+    var pendingTorrentLink by remember { mutableStateOf<String?>(null) }
     var streamUrl by remember { mutableStateOf("") }
     var streamTitle by remember { mutableStateOf("") }
     var validationError by remember { mutableStateOf<String?>(null) }
+    var ytdlpTargetUrl by remember { mutableStateOf<String?>(null) }
+    var ytdlpTargetTitle by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        StreamDownloadManager.ensureInitialized(context)
+    }
 
     fun validateUrl(raw: String): String? {
         val clean = raw.trim()
         val scheme = runCatching { Uri.parse(clean).scheme?.lowercase() }.getOrNull()
-        return if (clean.isBlank() || scheme !in listOf("http", "https", "rtsp", "rtmp")) {
-            validationError = "Enter a valid http://, https://, or rtsp:// media URL"
+        val isValid = clean.isNotBlank() && (scheme in listOf("http", "https", "rtsp", "rtmp") || TorrentMagnetParser.isTorrentOrMagnet(clean))
+        return if (!isValid) {
+            validationError = "Enter a valid http://, https://, rtsp://, or magnet: link"
             null
         } else {
             validationError = null
@@ -1559,46 +2144,114 @@ fun WebStreamsModule(
         }
     }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    Column(
+        modifier = modifier.fillMaxSize()
     ) {
-        item(key = "streams_header") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.background,
+            tonalElevation = 1.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(42.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.extendedColors.badgeBlueBg),
+                        .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(Icons.Rounded.Podcasts, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 }
                 Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text("Network Streams", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("Direct HLS (.m3u8), DASH (.mpd), RTSP, and HTTP/HTTPS playback", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Online Streams & yt-dlp", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("YouTube, HLS/DASH, TorrServer, Catalogs & Downloads", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = { showDownloadsSheet = true },
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = "Downloads", modifier = Modifier.size(16.dp))
+                    if (activeDownloadCount > 0) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("$activeDownloadCount", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
 
-        item(key = "stream_input_card") {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground)
-            ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf("Streams & yt-dlp", "Torrent / Magnet", "Catalogs & IPTV").forEachIndexed { idx, label ->
+                FilterChip(
+                    selected = activeSubTab == idx,
+                    onClick = { activeSubTab = idx },
+                    label = { Text(label) }
+                )
+            }
+        }
+
+        when (activeSubTab) {
+            1 -> TorrentMagnetPane(
+                initialMagnetLink = "",
+                onOpenTorrentLink = { link -> pendingTorrentLink = link },
+                onPlayResolvedStream = onPlayResolvedStream,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
+            2 -> CatalogsIptvPane(
+                onPlayEntry = { entry ->
+                    if (YtdlpManager.isYtdlCandidateUrl(entry.url)) {
+                        ytdlpTargetUrl = entry.url
+                        ytdlpTargetTitle = entry.title
+                    } else {
+                        onPlayResolvedStream(entry.url, entry.title, null, entry.headers)
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
+            else -> LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(bottom = 96.dp)
+        ) {
+            item(key = "stream_input_card") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Open Direct Stream URL", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Open Web Video or Stream URL", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(
                         value = streamUrl,
                         onValueChange = {
                             streamUrl = it
                             validationError = null
                         },
-                        placeholder = { Text("https://example.com/playlist.m3u8") },
+                        placeholder = { Text("https://youtube.com/... or https://example.com/stream.m3u8") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -1614,7 +2267,7 @@ fun WebStreamsModule(
                     if (validationError != null) {
                         Text(validationError!!, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = {
                                 validateUrl(streamUrl)?.let { valid ->
@@ -1624,22 +2277,71 @@ fun WebStreamsModule(
                                 }
                             },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                         ) {
-                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Save")
+                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Save", maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                validateUrl(streamUrl)?.let { valid ->
+                                    if (TorrentMagnetParser.isTorrentOrMagnet(valid)) {
+                                        pendingTorrentLink = valid
+                                    } else {
+                                        ytdlpTargetUrl = valid
+                                        ytdlpTargetTitle = streamTitle
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                        ) {
+                            Text("Formats", maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                validateUrl(streamUrl)?.let { valid ->
+                                    if (TorrentMagnetParser.isTorrentOrMagnet(valid)) {
+                                        pendingTorrentLink = valid
+                                    } else {
+                                        StreamDownloadManager.enqueueDownload(
+                                            context = context,
+                                            url = valid,
+                                            title = streamTitle.ifBlank { null },
+                                            qualityHeight = AppSettings.ytdlMaxHeight.value
+                                        )
+                                        Toast.makeText(context, "Downloading to Downloads/MPVX", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = "Download Stream", modifier = Modifier.size(16.dp))
                         }
                         Button(
                             onClick = {
-                                validateUrl(streamUrl)?.let { valid -> onPlayStream(valid) }
+                                validateUrl(streamUrl)?.let { valid ->
+                                    if (TorrentMagnetParser.isTorrentOrMagnet(valid)) {
+                                        pendingTorrentLink = valid
+                                    } else if (YtdlpManager.isYtdlCandidateUrl(valid)) {
+                                        ytdlpTargetUrl = valid
+                                        ytdlpTargetTitle = streamTitle
+                                    } else {
+                                        onPlayStream(valid)
+                                    }
+                                }
                             },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Play")
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Play", maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -1661,18 +2363,45 @@ fun WebStreamsModule(
                     ) {
                         Text("No Bookmarked Streams", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text("Save any HTTP/HLS/DASH stream URL above for quick playback.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Save any HTTP/HLS/DASH/YouTube URL above for quick playback.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         } else {
             items(savedStreams, key = { it.id }) { stream ->
+                val thumbModel = remember(stream.url, thumbRevision) {
+                    runCatching { Uri.parse(stream.url) }.getOrNull()?.let { u ->
+                        StreamThumbnailStore.resolveThumbnailModel(context, u)
+                    }
+                }
+                val cleanTitle = remember(stream.title, stream.url) {
+                    StreamTitleResolver.resolveBestTitle(
+                        explicitTitle = stream.title.takeUnless { StreamTitleResolver.isOpaqueStreamToken(it) },
+                        uriString = stream.url,
+                        contentDisposition = null,
+                        fallback = StreamTitleResolver.safeSourceLabel(stream.url, null)
+                    )
+                }
+                val sourceHost = remember(stream.url) { StreamTitleResolver.safeSourceLabel(stream.url, null) }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onPlayStream(stream.url) },
+                        .clickable {
+                            if (TorrentMagnetParser.isTorrentOrMagnet(stream.url)) {
+                                pendingTorrentLink = stream.url
+                            } else if (YtdlpManager.isYtdlCandidateUrl(stream.url)) {
+                                ytdlpTargetUrl = stream.url
+                                ytdlpTargetTitle = cleanTitle
+                            } else {
+                                onPlayStream(stream.url)
+                            }
+                        },
                     shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground)
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 ) {
                     Row(
                         modifier = Modifier
@@ -1682,17 +2411,26 @@ fun WebStreamsModule(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(width = 64.dp, height = 44.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(MaterialTheme.colorScheme.primaryContainer),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.Podcasts, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                            if (thumbModel != null) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(context).data(thumbModel).crossfade(true).build(),
+                                    contentDescription = cleanTitle,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Icon(Icons.Rounded.Podcasts, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                            }
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(stream.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(stream.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(cleanTitle, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(sourceHost, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.extendedColors.badgeBlueBg) {
                             Text(
@@ -1701,6 +2439,19 @@ fun WebStreamsModule(
                                 color = MaterialTheme.extendedColors.badgeBlueText,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
+                        }
+                        if (!TorrentMagnetParser.isTorrentOrMagnet(stream.url)) {
+                            IconButton(onClick = {
+                                StreamDownloadManager.enqueueDownload(
+                                    context = context,
+                                    url = stream.url,
+                                    title = cleanTitle,
+                                    qualityHeight = AppSettings.ytdlMaxHeight.value
+                                )
+                                Toast.makeText(context, "Downloading $cleanTitle to Downloads/MPVX", Toast.LENGTH_SHORT).show()
+                            }) {
+                                Icon(Icons.Rounded.Download, contentDescription = "Download Stream", tint = MaterialTheme.colorScheme.primary)
+                            }
                         }
                         IconButton(onClick = { AppSettings.removeSavedStream(stream.id) }) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete Bookmark", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1711,12 +2462,415 @@ fun WebStreamsModule(
         }
         item { Spacer(modifier = Modifier.height(80.dp)) }
     }
+    }
+}
+
+    YtdlpStreamResolverSheet(
+        targetUrl = ytdlpTargetUrl,
+        customTitle = ytdlpTargetTitle,
+        onDismiss = { ytdlpTargetUrl = null },
+        onPlayResolved = { videoUrl, title, extraAudio, headers ->
+            onPlayResolvedStream(videoUrl, title, extraAudio, headers)
+        },
+        onPlayPlaylist = onPlayResolvedQueue
+    )
+    if (showDownloadsSheet) {
+        DownloadsSheet(
+            onDismiss = { showDownloadsSheet = false },
+            onPlayDownloadedUri = { uri, title ->
+                showDownloadsSheet = false
+                onPlayResolvedStream(uri.toString(), title, null, emptyMap())
+            }
+        )
+    }
+    TorrentFilesSheet(
+        targetLink = pendingTorrentLink,
+        onDismiss = { pendingTorrentLink = null },
+        onPlayFile = { streamUrl, title, _, headers ->
+            onPlayResolvedStream(streamUrl, title, null, headers)
+        }
+    )
+}
+
+@Composable
+fun NetworkHubModule(
+    selectedSubTab: Int,
+    onSelectSubTab: (Int) -> Unit,
+    requestedMediaKind: MediaServerKind = MediaServerKind.JELLYFIN,
+    onSelectMediaKind: (MediaServerKind) -> Unit = {},
+    onPlayStream: (String) -> Unit,
+    onPlayUriWithTitle: (Uri, String?, Long) -> Unit,
+    modifier: Modifier = Modifier,
+    isMiniPlayerActive: Boolean = false,
+    onSubViewOpenChanged: (Boolean) -> Unit = {},
+    onPlayResolvedStream: (String, String?, String?, Map<String, String>) -> Unit = { url, _, _, _ -> onPlayStream(url) },
+    onPlayResolvedQueue: (List<String>, List<String>, Int) -> Unit = { urls, _, idx -> urls.getOrNull(idx)?.let(onPlayStream) }
+) {
+    val context = LocalContext.current
+    val savedStreams by AppSettings.savedStreams.collectAsState()
+    var pendingTorrentLink by remember { mutableStateOf<String?>(null) }
+    val syncplayState by SyncplayManager.state.collectAsState()
+
+    var streamUrl by rememberSaveable { mutableStateOf("") }
+    var urlError by remember { mutableStateOf<String?>(null) }
+    var addShareTrigger by remember { mutableStateOf(0) }
+    var isBrowsingActiveShare by remember { mutableStateOf(false) }
+    var isMediaServerOpen by remember { mutableStateOf(false) }
+    var selectedMediaKind by rememberSaveable { mutableStateOf(requestedMediaKind) }
+    LaunchedEffect(requestedMediaKind) {
+        selectedMediaKind = requestedMediaKind
+    }
+    var ytdlpTargetUrl by remember { mutableStateOf<String?>(null) }
+
+    val isSubViewOpen = (selectedSubTab == 0 && isBrowsingActiveShare) || (selectedSubTab == 1 && isMediaServerOpen)
+    LaunchedEffect(isSubViewOpen) {
+        onSubViewOpenChanged(isSubViewOpen)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onSubViewOpenChanged(false) }
+    }
+
+    fun launchStreamFromInput(raw: String) {
+        val clean = raw.trim()
+        val scheme = runCatching { Uri.parse(clean).scheme?.lowercase(Locale.ROOT) }.getOrNull()
+        if (clean.isBlank() || (scheme !in listOf("http", "https", "rtsp", "rtmp") && !TorrentMagnetParser.isTorrentOrMagnet(clean))) {
+            urlError = "Enter a valid http://, https://, rtsp://, or magnet: link"
+            return
+        }
+        urlError = null
+        if (TorrentMagnetParser.isTorrentOrMagnet(clean)) {
+            pendingTorrentLink = clean
+        } else if (YtdlpManager.isYtdlCandidateUrl(clean)) {
+            ytdlpTargetUrl = clean
+        } else {
+            AppSettings.addSavedStream("", clean)
+            onPlayStream(clean)
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (!isBrowsingActiveShare) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Network",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = {
+                                context.startActivity(
+                                    android.content.Intent(context, ModernSettingsActivity::class.java)
+                                )
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Settings",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                    }
+
+                    // 3 Sub-Tabs: Local Network | Media | Syncplay
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        val subTabs = listOf("Local Network", "Media", "Syncplay")
+                        subTabs.forEachIndexed { idx, label ->
+                            val selected = selectedSubTab == idx
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onSelectSubTab(idx) }
+                                    .padding(top = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                    if (idx == 2 && syncplayState.isConnected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF10B981))
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.72f)
+                                        .height(2.5.dp)
+                                        .background(
+                                            if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                            shape = CircleShape
+                                        )
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                }
+            }
+
+            when (selectedSubTab) {
+                0 -> {
+                    Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        if (!isBrowsingActiveShare) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Link,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Box(
+                                        modifier = Modifier.weight(1f),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        if (streamUrl.isEmpty()) {
+                                            Text(
+                                                text = "Enter stream URL...",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = streamUrl,
+                                            onValueChange = { streamUrl = it; urlError = null },
+                                            singleLine = true,
+                                            textStyle = TextStyle(
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                fontSize = 14.sp
+                                            ),
+                                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                                            keyboardActions = KeyboardActions(onGo = { launchStreamFromInput(streamUrl) }),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                                            val clipText = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                                            if (clipText.isNotEmpty()) {
+                                                streamUrl = clipText
+                                                urlError = null
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentPaste,
+                                            contentDescription = "Paste URL",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                    val canPlay = streamUrl.isNotBlank()
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (canPlay) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable(enabled = canPlay) { launchStreamFromInput(streamUrl) }
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PlayArrow,
+                                                contentDescription = "Play Stream URL",
+                                                tint = if (canPlay) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (!urlError.isNullOrBlank()) {
+                                Text(
+                                    text = urlError!!,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)
+                                )
+                            }
+
+                            if (savedStreams.isNotEmpty()) {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(bottom = 6.dp)
+                                ) {
+                                    items(savedStreams.take(8), key = { it.id }) { saved ->
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable { onPlayStream(saved.url) }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Podcasts,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    text = saved.title,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.widthIn(max = 140.dp)
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Remove",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier
+                                                        .size(14.dp)
+                                                        .clickable { AppSettings.removeSavedStream(saved.id) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        NetworkSharesModule(
+                            onPlayStream = onPlayStream,
+                            embeddedInHub = true,
+                            externalAddTrigger = addShareTrigger,
+                            onBrowsingStateChanged = { isBrowsingActiveShare = it },
+                            modifier = Modifier.weight(1f).fillMaxWidth()
+                        )
+                    }
+                }
+                1 -> {
+                    Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            MediaServerKind.entries.forEach { kind ->
+                                FilterChip(
+                                    selected = selectedMediaKind == kind,
+                                    onClick = {
+                                        selectedMediaKind = kind
+                                        onSelectMediaKind(kind)
+                                    },
+                                    label = { Text(kind.label) }
+                                )
+                            }
+                        }
+                        MediaServerTabContent(
+                            kind = selectedMediaKind,
+                            onPlayVideoUrl = onPlayUriWithTitle,
+                            embeddedInHub = true,
+                            onBrowsingStateChanged = { isMediaServerOpen = it },
+                            modifier = Modifier.weight(1f).fillMaxWidth()
+                        )
+                    }
+                }
+                else -> {
+                    SyncplayPanel(modifier = Modifier.weight(1f).fillMaxWidth())
+                }
+            }
+        }
+
+        if (selectedSubTab == 0 && !isBrowsingActiveShare) {
+            FloatingActionButton(
+                onClick = { addShareTrigger++ },
+                shape = CircleShape,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 20.dp, bottom = if (isMiniPlayerActive) 156.dp else 94.dp)
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "Add Network Server")
+            }
+        }
+    }
+
+    YtdlpStreamResolverSheet(
+        targetUrl = ytdlpTargetUrl,
+        onDismiss = { ytdlpTargetUrl = null },
+        onPlayResolved = { videoUrl, title, extraAudio, headers ->
+            onPlayResolvedStream(videoUrl, title, extraAudio, headers)
+        },
+        onPlayPlaylist = onPlayResolvedQueue
+    )
+    TorrentFilesSheet(
+        targetLink = pendingTorrentLink,
+        onDismiss = { pendingTorrentLink = null },
+        onPlayFile = { streamUrl, title, _, headers ->
+            onPlayResolvedStream(streamUrl, title, null, headers)
+        }
+    )
 }
 
 @Composable
 fun NetworkSharesModule(
     onPlayStream: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    embeddedInHub: Boolean = false,
+    externalAddTrigger: Int = 0,
+    onBrowsingStateChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1757,6 +2911,17 @@ fun NetworkSharesModule(
         }
     }
 
+    LaunchedEffect(activeShare) {
+        onBrowsingStateChanged(activeShare != null)
+    }
+
+    LaunchedEffect(externalAddTrigger) {
+        if (externalAddTrigger > 0) {
+            editingShare = null
+            showAddShareDialog = true
+        }
+    }
+
     if (activeShare != null) {
         val share = activeShare!!
         val currentUrl = urlHistoryStack.lastOrNull() ?: share.baseUrl
@@ -1787,6 +2952,7 @@ fun NetworkSharesModule(
         Column(
             modifier = modifier
                 .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1812,7 +2978,8 @@ fun NetworkSharesModule(
                     if (isCurrentBookmarked) {
                         AppSettings.removeNetworkBookmark(currentUrl)
                     } else {
-                        val title = Uri.parse(currentUrl).lastPathSegment?.ifBlank { share.name } ?: share.name
+                        val title = runCatching { Uri.parse(currentUrl).lastPathSegment }.getOrNull()
+                            ?.ifBlank { share.name } ?: share.name
                         AppSettings.addNetworkBookmark(share.id, title, currentUrl, true)
                     }
                 }) {
@@ -1896,7 +3063,8 @@ fun NetworkSharesModule(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(bottom = 100.dp)
                     ) {
-                        items(displayedEntries, key = { it.url }) { entry ->
+                        items(displayedEntries.size, key = { idx -> "${displayedEntries[idx].url}#$idx" }) { idx ->
+                            val entry = displayedEntries[idx]
                             val cleanEntryUrl = entry.url.substringBefore('?')
                             val isM3u = entry.name.endsWith(".m3u", true) || entry.name.endsWith(".m3u8", true) ||
                                 cleanEntryUrl.endsWith(".m3u", true) || cleanEntryUrl.endsWith(".m3u8", true)
@@ -1917,7 +3085,11 @@ fun NetworkSharesModule(
                                         }
                                     },
                                 shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground)
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -1958,157 +3130,187 @@ fun NetworkSharesModule(
             }
         }
     } else {
-        LazyColumn(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        Column(
+            modifier = modifier.fillMaxSize()
         ) {
-            item(key = "network_header") {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.extendedColors.badgeBlueBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Rounded.Lan, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Network Browser", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("Browse SMB, FTP, SFTP, WebDAV, HTTP, and M3U media servers", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Button(
-                        onClick = { showAddShareDialog = true },
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                        shape = CircleShape
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Add")
-                    }
-                }
-            }
-
-            if (networkBookmarks.isNotEmpty()) {
-                item(key = "network_bookmarks_header") {
-                    Text(
-                        "Bookmarks (${networkBookmarks.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                items(networkBookmarks, key = { "bm_${it.id}" }) { bm ->
-                    Card(
+            if (!embeddedInHub) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.background,
+                    tonalElevation = 1.dp
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                val targetShare = savedShares.firstOrNull { it.id == bm.shareId }
-                                    ?: NetworkShareConfig(id = bm.shareId, name = bm.title, protocol = "HTTP", baseUrl = bm.url)
-                                activeShare = targetShare
-                                urlHistoryStack.clear()
-                                loadShareUrl(targetShare, bm.url, pushHistory = true)
-                            },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground)
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.Star, contentDescription = null, tint = Color(0xFFF59E0B))
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(bm.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(bm.url, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            IconButton(onClick = { AppSettings.removeNetworkBookmark(bm.id) }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove Bookmark", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
+                            Icon(Icons.Rounded.Lan, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Network Browser", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Browse SMB, FTP, SFTP, WebDAV, HTTP, and M3U media servers", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Button(
+                            onClick = { showAddShareDialog = true },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            shape = CircleShape
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Add")
                         }
                     }
                 }
             }
 
-            if (savedShares.isEmpty()) {
-                item(key = "network_empty") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(Icons.Rounded.Lan, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(44.dp))
-                            Text("No Network Servers Added", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("Connect to an SMB, FTP, SFTP, WebDAV, HTTP directory, or M3U playlist server on your LAN.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Button(onClick = { showAddShareDialog = true }) { Text("Add Network Server") }
-                        }
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 96.dp)
+            ) {
+                if (networkBookmarks.isNotEmpty()) {
+                    item(key = "network_bookmarks_header") {
+                        Text(
+                            "Bookmarks (${networkBookmarks.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
-                }
-            } else {
-                items(savedShares, key = { it.id }) { share ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                activeShare = share
-                                urlHistoryStack.clear()
-                                loadShareUrl(share, share.baseUrl, pushHistory = true)
-                            },
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground)
-                    ) {
-                        Row(
+                    items(networkBookmarks, key = { "bm_${it.id}" }) { bm ->
+                        Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .clickable {
+                                    val targetShare = savedShares.firstOrNull { it.id == bm.shareId }
+                                        ?: NetworkShareConfig(id = bm.shareId, name = bm.title, protocol = "HTTP", baseUrl = bm.url)
+                                    activeShare = targetShare
+                                    urlHistoryStack.clear()
+                                    loadShareUrl(targetShare, bm.url, pushHistory = true)
+                                },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                         ) {
-                            Box(
+                            Row(
                                 modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF10B981).copy(alpha = 0.15f)),
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.Lan, contentDescription = null, tint = Color(0xFF10B981))
-                            }
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(share.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.extendedColors.badgeBlueBg) {
-                                        Text(share.protocol, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.extendedColors.badgeBlueText, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                                    }
+                                Icon(Icons.Rounded.Star, contentDescription = null, tint = Color(0xFFF59E0B))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(bm.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(bm.url, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                Text(share.baseUrl, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            IconButton(onClick = {
-                                editingShare = share
-                                showAddShareDialog = true
-                            }) {
-                                Icon(Icons.Rounded.Edit, contentDescription = "Edit Server", tint = MaterialTheme.colorScheme.primary)
-                            }
-                            IconButton(onClick = { AppSettings.removeNetworkShare(share.id) }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove Server", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                IconButton(onClick = { AppSettings.removeNetworkBookmark(bm.id) }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove Bookmark", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                     }
                 }
+
+                if (savedShares.isEmpty()) {
+                    item(key = "network_empty") {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Rounded.Lan, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(44.dp))
+                                Text("No Network Servers Added", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                Text("Connect to an SMB, FTP, SFTP, WebDAV, HTTP directory, or M3U playlist server on your LAN.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Button(onClick = { showAddShareDialog = true }) { Text("Add Network Server") }
+                            }
+                        }
+                    }
+                } else {
+                    items(savedShares, key = { it.id }) { share ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    activeShare = share
+                                    urlHistoryStack.clear()
+                                    loadShareUrl(share, share.baseUrl, pushHistory = true)
+                                },
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF10B981).copy(alpha = 0.15f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Lan, contentDescription = null, tint = Color(0xFF10B981))
+                                }
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(share.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.extendedColors.badgeBlueBg) {
+                                            Text(share.protocol, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.extendedColors.badgeBlueText, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                        }
+                                    }
+                                    Text(share.baseUrl, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                IconButton(onClick = {
+                                    editingShare = share
+                                    showAddShareDialog = true
+                                }) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Edit Server", tint = MaterialTheme.colorScheme.primary)
+                                }
+                                IconButton(onClick = { AppSettings.removeNetworkShare(share.id) }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove Server", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+                item { Spacer(modifier = Modifier.height(80.dp)) }
             }
-            item { Spacer(modifier = Modifier.height(80.dp)) }
         }
     }
 

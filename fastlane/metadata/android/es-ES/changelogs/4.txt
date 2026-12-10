@@ -1,0 +1,6 @@
+Novedades v1.1.0:
+- Subtítulos: diccionario al tocar palabras, tarjetas Vocab y traductor SRT/VTT por lotes
+- Watch Party: chat Syncplay en vivo, reacciones rápidas e invitaciones QR
+- Audio y Coche: crossfade suave 0-8s y Modo Conducción
+- Audiolibros: velocidad por libro y marcadores con marca de tiempo
+- Privacidad y Sync: PIN Señuelo, respaldo AES-256, WebDAV y perfiles por carpeta

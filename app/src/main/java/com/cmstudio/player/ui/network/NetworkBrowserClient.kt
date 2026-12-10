@@ -48,6 +48,30 @@ object NetworkBrowserClient {
 
     private val HREF_PATTERN = Pattern.compile("""href\s*=\s*["']([^"']+)["']""", Pattern.CASE_INSENSITIVE)
 
+    private val baseHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .followRedirects(true)
+            .build()
+    }
+
+    internal fun sharedHttpClient(): OkHttpClient = baseHttpClient
+
+    private fun safeParseUri(raw: String?): Uri? {
+        val clean = raw?.trim().orEmpty()
+        if (clean.isEmpty()) return null
+        return runCatching { Uri.parse(clean) }.getOrNull()
+    }
+
+    private fun buildChildUriString(scheme: String, host: String, port: Int, defaultPort: Int, path: String): String {
+        val normalizedPath = if (path.startsWith("/")) path else "/$path"
+        val effectivePort = if (port != defaultPort && port > 0) port else -1
+        return runCatching {
+            java.net.URI(scheme, null, host, effectivePort, normalizedPath, null, null).toASCIIString()
+        }.getOrElse {
+            "$scheme://$host${if (effectivePort > 0) ":$effectivePort" else ""}$normalizedPath"
+        }
+    }
+
     fun isWifiConnected(context: Context): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
         val network = cm.activeNetwork ?: return false
@@ -87,17 +111,53 @@ object NetworkBrowserClient {
         entryUrl: String,
         password: String
     ): String = withContext(Dispatchers.IO) {
-        val proto = share.protocol.trim().uppercase(Locale.ROOT)
-        if (proto !in setOf("SMB", "FTP", "SFTP") &&
-            !entryUrl.startsWith("smb://", ignoreCase = true) &&
-            !entryUrl.startsWith("ftp://", ignoreCase = true) &&
-            !entryUrl.startsWith("sftp://", ignoreCase = true)
-        ) {
+        val trimmed = entryUrl.trim()
+        val schemeProto = when {
+            trimmed.startsWith("smb://", ignoreCase = true) -> "SMB"
+            trimmed.startsWith("ftp://", ignoreCase = true) -> "FTP"
+            trimmed.startsWith("sftp://", ignoreCase = true) -> "SFTP"
+            else -> null
+        }
+        val proto = schemeProto ?: share.protocol.trim().uppercase(Locale.ROOT)
+        if (proto !in setOf("SMB", "FTP", "SFTP")) {
             return@withContext entryUrl
         }
 
-        val uri = runCatching { java.net.URI(entryUrl.trim()) }.getOrNull()
-        val host = uri?.host ?: return@withContext entryUrl
+        val uri = runCatching { java.net.URI(trimmed) }.getOrNull()
+            ?: runCatching {
+                val schemeIdx = trimmed.indexOf("://")
+                val afterScheme = if (schemeIdx >= 0) trimmed.substring(schemeIdx + 3) else trimmed
+                val authority = afterScheme.substringBefore('/')
+                val rawPathFallback = afterScheme.substringAfter('/', "")
+                val h = authority.substringBefore(':')
+                val p = authority.substringAfter(':', "").toIntOrNull() ?: -1
+                if (h.isBlank()) null else Triple(h, p, "/$rawPathFallback")
+            }.getOrNull()?.let { (h, p, rawP) ->
+                val defaultPort = when (proto) {
+                    "SMB" -> 445
+                    "SFTP" -> 22
+                    else -> 21
+                }
+                val port = if (p > 0) p else defaultPort
+                val cleaned = rawP.trimStart('/')
+                val shareName = if (proto == "SMB") cleaned.substringBefore('/', "") else ""
+                val remotePath = if (proto == "SMB") cleaned.substringAfter('/', "") else "/$cleaned"
+                return@withContext NetworkStreamProxy.registerTarget(
+                    RemoteStreamTarget(
+                        protocol = proto,
+                        host = h,
+                        port = port,
+                        username = share.username,
+                        password = password,
+                        shareName = shareName,
+                        remotePath = remotePath,
+                        mimeType = guessMime(trimmed)
+                    )
+                )
+            }
+            ?: return@withContext entryUrl
+
+        val host = uri.host ?: return@withContext entryUrl
         val defaultPort = when (proto) {
             "SMB" -> 445
             "SFTP" -> 22
@@ -107,7 +167,7 @@ object NetworkBrowserClient {
         val rawPath = uri.path?.trimStart('/').orEmpty()
         val shareName = if (proto == "SMB") rawPath.substringBefore('/', "") else ""
         val remotePath = if (proto == "SMB") rawPath.substringAfter('/', "") else "/$rawPath"
-        val mime = guessMime(entryUrl)
+        val mime = guessMime(trimmed)
 
         NetworkStreamProxy.registerTarget(
             RemoteStreamTarget(
@@ -167,7 +227,7 @@ object NetworkBrowserClient {
         }
 
         val timeout = AppSettings.networkTimeoutSec.value.toLong().coerceIn(5L, 60L)
-        val client = OkHttpClient.Builder()
+        val client = baseHttpClient.newBuilder()
             .connectTimeout(timeout, TimeUnit.SECONDS)
             .readTimeout(timeout, TimeUnit.SECONDS)
             .followRedirects(true)
@@ -198,7 +258,7 @@ object NetworkBrowserClient {
     private fun browseSmb(url: String, username: String, password: String): NetworkBrowseResult {
         return try {
             val normalized = if (url.startsWith("smb://", ignoreCase = true)) url else "smb://$url"
-            val parsed = java.net.URI(normalized)
+            val parsed = safeParseUri(normalized) ?: return NetworkBrowseResult.Failure("Invalid SMB URL")
             val host = parsed.host ?: return NetworkBrowseResult.Failure("SMB URL missing host (e.g. smb://192.168.1.50/Media)")
             val port = parsed.port.takeIf { it > 0 } ?: 445
             val rawPath = parsed.path?.trim('/')?.trim().orEmpty()
@@ -215,17 +275,21 @@ object NetworkBrowserClient {
                     else AuthenticationContext(username, password.toCharArray(), "")
                     val session = conn.authenticate(auth)
                     session.use { s ->
-                        val share = s.connectShare(shareName) as DiskShare
-                        share.use { disk ->
+                        val rawShare = s.connectShare(shareName)
+                        val disk = rawShare as? DiskShare ?: run {
+                            runCatching { rawShare.close() }
+                            return NetworkBrowseResult.Failure("Target SMB share is not a disk share")
+                        }
+                        disk.use { d ->
                             val listPath = subPath.replace('/', '\\')
-                            val items = disk.list(listPath)
+                            val items = d.list(listPath)
                             val entries = items.mapNotNull { info ->
                                 val name = info.fileName
                                 if (name == "." || name == "..") return@mapNotNull null
                                 val isDir = (info.fileAttributes and FileAttributes.FILE_ATTRIBUTE_DIRECTORY.value) != 0L
                                 if (!isDir && !isMediaOrDirectory(name)) return@mapNotNull null
                                 val rel = if (subPath.isBlank()) name else "$subPath/$name"
-                                val childUrl = "smb://$host${if (port != 445) ":$port" else ""}/$shareName/$rel"
+                                val childUrl = buildChildUriString("smb", host, port, 445, "$shareName/$rel")
                                 NetworkRemoteEntry(
                                     name = name,
                                     url = childUrl,
@@ -249,7 +313,7 @@ object NetworkBrowserClient {
         val ftp = FTPClient()
         return try {
             val normalized = if (url.startsWith("ftp://", ignoreCase = true)) url else "ftp://$url"
-            val parsed = java.net.URI(normalized)
+            val parsed = safeParseUri(normalized) ?: return NetworkBrowseResult.Failure("Invalid FTP URL")
             val host = parsed.host ?: return NetworkBrowseResult.Failure("FTP URL missing host")
             val port = parsed.port.takeIf { it > 0 } ?: 21
             val remoteDir = parsed.path?.ifBlank { "/" } ?: "/"
@@ -270,7 +334,7 @@ object NetworkBrowserClient {
                 if (name == "." || name == "..") return@mapNotNull null
                 if (!f.isDirectory && !isMediaOrDirectory(name)) return@mapNotNull null
                 val nextPath = "$basePrefix/$name"
-                val childUrl = "ftp://$host${if (port != 21) ":$port" else ""}$nextPath"
+                val childUrl = buildChildUriString("ftp", host, port, 21, nextPath)
                 NetworkRemoteEntry(
                     name = name,
                     url = childUrl,
@@ -282,6 +346,7 @@ object NetworkBrowserClient {
         } catch (e: Exception) {
             NetworkBrowseResult.Failure(e.localizedMessage ?: "FTP connection failed")
         } finally {
+            runCatching { if (ftp.isConnected) ftp.logout() }
             runCatching { if (ftp.isConnected) ftp.disconnect() }
         }
     }
@@ -291,7 +356,7 @@ object NetworkBrowserClient {
         var channel: ChannelSftp? = null
         return try {
             val normalized = if (url.startsWith("sftp://", ignoreCase = true)) url else "sftp://$url"
-            val parsed = java.net.URI(normalized)
+            val parsed = safeParseUri(normalized) ?: return NetworkBrowseResult.Failure("Invalid SFTP URL")
             val host = parsed.host ?: return NetworkBrowseResult.Failure("SFTP URL missing host")
             val port = parsed.port.takeIf { it > 0 } ?: 22
             val remoteDir = parsed.path?.ifBlank { "/" } ?: "/"
@@ -315,7 +380,7 @@ object NetworkBrowserClient {
                 val isDir = entry.attrs.isDir
                 if (!isDir && !isMediaOrDirectory(name)) return@mapNotNull null
                 val nextPath = "$basePrefix/$name"
-                val childUrl = "sftp://$host${if (port != 22) ":$port" else ""}$nextPath"
+                val childUrl = buildChildUriString("sftp", host, port, 22, nextPath)
                 NetworkRemoteEntry(
                     name = name,
                     url = childUrl,
@@ -382,7 +447,8 @@ object NetworkBrowserClient {
                 }
                 val contentType = resp.header("Content-Type").orEmpty()
                 val body = resp.body.string()
-                val baseUri = Uri.parse(if (url.endsWith("/")) url else "$url/")
+                val baseUri = safeParseUri(if (url.endsWith("/")) url else "$url/")
+                    ?: return NetworkBrowseResult.Failure("Invalid server URL.")
                 val entries = parseHtmlLinks(body, baseUri, contentType)
                 NetworkBrowseResult.Success(entries, url)
             }
@@ -418,7 +484,7 @@ object NetworkBrowserClient {
     internal fun parseM3uLines(baseUrl: String, lines: List<String>): List<NetworkRemoteEntry> {
         val entries = mutableListOf<NetworkRemoteEntry>()
         var pendingTitle: String? = null
-        val baseJavaUri = runCatching { java.net.URI(baseUrl) }.getOrNull()
+        val baseJavaUri = runCatching { java.net.URI(baseUrl.replace(" ", "%20")) }.getOrNull()
         for (rawLine in lines) {
             val line = rawLine.trim()
             if (line.isEmpty()) continue
@@ -426,7 +492,7 @@ object NetworkBrowserClient {
                 pendingTitle = line.substringAfter(',', "").trim().ifEmpty { null }
             } else if (!line.startsWith("#")) {
                 val resolved = if (baseJavaUri != null) {
-                    runCatching { baseJavaUri.resolve(line).toString() }.getOrDefault(line)
+                    runCatching { baseJavaUri.resolve(line.replace(" ", "%20")).toString() }.getOrDefault(line)
                 } else line
                 val label = pendingTitle ?: resolved.substringAfterLast('/').substringBefore('?').ifEmpty { resolved }
                 entries.add(NetworkRemoteEntry(name = label, url = resolved, isDirectory = false))
@@ -440,7 +506,7 @@ object NetworkBrowserClient {
         val results = mutableListOf<NetworkRemoteEntry>()
         val factory = XmlPullParserFactory.newInstance().apply { isNamespaceAware = true }
         val parser = factory.newPullParser().apply { setInput(StringReader(xml)) }
-        val baseUri = Uri.parse(requestUrl)
+        val baseUri = safeParseUri(requestUrl) ?: return emptyList()
         val selfPath = baseUri.path?.trimEnd('/').orEmpty()
 
         var inResponse = false
@@ -485,7 +551,7 @@ object NetworkBrowserClient {
                     if (parser.name.orEmpty().equals("response", ignoreCase = true) && inResponse) {
                         inResponse = false
                         val resolved = resolveUrl(baseUri, href)
-                        val entryPath = Uri.parse(resolved).path?.trimEnd('/').orEmpty()
+                        val entryPath = safeParseUri(resolved)?.path?.trimEnd('/').orEmpty()
                         if (resolved.isNotEmpty() && entryPath != selfPath) {
                             val name = displayName.ifBlank {
                                 decodedNameFromPath(entryPath).ifBlank { resolved }
@@ -532,7 +598,7 @@ object NetworkBrowserClient {
                 rawHref == "../" || rawHref == "./" || rawHref.startsWith("javascript:")
             ) continue
             val resolved = resolveUrl(baseUri, rawHref)
-            val resolvedPath = Uri.parse(resolved).path?.trimEnd('/').orEmpty()
+            val resolvedPath = safeParseUri(resolved)?.path?.trimEnd('/').orEmpty()
             if (resolvedPath == selfPath || !seen.add(resolved)) continue
             val isDir = rawHref.endsWith("/")
             val name = decodedNameFromPath(resolvedPath)
@@ -546,7 +612,7 @@ object NetworkBrowserClient {
 
     private fun resolveUrl(base: Uri, relative: String): String {
         return try {
-            java.net.URI(base.toString()).resolve(relative).toString()
+            java.net.URI(base.toString().replace(" ", "%20")).resolve(relative.replace(" ", "%20")).toString()
         } catch (_: Exception) {
             relative
         }
@@ -603,7 +669,7 @@ object NetworkBrowserClient {
         val cleanUrl = url.trim()
         if (cleanUrl.isEmpty()) return@withContext NetworkBrowseResult.Failure("M3U URL is empty.")
         try {
-            val client = OkHttpClient.Builder()
+            val client = baseHttpClient.newBuilder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(15, TimeUnit.SECONDS)
                 .build()

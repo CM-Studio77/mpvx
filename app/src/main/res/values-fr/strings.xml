@@ -8,8 +8,6 @@
     <string name="video_orientation_sensor">Rotation auto</string>
     <string name="onboarding_open_title">Choisir une vidéo à lire</string>
     <string name="onboarding_open_description">Appuyez pour ouvrir une vidéo. Appui long pour charger des sous-titres externes.</string>
-    <string name="onboarding_key_title">Votre clé TMDB</string>
-    <string name="onboarding_key_description">Les paramètres sont ici. Une clé TMDB gratuite permet de trouver titres, affiches, sous-titres et repères d\'intro.</string>
     <string name="open_subtitles">Charger des sous-titres</string>
     <string name="error_title">Lecture impossible</string>
     <string name="error_share">Partager les détails</string>
@@ -64,40 +62,11 @@
     <string name="pref_file_access_home">Navigateur de l\'accueil</string>
     <string name="pref_file_access_legacy">Classique</string>
     <string name="mediastore_empty">Aucune vidéo trouvée</string>
-    <string name="pref_online_header">Infos en ligne</string>
     <string name="pref_identify_auto">Automatique \u2022 expérimental</string>
     <string name="pref_identify_manual">Sur demande</string>
     <string name="pref_identify">Identifier les films</string>
     <string name="pref_auto_search">Recherche automatique</string>
-    <string name="pref_setup_phone">Configurer avec le téléphone</string>
-    <string name="pref_setup_phone_summary">Saisissez les clés sur un téléphone du même réseau plutôt qu\'avec la télécommande</string>
-    <string name="pref_setup_phone_title">Ouvrir sur votre téléphone</string>
-    <string name="pref_setup_phone_body">Allez sur
-
-%1$s
-
-et saisissez ce code PIN quand il est demandé :
-
-%2$s
-
-Rien ne s\'affiche sur le téléphone avant la saisie du PIN. La page s\'arrête quand vous appuyez sur le bouton ci-dessous, ou quand vous quittez cet écran.</string>
-    <string name="pref_setup_phone_stop">Arrêter la page</string>
-    <string name="pref_setup_phone_failed">Impossible de lancer la page. Cet appareil ne le permet peut-être pas, ou n\'est sur aucun réseau — saisissez plutôt les clés ici.</string>
-    <string name="pref_online_note">La fiche info, les repères de saut et la recherche de sous-titres demandent une clé TMDB.</string>
-    <string name="pref_key_tmdb">Clé TMDB</string>
-    <string name="pref_key_tmdb_dialog">Gratuite sur themoviedb.org → Paramètres → API.</string>
-    <string name="pref_key_opensubtitles">Clé OpenSubtitles</string>
-    <string name="pref_key_opensubtitles_dialog">Sur opensubtitles.com → My Account → API Consumers. 5 téléchargements par jour, 10 si connecté.</string>
-    <string name="pref_key_opensubtitles_user">Identifiant OpenSubtitles</string>
-    <string name="pref_key_opensubtitles_password">Mot de passe OpenSubtitles</string>
-    <string name="pref_key_subdl">Clé SubDL</string>
-    <string name="pref_key_subdl_dialog">Gratuite sur subdl.com/panel/api.</string>
-    <string name="pref_key_wyzie">Clé Wyzie</string>
-    <string name="pref_key_wyzie_dialog">Gratuite sur sub.wyzie.io/redeem.</string>
     <string name="pref_reopens_file">Le modifier rouvre la lecture en cours.</string>
-    <string name="pref_key_checking">Vérification de la clé…</string>
-    <string name="pref_key_set">Renseigné</string>
-    <string name="pref_key_not_set">Non renseigné</string>
     <string name="pref_subtitle_language">Langue de recherche</string>
     <string name="pref_link_titles">Un titre pour les deux</string>
     <string name="pref_link_titles_on">La fiche et la recherche de sous-titres partagent un même titre</string>
@@ -106,11 +75,8 @@ Rien ne s\'affiche sur le téléphone avant la saisie du PIN. La page s\'arrête
     <string name="pref_overlay_background_summary">Opacité de la fiche</string>
     <string name="pref_skip">Passer intro et générique</string>
     <string name="quick_skip">Passer intro et générique</string>
-    <string name="online_search_subtitles">Sous-titres en ligne…</string>
     <string name="subtitle_source_title">Sous-titres</string>
     <string name="subtitle_source_file">Charger un sous-titre…</string>
-    <string name="online_needs_tmdb">Ajoutez d\'abord une clé TMDB dans les Paramètres — c\'est elle qui transforme un nom de fichier en quelque chose que les sources de sous-titres comprennent.</string>
-    <string name="online_needs_source">Aucune source de sous-titres configurée. Ajoutez un addon Stremio, ou une clé OpenSubtitles, SubDL ou Wyzie, dans les Paramètres.</string>
     <string name="online_identify_title">Lequel est-ce ?</string>
     <string name="online_searching">Recherche…</string>
     <string name="online_identifying">Identification…</string>
@@ -212,8 +178,6 @@ Rien ne s\'affiche sur le téléphone avant la saisie du PIN. La page s\'arrête
     <string name="intro_open_settings">Paramètres</string>
     <string name="intro_folders_title">Vos films et dossiers</string>
     <string name="intro_folders_body">Récents, en haut, garde ce que vous avez lu et où vous vous êtes arrêté. Maintenez un film pour l\'épingler, le reprendre au début, voir sa fiche ou le retirer.\n\nEn dessous se trouvent vos dossiers contenant des vidéos. Marquez-en un d\'une étoile pour le garder en haut. La barre au-dessus cherche tout fichier par son nom et trie de quatre façons.</string>
-    <string name="intro_key_title">Plus avec une clé gratuite</string>
-    <string name="intro_key_body">La lecture ne demande rien. Affiches, titres, recherche de sous-titres et saut d\'intro demandent une clé TMDB, gratuite et obtenue en une minute.\n\nTant que vous n\'en ajoutez pas, le lecteur ne touche jamais au réseau. Taper une clé à la télécommande est pénible : les paramètres peuvent donc ouvrir une page sur votre téléphone.</string>
     <string name="intro_gestures_title">Tout se fait sur l\'image</string>
     <string name="intro_gestures_body">Appuyez deux fois sur le tiers gauche ou droit pour reculer ou avancer, et au milieu pour lire ou mettre en pause.\n\nMaintenez n\'importe où pour la vitesse double, et relâchez pour revenir. Glissez verticalement sur la moitié gauche pour la luminosité, sur la droite pour le volume, et continuez au-delà du maximum pour l\'amplifier. Glissez horizontalement pour parcourir.</string>
     <string name="intro_holds_title">Plus avec un appui long</string>
@@ -296,11 +260,6 @@ Rien ne s\'affiche sur le téléphone avant la saisie du PIN. La page s\'arrête
     <string name="pref_language_subtitle_priority">Ordre des langues</string>
     <string name="pref_language_subtitle_priority_summary">Essayées avant la langue recherchée</string>
     <string name="pref_language_priority_hint">Langues séparées par des virgules, la meilleure d\'abord — par exemple : jpn, eng, spa. La première présente dans le fichier est celle qui est lue.</string>
-    <string name="pref_check_all">Tester les clés et addons</string>
-    <string name="pref_check_all_summary">Demande à chaque service s\'il répond encore</string>
-    <string name="pref_checking_all">Vérification…</string>
-    <string name="pref_check_all_title">Ce qui a répondu</string>
-    <string name="pref_check_all_none">Rien n\'est encore configuré</string>
     <string name="pref_about_header">À propos</string>
     <string name="pref_about_title">Créé par</string>
     <string name="pref_about_version">Version %1$s</string>
@@ -319,10 +278,6 @@ Rien ne s\'affiche sur le téléphone avant la saisie du PIN. La page s\'arrête
         <item quantity="one">%d dossier</item>
         <item quantity="other">%d dossiers</item>
     </plurals>
-    <plurals name="pref_addons_summary_count">
-        <item quantity="one">%d addon</item>
-        <item quantity="other">%d addons</item>
-    </plurals>
     <plurals name="pref_history_summary">
         <item quantity="one">%d URL</item>
         <item quantity="other">%d URL</item>
@@ -339,7 +294,6 @@ Les URL ouvertes via le réseau sont mémorisées pour que vous puissiez y reven
     <string name="pref_backup_import_summary">Reprendre ce que contient un fichier</string>
     <string name="pref_backup_choose">Que faut-il y inclure ?</string>
     <string name="pref_backup_part_settings">Paramètres</string>
-    <string name="pref_backup_part_keys">Clés et addons</string>
     <string name="pref_backup_part_history">Historique et titres mémorisés</string>
     <string name="pref_backup_part_per_file">Décalage et vitesse par fichier</string>
     <string name="pref_backup_export_go">Exporter</string>
@@ -402,27 +356,6 @@ Les URL ouvertes via le réseau sont mémorisées pour que vous puissiez y reven
     <string name="osd_subtitle_typeface_bold">Gras</string>
     <string name="osd_subtitle_embedded_styles_title">Styles intégrés</string>
     <string name="osd_subtitle_caption_preferences_title">@string/pref_captioning_preferences</string>
-    <string name="pref_addons">Addons Stremio (sous-titres)</string>
-    <string name="pref_addons_summary">Jusqu\'à 5</string>
-    <string name="pref_addons_note">Collez le lien d\'un addon de sous-titres Stremio — l\'URL donnée par sa page de configuration, avec ou sans /manifest.json. Aucune clé API n\'est nécessaire, et chaque addon est testé sur un film connu avant d\'être enregistré.
-
-L\'addon 1 est réglé sur l\'addon officiel OpenSubtitles, qui fonctionne tel quel. Les autres sont à remplir vous-même — OpenSubtitles PRO, SubSource Subtitles et SubSense sont ceux qu\'on ajoute le plus souvent.</string>
-    <string name="pref_addon_slot">Addon %1$d</string>
-    <string name="pref_addon_dialog_message">Collez l\'URL de l\'addon, ou laissez vide pour le retirer.</string>
-    <string name="pref_addon_empty">Non défini</string>
-    <string name="pref_addon_unnamed">Addon</string>
-    <string name="pref_addon_checking">Test de l\'addon…</string>
-    <string name="pref_addon_ok">%1$s ajouté — %2$d sous-titres en %3$d langues.</string>
-    <string name="pref_addon_ok_unverified">Le téléchargement de test a été limité, il n\'a donc pas pu être confirmé.</string>
-    <string name="pref_addon_invalid">Cette URL d\'addon n\'est pas utilisable.</string>
-    <string name="pref_addon_unreachable">L\'addon n\'a pas répondu.</string>
-    <string name="pref_addon_not_an_addon">Cette URL n\'est pas un addon Stremio.</string>
-    <string name="pref_addon_no_subtitles_resource">Cet addon ne fournit pas de sous-titres.</string>
-    <string name="pref_addon_needs_configuration">Cet addon doit d\'abord être configuré — utilisez sa page de configuration et collez l\'URL qu\'elle vous donne.</string>
-    <string name="pref_addon_fetch_failed">L\'addon a refusé une demande de sous-titres.</string>
-    <string name="pref_addon_no_subtitles">L\'addon n\'a rien renvoyé pour un film qui a des sous-titres partout ; il ne renverrait donc rien pour vos fichiers non plus.</string>
-    <string name="pref_addon_no_usable_url">L\'addon a renvoyé des sous-titres sans lien utilisable.</string>
-    <string name="pref_addon_not_downloadable">Les liens de l\'addon n\'ont pas fourni de fichier de sous-titres.</string>
     <string name="key_check_cleared">Effacée</string>
     <string name="key_check_saved">Enregistrée</string>
     <string name="key_check_accepted">%1$s a accepté la clé</string>
@@ -430,23 +363,6 @@ L\'addon 1 est réglé sur l\'addon officiel OpenSubtitles, qui fonctionne tel q
     <string name="key_check_rate_limited">%1$s limite les requêtes ; réessayez bientôt</string>
     <string name="key_check_no_answer">Pas de réponse de %1$s — vérifiez la connexion</string>
     <string name="key_check_http">%1$s a répondu HTTP %2$d</string>
-    <string name="setup_enter_pin">Saisissez le code PIN affiché sur le lecteur.</string>
-    <string name="setup_pin">PIN</string>
-    <string name="setup_continue">Continuer</string>
-    <string name="setup_wrong_pin">Ce PIN ne correspond pas à celui du lecteur.</string>
-    <string name="setup_saved">Enregistré : %1$s. Le lecteur l\'a reçu — vous pouvez fermer cette page.</string>
-    <string name="setup_not_saved">Non enregistré : %1$s</string>
-    <string name="setup_keys">Clés</string>
-    <string name="setup_keys_note">Une clé déjà définie n\'est pas affichée. Laissez vide pour la garder.</string>
-    <string name="setup_already_set">%1$s — déjà renseigné</string>
-    <string name="setup_test">Tester</string>
-    <string name="setup_two_letter_code">Code à deux lettres</string>
-    <string name="setup_addons_note">Ils sont affichés car ce ne sont pas des secrets.</string>
-    <string name="setup_check_and_save">Tester et enregistrer</string>
-    <string name="setup_gone">Le lecteur n\'écoute plus</string>
-    <string name="setup_nothing_to_test">Rien à tester</string>
-    <string name="setup_nothing_entered">Rien de saisi</string>
-    <string name="setup_addon_works">%1$s fonctionne — %2$d sous-titres en %3$d langues.</string>
     <string name="pref_appearance_header">Apparence</string>
     <string name="pref_app_language">Langue</string>
     <string name="pref_app_language_system">Langue du système</string>
@@ -544,10 +460,6 @@ L\'addon 1 est réglé sur l\'addon officiel OpenSubtitles, qui fonctionne tel q
     <string name="set_hub_audio">%1$s \u2022 amplification %2$s</string>
     <string name="set_hub_gestures">Double appui %1$d s \u2022 commandes masquées après %2$d s</string>
     <string name="set_hub_subtitles">Recherche en %1$s</string>
-    <string name="set_hub_online_set">Clé TMDB active \u2022 %1$s</string>
-    <string name="set_hub_online_unset">Pas de clé TMDB</string>
-    <string name="set_anilist">Mieux couvrir les animes</string>
-    <string name="set_anilist_summary">Demande à AniList les noms et saisons des animes. Gratuit, sans compte</string>
     <string name="set_hub_storage">Dossiers, liens lus, sauvegarde</string>
     <string name="set_hub_advanced">Décodeurs, accès aux fichiers, tunneling</string>
     <string name="set_hub_about">v%1$s</string>

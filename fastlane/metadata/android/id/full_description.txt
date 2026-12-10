@@ -1,0 +1,22 @@
+MPVX: Pemutar Video 4K & Media menggabungkan Media3 ExoPlayer dan libmpv asli menjadi pemutar video 4K HDR, MKV, streamer jaringan, dan studio musik hi-res bebas iklan untuk Android dan Android TV.
+
+MESIN GANDA 4K UHD & HDR
+- Perpindahan Otomatis: AndroidX Media3 (HDR10+, Dolby Vision, AV1 dav1d, HEVC) dan libmpv (gpu-next, Vulkan, shader Anime4K, mpv.conf).
+- Semua Format: MKV, MP4, MOV, AVI, WebM, TS, FLAC, ALAC, dan Opus.
+- Kontrol Lengkap: HUD kustom, gestur layar, Picture-in-Picture (PiP), loop A-B, frame stepping, dan Cast/TV.
+
+SUBTITLE AI, KAMUS KATA & PENERJEMAH BATCH
+- Mendukung penuh ASS/SSA (libass), SRT, WebVTT, PGS, dan subtitle ganda.
+- Kamus Subtitle & Flashcard: ketuk kata pada subtitle untuk melihat artinya dan simpan ke kartu kosakata.
+- Terjemahan live & batch file .srt/.vtt ke bahasa pilihan Anda.
+
+TORRENT, NAS, JELLYFIN & WATCH PARTY
+- Putar langsung tautan magnet dan file .torrent milik pengguna secara progresif.
+- Koneksi Server: SMB, FTP, SFTP, WebDAV, Jellyfin, Emby, Navidrome, Audiobookshelf, dan M3U/IPTV.
+- Syncplay Watch Party dengan obrolan langsung, reaksi cepat, dan undangan kode QR.
+
+MUSIK HI-RES, DRIVE MODE & PRIVATE VAULT
+- Crossfade audio halus (0-8 detik), Drive Mode layar besar untuk mobil, equalizer 10-band, dan bookmark buku audio.
+- Private Video Vault + Decoy PIN, profil putar otomatis per folder, dan backup terenkripsi AES-256 / WebDAV tanpa iklan maupun pelacakan.
+
+CATATAN: MPVX Player adalah alat pemutar media untuk file lokal, server, dan tautan milik pengguna sendiri.

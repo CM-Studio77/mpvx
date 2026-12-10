@@ -79,31 +79,32 @@ object AudioLibrary {
             )
 
             cursor?.use { c ->
-                val idCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                val titleCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                val artistCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-                val albumCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-                val durationCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-                val sizeCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
-                val dataCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
-                val albumIdCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+                val idCol = c.getColumnIndex(MediaStore.Audio.Media._ID)
+                if (idCol < 0) return emptyList()
+                val titleCol = c.getColumnIndex(MediaStore.Audio.Media.TITLE)
+                val artistCol = c.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                val albumCol = c.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+                val durationCol = c.getColumnIndex(MediaStore.Audio.Media.DURATION)
+                val sizeCol = c.getColumnIndex(MediaStore.Audio.Media.SIZE)
+                val dataCol = c.getColumnIndex(MediaStore.Audio.Media.DATA)
+                val albumIdCol = c.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
 
                 while (c.moveToNext()) {
                     val id = c.getLong(idCol)
-                    val title = c.getString(titleCol) ?: "Unknown Track"
-                    val artist = c.getString(artistCol).takeIf { !it.isNullOrBlank() && it != "<unknown>" } ?: "Unknown Artist"
-                    val album = c.getString(albumCol).takeIf { !it.isNullOrBlank() && it != "<unknown>" } ?: "Unknown Album"
-                    val durationMs = c.getLong(durationCol)
-                    val size = c.getLong(sizeCol)
-                    val path = c.getString(dataCol) ?: ""
-                    val albumId = c.getLong(albumIdCol)
+                    val title = if (titleCol >= 0) c.getString(titleCol) ?: "Unknown Track" else "Unknown Track"
+                    val artist = if (artistCol >= 0) c.getString(artistCol).takeIf { !it.isNullOrBlank() && it != "<unknown>" } ?: "Unknown Artist" else "Unknown Artist"
+                    val album = if (albumCol >= 0) c.getString(albumCol).takeIf { !it.isNullOrBlank() && it != "<unknown>" } ?: "Unknown Album" else "Unknown Album"
+                    val durationMs = if (durationCol >= 0) c.getLong(durationCol).coerceAtLeast(0L) else 0L
+                    val size = if (sizeCol >= 0) c.getLong(sizeCol).coerceAtLeast(0L) else 0L
+                    val path = if (dataCol >= 0) c.getString(dataCol) ?: "" else ""
+                    val albumId = if (albumIdCol >= 0) c.getLong(albumIdCol) else -1L
 
                     val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
-                    val artworkUri = try {
-                        ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId)
-                    } catch (e: Exception) {
-                        null
-                    }
+                    val artworkUri = if (albumId > 0L) {
+                        runCatching {
+                            ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), albumId)
+                        }.getOrNull()
+                    } else null
 
                     val folderName = if (path.isNotBlank()) {
                         File(path).parentFile?.name ?: "Music"
@@ -161,11 +162,15 @@ object AudioLibrary {
     }
 
     fun groupFolders(tracks: List<RealAudioTrack>): List<RealAudioFolder> {
-        return tracks.groupBy { it.folderName }
-            .map { (folderName, folderTracks) ->
-                val path = folderTracks.firstOrNull()?.path?.let { File(it).parent ?: "" } ?: ""
+        return tracks.groupBy { track ->
+            File(track.path).parent?.takeIf { it.isNotBlank() } ?: track.folderName
+        }
+            .map { (folderPathKey, folderTracks) ->
+                val sample = folderTracks.firstOrNull()
+                val folderName = sample?.folderName?.ifBlank { File(folderPathKey).name } ?: File(folderPathKey).name
+                val path = sample?.path?.let { File(it).parent ?: folderPathKey } ?: folderPathKey
                 RealAudioFolder(
-                    name = folderName,
+                    name = folderName.ifBlank { "Music" },
                     path = path,
                     trackCount = folderTracks.size
                 )

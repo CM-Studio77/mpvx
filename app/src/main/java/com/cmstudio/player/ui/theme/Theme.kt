@@ -57,7 +57,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalGraphicsContext
@@ -236,14 +235,14 @@ fun resolveAppColorScheme(
         val rawTertiary = themePreset.tertiaryDark
         val baseBg = when {
             isAmoled -> Color.Black
-            customBackgroundArgb != null -> Color(customBackgroundArgb)
+            customBackgroundArgb != null && Color(customBackgroundArgb).luminance() < 0.45f -> Color(customBackgroundArgb)
             else -> themePreset.backgroundDark
         }
         val surfaceContainerLowest = if (isAmoled) Color.Black else baseBg.darkenBy(0.22f)
         val surfaceContainerLow = if (isAmoled) Color(0xFF070709) else rawPrimary.copy(alpha = 0.05f).compositeOver(baseBg)
         val surfaceContainer = when {
             isAmoled -> Color(0xFF0E0F12)
-            customSurfaceArgb != null -> Color(customSurfaceArgb)
+            customSurfaceArgb != null && Color(customSurfaceArgb).luminance() < 0.45f -> Color(customSurfaceArgb)
             else -> rawPrimary.copy(alpha = 0.09f).compositeOver(baseBg)
         }
         val surfaceContainerHigh = if (isAmoled) Color(0xFF16181D) else rawPrimary.copy(alpha = 0.13f).compositeOver(baseBg)
@@ -385,7 +384,20 @@ fun MpvxTheme(
     val scope = rememberCoroutineScope()
     val animScale by AppSettings.uiAnimationScale.collectAsState()
 
-    val hasWallpaper = showCustomThemeBackdrop && wallpaperUri.isNotBlank()
+    val hasWallpaperFile by produceState(
+        initialValue = !wallpaperUri.startsWith("/"),
+        wallpaperUri,
+        showCustomThemeBackdrop
+    ) {
+        value = if (!showCustomThemeBackdrop || wallpaperUri.isBlank()) {
+            false
+        } else if (wallpaperUri.startsWith("/")) {
+            withContext(Dispatchers.IO) { runCatching { File(wallpaperUri).exists() }.getOrDefault(false) }
+        } else {
+            true
+        }
+    }
+    val hasWallpaper = showCustomThemeBackdrop && wallpaperUri.isNotBlank() && hasWallpaperFile
 
     // Trigger circular reveal whenever AppSettings registers a theme tap coordinate
     DisposableEffect(pendingOrigin) {
@@ -419,19 +431,7 @@ fun MpvxTheme(
         )
     }
 
-    val colorScheme = if (hasWallpaper) {
-        val alphaScale = customSurfaceOpacity.coerceIn(0.25f, 1.0f)
-        baseScheme.copy(
-            background = baseScheme.background.copy(alpha = (alphaScale * 0.42f).coerceIn(0.12f, 0.72f)),
-            surface = baseScheme.surface.copy(alpha = (alphaScale * 0.45f).coerceIn(0.14f, 0.78f)),
-            surfaceContainerLowest = baseScheme.surfaceContainerLowest.copy(alpha = alphaScale),
-            surfaceContainerLow = baseScheme.surfaceContainerLow.copy(alpha = alphaScale),
-            surfaceContainer = baseScheme.surfaceContainer.copy(alpha = (alphaScale * 0.92f).coerceIn(0.25f, 0.96f)),
-            surfaceContainerHigh = baseScheme.surfaceContainerHigh.copy(alpha = (alphaScale * 0.95f).coerceIn(0.3f, 0.98f))
-        )
-    } else {
-        baseScheme
-    }
+    val colorScheme = baseScheme
 
     val extendedColors = if (darkTheme) {
         ExtendedColors(
@@ -460,7 +460,7 @@ fun MpvxTheme(
             streakOrangeBg = SoftAmberPillBg,
             badgeGreyBg = colorScheme.surfaceContainerHigh,
             badgeGreyText = colorScheme.onSurfaceVariant,
-            cardBackground = colorScheme.surfaceContainerLowest,
+            cardBackground = colorScheme.surfaceContainer,
             cardBorder = colorScheme.outlineVariant.copy(alpha = 0.45f),
             navIndicator = colorScheme.secondaryContainer,
             frostedSheet = FrostedGlassLight,
@@ -478,10 +478,6 @@ fun MpvxTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
-                @Suppress("DEPRECATION")
-                window.statusBarColor = Color.Transparent.toArgb()
-                @Suppress("DEPRECATION")
-                window.navigationBarColor = Color.Transparent.toArgb()
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = !darkTheme
                 controller.isAppearanceLightNavigationBars = !darkTheme
@@ -492,7 +488,8 @@ fun MpvxTheme(
     CompositionLocalProvider(
         LocalExtendedColors provides extendedColors,
         LocalThemeTransitionState provides transitionState,
-        LocalEmphasizedTypography provides AppEmphasizedTypography
+        LocalEmphasizedTypography provides AppEmphasizedTypography,
+        LocalSpacing provides Spacing()
     ) {
         val themedBody: @Composable () -> Unit = {
             ThemeTransitionOverlay(state = transitionState) {
@@ -541,7 +538,7 @@ private fun ThemeTransitionOverlay(
     state.snapshotLayer = graphicsLayer
     val featherPx = 30.dp
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -605,16 +602,23 @@ private fun CustomThemeBackdrop(
         ColorFilter.colorMatrix(ColorMatrix(vals))
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (isVideo) {
+            val appCtx = remember(context) { context.applicationContext }
             val exo = remember(uriString) {
-                ExoPlayer.Builder(context).build().apply {
+                ExoPlayer.Builder(appCtx).build().apply {
                     repeatMode = Player.REPEAT_MODE_ALL
                     volume = 0f
-                    val parsed = if (uriString.startsWith("/")) Uri.fromFile(File(uriString)) else Uri.parse(uriString)
-                    setMediaItem(MediaItem.fromUri(parsed))
-                    prepare()
-                    playWhenReady = true
+                    val parsed = if (uriString.startsWith("/")) {
+                        Uri.fromFile(File(uriString))
+                    } else {
+                        runCatching { Uri.parse(uriString) }.getOrNull()
+                    }
+                    if (parsed != null) {
+                        setMediaItem(MediaItem.fromUri(parsed))
+                        prepare()
+                        playWhenReady = true
+                    }
                 }
             }
             DisposableEffect(exo) {
@@ -631,15 +635,18 @@ private fun CustomThemeBackdrop(
                     .then(if (blurDp > 0f) Modifier.blur(blurDp.dp) else Modifier)
             )
         } else {
+            val dm = context.resources.displayMetrics
+            val maxW = dm.widthPixels.coerceAtLeast(1080)
+            val maxH = dm.heightPixels.coerceAtLeast(1920)
+            val appCtx = remember(context) { context.applicationContext }
             val bitmap by produceState<Bitmap?>(initialValue = null, uriString) {
                 value = withContext(Dispatchers.IO) {
                     runCatching {
                         if (uriString.startsWith("/")) {
-                            BitmapFactory.decodeFile(uriString)
+                            decodeSampledBitmapFromFile(uriString, maxW, maxH)
                         } else {
-                            context.contentResolver.openInputStream(Uri.parse(uriString))?.use {
-                                BitmapFactory.decodeStream(it)
-                            }
+                            val parsed = runCatching { Uri.parse(uriString) }.getOrNull() ?: return@runCatching null
+                            decodeSampledBitmapFromUri(appCtx, parsed, maxW, maxH)
                         }
                     }.getOrNull()
                 }
@@ -693,38 +700,80 @@ object CustomThemeMediaHelper {
     suspend fun samplePrimaryColorArgb(path: String, isVideo: Boolean): Long? = withContext(Dispatchers.IO) {
         runCatching {
             val bmp: Bitmap? = if (isVideo) {
-                MediaMetadataRetriever().run {
-                    setDataSource(path)
-                    getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC).also { release() }
+                val mmr = MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(path)
+                    mmr.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                } finally {
+                    runCatching { mmr.release() }
                 }
             } else {
-                BitmapFactory.decodeFile(path)
+                decodeSampledBitmapFromFile(path, 128, 128)
             }
-            bmp?.let {
-                val scaled = Bitmap.createScaledBitmap(it, 12, 12, true)
-                var rSum = 0L
-                var gSum = 0L
-                var bSum = 0L
-                var count = 0L
-                for (x in 0 until scaled.width) {
-                    for (y in 0 until scaled.height) {
-                        val px = scaled.getPixel(x, y)
-                        rSum += (px shr 16) and 0xFF
-                        gSum += (px shr 8) and 0xFF
-                        bSum += px and 0xFF
-                        count++
+            bmp?.let { raw ->
+                val scaled = Bitmap.createScaledBitmap(raw, 12, 12, true)
+                try {
+                    var rSum = 0L
+                    var gSum = 0L
+                    var bSum = 0L
+                    var count = 0L
+                    for (x in 0 until scaled.width) {
+                        for (y in 0 until scaled.height) {
+                            val px = scaled.getPixel(x, y)
+                            rSum += (px shr 16) and 0xFF
+                            gSum += (px shr 8) and 0xFF
+                            bSum += px and 0xFF
+                            count++
+                        }
                     }
-                }
-                scaled.recycle()
-                if (count == 0L) null
-                else {
-                    val argb = (0xFF shl 24) or
-                        (((rSum / count).toInt() and 0xFF) shl 16) or
-                        (((gSum / count).toInt() and 0xFF) shl 8) or
-                        ((bSum / count).toInt() and 0xFF)
-                    argb.toLong() and 0xFFFFFFFFL
+                    if (count == 0L) null
+                    else {
+                        val argb = (0xFF shl 24) or
+                            (((rSum / count).toInt() and 0xFF) shl 16) or
+                            (((gSum / count).toInt() and 0xFF) shl 8) or
+                            ((bSum / count).toInt() and 0xFF)
+                        argb.toLong() and 0xFFFFFFFFL
+                    }
+                } finally {
+                    if (scaled !== raw) runCatching { raw.recycle() }
+                    runCatching { scaled.recycle() }
                 }
             }
         }.getOrNull()
+    }
+}
+
+private fun calculateInSampleSize(options: BitmapFactory.Options, reqWidth: Int, reqHeight: Int): Int {
+    val (height: Int, width: Int) = options.outHeight to options.outWidth
+    var inSampleSize = 1
+    if (height > reqHeight || width > reqWidth) {
+        val halfHeight = height / 2
+        val halfWidth = width / 2
+        while ((halfHeight / inSampleSize) >= reqHeight && (halfWidth / inSampleSize) >= reqWidth) {
+            inSampleSize *= 2
+        }
+    }
+    return inSampleSize.coerceAtLeast(1)
+}
+
+internal fun decodeSampledBitmapFromFile(path: String, reqWidth: Int, reqHeight: Int): Bitmap? {
+    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, opts)
+    opts.inSampleSize = calculateInSampleSize(opts, reqWidth, reqHeight)
+    opts.inJustDecodeBounds = false
+    return BitmapFactory.decodeFile(path, opts)
+}
+
+internal fun decodeSampledBitmapFromUri(context: Context, uri: Uri, reqWidth: Int, reqHeight: Int): Bitmap? {
+    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { stream ->
+        BitmapFactory.decodeStream(stream, null, boundsOpts)
+    }
+    val decodeOpts = BitmapFactory.Options().apply {
+        inSampleSize = calculateInSampleSize(boundsOpts, reqWidth, reqHeight)
+        inJustDecodeBounds = false
+    }
+    return context.contentResolver.openInputStream(uri)?.use { stream ->
+        BitmapFactory.decodeStream(stream, null, decodeOpts)
     }
 }

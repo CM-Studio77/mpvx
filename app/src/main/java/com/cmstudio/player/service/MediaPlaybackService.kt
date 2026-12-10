@@ -26,12 +26,21 @@ class MediaPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         activeInstance = this
-        ensureMediaSession(isVideoAttach = attachedVideoPlayer != null)
+        if (attachedVideoPlayer != null || AudioPlayerManager.currentTrack.value != null) {
+            ensureMediaSession(isVideoAttach = attachedVideoPlayer != null)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_ATTACH_VIDEO -> ensureMediaSession(isVideoAttach = true)
+            ACTION_ATTACH_VIDEO -> {
+                if (attachedVideoPlayer != null) {
+                    ensureMediaSession(isVideoAttach = true)
+                } else {
+                    ensurePlaceholderForegroundThenStop()
+                    return START_NOT_STICKY
+                }
+            }
             ACTION_DETACH_VIDEO -> {
                 if (mediaSession?.player === attachedVideoPlayer || attachedVideoPlayer == null) {
                     releaseSessionOnly()
@@ -39,9 +48,44 @@ class MediaPlaybackService : MediaSessionService() {
                     stopSelf()
                 }
             }
-            else -> ensureMediaSession(isVideoAttach = false)
+            else -> {
+                if (attachedVideoPlayer != null || AudioPlayerManager.currentTrack.value != null) {
+                    ensureMediaSession(isVideoAttach = attachedVideoPlayer != null)
+                } else if (intent == null) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+            }
         }
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    private fun ensurePlaceholderForegroundThenStop() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                val nm = getSystemService(android.app.NotificationManager::class.java)
+                if (nm != null && nm.getNotificationChannel("mpvx_playback_bg") == null) {
+                    nm.createNotificationChannel(
+                        android.app.NotificationChannel(
+                            "mpvx_playback_bg",
+                            "Playback Service",
+                            android.app.NotificationManager.IMPORTANCE_LOW
+                        )
+                    )
+                }
+                val notif = android.app.Notification.Builder(this, "mpvx_playback_bg")
+                    .setContentTitle("MPVX Player")
+                    .setSmallIcon(android.R.drawable.ic_media_play)
+                    .build()
+                startForeground(9001, notif)
+            }
+        } catch (_: Throwable) {
+        }
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Throwable) {
+        }
+        stopSelf()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -70,6 +114,7 @@ class MediaPlaybackService : MediaSessionService() {
         val videoPlayer = if (isVideoAttach) attachedVideoPlayer else null
         if (videoPlayer != null) {
             if (mediaSession?.player === videoPlayer) return
+            AudioPlayerManager.pausePlayback()
             releaseSessionOnly()
             val launchVideo = Intent(this, ModernPlayerActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
@@ -80,10 +125,12 @@ class MediaPlaybackService : MediaSessionService() {
                 launchVideo,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            mediaSession = MediaSession.Builder(this, videoPlayer)
+            val created = MediaSession.Builder(this, videoPlayer)
                 .setId("mpvx_video_session")
                 .setSessionActivity(pendingIntent)
                 .build()
+            mediaSession = created
+            addSession(created)
             return
         }
 
@@ -102,10 +149,12 @@ class MediaPlaybackService : MediaSessionService() {
             launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        mediaSession = MediaSession.Builder(this, player)
+        val created = MediaSession.Builder(this, player)
             .setId("mpvx_music_session")
             .setSessionActivity(pendingIntent)
             .build()
+        mediaSession = created
+        addSession(created)
     }
 
     private fun releaseSessionOnly() {

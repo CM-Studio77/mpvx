@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
@@ -116,8 +117,11 @@ fun buildVideoThumbnailRequest(
     durationMs: Long = 0L
 ): ImageRequest? {
     uri ?: return null
-    val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
-    if ((scheme == "http" || scheme == "https") && !AppSettings.networkThumbnailsEnabled.value) {
+    val resolvedModel = com.cmstudio.player.net.StreamThumbnailStore.resolveThumbnailModel(context, uri)
+        ?: return null
+    val resolvedScheme = (resolvedModel as? Uri)?.scheme?.lowercase(Locale.ROOT)
+        ?: if (resolvedModel is java.io.File) "file" else uri.scheme?.lowercase(Locale.ROOT).orEmpty()
+    if ((resolvedScheme == "http" || resolvedScheme == "https") && !AppSettings.networkThumbnailsEnabled.value) {
         return null
     }
     val frameMs = when {
@@ -126,7 +130,7 @@ fun buildVideoThumbnailRequest(
         else -> 1500L
     }
     return ImageRequest.Builder(context)
-        .data(uri)
+        .data(resolvedModel)
         .videoFrameMillis(frameMs)
         .crossfade(true)
         .build()
@@ -139,7 +143,8 @@ data class TreeDirectoryEntry(
     val totalSizeBytes: Long,
     val totalDurationMs: Long,
     val latestThumbnailUri: Uri?,
-    val newCount: Int
+    val newCount: Int,
+    val modifiedTimestamp: Long = 0L
 )
 
 data class MediaTreeLevel(
@@ -192,7 +197,8 @@ object MediaTreeResolver {
                 totalSizeBytes = items.sumOf { it.sizeBytes },
                 totalDurationMs = items.sumOf { it.durationMs },
                 latestThumbnailUri = latest?.thumbnailUri,
-                newCount = items.count { !it.isWatched && it.progress <= 0f }
+                newCount = items.count { !it.isWatched && it.progress <= 0f },
+                modifiedTimestamp = latest?.modifiedTimestamp ?: 0L
             )
         }.sortedBy { it.name.lowercase(Locale.ROOT) }
 
@@ -488,7 +494,7 @@ fun QuickAccessBentoSection(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Play HTTP, HLS (.m3u8), DASH (.mpd) or RTSP streams",
+                        text = "YouTube / web videos (yt-dlp), HLS (.m3u8), DASH & HTTP",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -574,7 +580,8 @@ fun RecentlyPlayedCarousel(
     showProgressBar: Boolean,
     onItemClick: (MediaVideoItem) -> Unit,
     onSeeAllClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    title: String = "Recently Played"
 ) {
     val context = LocalContext.current
     Column(modifier = modifier.fillMaxWidth()) {
@@ -584,7 +591,7 @@ fun RecentlyPlayedCarousel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Recently Played",
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground
@@ -975,6 +982,10 @@ fun SelectionTopBar(
     onClearSelection: () -> Unit,
     onSelectAll: () -> Unit,
     onInvertSelection: () -> Unit,
+    onInfoClick: (() -> Unit)? = null,
+    onPlayClick: (() -> Unit)? = null,
+    onShareClick: (() -> Unit)? = null,
+    onVaultClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var dropdownExpanded by remember { mutableStateOf(false) }
@@ -993,11 +1004,15 @@ fun SelectionTopBar(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClearSelection) {
+                IconButton(
+                    onClick = onClearSelection,
+                    modifier = Modifier.size(36.dp)
+                ) {
                     Icon(
                         Icons.Rounded.Close,
                         contentDescription = "Cancel Selection",
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
                 Box {
@@ -1005,20 +1020,23 @@ fun SelectionTopBar(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { dropdownExpanded = true }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "$selectedCount / $totalCount",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            softWrap = false
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(2.dp))
                         Icon(
                             Icons.Rounded.ExpandMore,
                             contentDescription = "Selection Options",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
@@ -1042,12 +1060,65 @@ fun SelectionTopBar(
                 }
             }
 
-            TextButton(onClick = onInvertSelection) {
-                Text(
-                    text = "Invert",
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .horizontalScroll(rememberScrollState())
+            ) {
+                if (onInfoClick != null && selectedCount == 1) {
+                    IconButton(onClick = onInfoClick, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            Icons.Rounded.Info,
+                            contentDescription = "Media Info",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                if (onPlayClick != null && selectedCount > 0) {
+                    IconButton(onClick = onPlayClick, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            Icons.Rounded.PlayArrow,
+                            contentDescription = "Play Selected",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                if (onShareClick != null && selectedCount > 0) {
+                    IconButton(onClick = onShareClick, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            Icons.Rounded.Share,
+                            contentDescription = "Share Selected",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                if (onVaultClick != null && selectedCount > 0) {
+                    IconButton(onClick = onVaultClick, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            Icons.Rounded.Lock,
+                            contentDescription = "Lock to Privacy Vault",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = onInvertSelection,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "Invert",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
             }
         }
     }
@@ -1078,19 +1149,20 @@ fun FloatingBottomActionBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BottomActionButton(Icons.Rounded.PlayArrow, "Play ($selectedCount)", onPlaySelected)
-            BottomActionButton(Icons.AutoMirrored.Rounded.PlaylistAdd, "Playlist", onAddToPlaylist)
-            BottomActionButton(Icons.Rounded.Favorite, "Favorite", onFavoriteSelected)
-            BottomActionButton(Icons.Rounded.Lock, "Vault", onVaultSelected)
-            BottomActionButton(Icons.Rounded.Share, "Share", onShareSelected)
+            BottomActionButton(Icons.Rounded.PlayArrow, "Play ($selectedCount)", onPlaySelected, modifier = Modifier.weight(1f))
+            BottomActionButton(Icons.AutoMirrored.Rounded.PlaylistAdd, "Playlist", onAddToPlaylist, modifier = Modifier.weight(1f))
+            BottomActionButton(Icons.Rounded.Favorite, "Favorite", onFavoriteSelected, modifier = Modifier.weight(1f))
+            BottomActionButton(Icons.Rounded.Lock, "Vault", onVaultSelected, modifier = Modifier.weight(1f))
+            BottomActionButton(Icons.Rounded.Share, "Share", onShareSelected, modifier = Modifier.weight(1f))
             BottomActionButton(
                 Icons.Rounded.Delete,
                 "Delete",
                 onDeleteSelected,
-                tint = MaterialTheme.colorScheme.error
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.weight(1f)
             )
         }
     }
@@ -1101,13 +1173,14 @@ private fun BottomActionButton(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
-    tint: Color = MaterialTheme.colorScheme.onSurface
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 2.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
@@ -1116,7 +1189,8 @@ private fun BottomActionButton(
             text = label.substringBefore(" "),
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
             color = tint,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

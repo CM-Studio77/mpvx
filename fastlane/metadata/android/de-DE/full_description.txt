@@ -1,0 +1,22 @@
+MPVX: 4K Video & Media Player vereint AndroidX Media3 ExoPlayer und natives libmpv zu einem werbefreien 4K-HDR-Videoplayer, MKV-Player, Netzwerk-Streamer und Hi-Res-Musikstudio für Android und Android TV.
+
+DUAL-ENGINE 4K UHD & HDR
+- Intelligente Engine-Wahl: Wechsel zwischen Media3 ExoPlayer (HDR10+, Dolby Vision, AV1 dav1d, HEVC) und libmpv (gpu-next, Vulkan, Anime4K-Shader, mpv.conf).
+- Formatvielfalt: MKV, MP4, MOV, AVI, WebM, TS, FLAC, ALAC und Opus.
+- Präzise Steuerung: Anpassbares Glass/Classic HUD, Gesten, PiP, A-B-Schleife, Einzelbildschritt und TV/Cast.
+
+KI-UNTERTITEL, WÖRTERBUCH & BATCH-ÜBERSETZER
+- ASS/SSA (libass), SRT, WebVTT, PGS, Doppel-Untertitel und Online-Untertitelsuche.
+- Wort-Wörterbuch & Lernkarten: Untertitel-Wörter direkt antippen, nachschlagen und als Flashcards speichern.
+- Live- & Batch-Übersetzung ganzer .srt/.vtt-Untertiteldateien.
+
+TORRENT, NAS, JELLYFIN & SYNCPLAY
+- Sequenzielles Streaming benutzereigener Magnet-Links und .torrent-Videodateien.
+- Netzwerk & Medienserver: SMB, FTP, SFTP, WebDAV, Jellyfin, Emby, Navidrome, Audiobookshelf und M3U/IPTV.
+- Syncplay Watch Party mit Live-Raumchat, Reaktionen und QR-Einladungen.
+
+MUSIK-STUDIO, FAHRMODUS & PRIVAT-TRESOR
+- Sanfter Audio-Crossfade (0-8s), übersichtlicher Fahrmodus, 10-Band-Equalizer, Songtexte und Hörbuch-Lesezeichen.
+- Privater Video-Tresor mit PIN/Biometrie + Tarn-PIN (Decoy), Ordner-Profile und AES-256-Backup / WebDAV-Sync ohne Werbung oder Tracking.
+
+HINWEIS: MPVX Player ist ein reiner Mediaplayer für eigene lokale Dateien, Server und Benutzerlinks.

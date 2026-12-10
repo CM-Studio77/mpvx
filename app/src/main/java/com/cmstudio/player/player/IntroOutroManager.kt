@@ -1,5 +1,6 @@
 package com.cmstudio.player.player
 
+import android.content.SharedPreferences
 import com.cmstudio.player.BuildConfig
 import com.cmstudio.player.ui.player.VideoChapterItem
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +18,10 @@ enum class IntroSegmentKind(val label: String, val buttonLabel: String) {
     INTRO("Intro", "Skip Intro"),
     OUTRO("Outro", "Skip Outro"),
     RECAP("Recap", "Skip Recap"),
-    PREVIEW("Preview", "Skip Preview")
+    PREVIEW("Preview", "Skip Preview"),
+    SPONSOR("Sponsor", "Skip Sponsor"),
+    SELF_PROMO("Self-Promo", "Skip Promo"),
+    INTERACTION("Interaction", "Skip Reminder")
 }
 
 data class IntroOutroSegment(
@@ -56,6 +60,167 @@ object IntroOutroManager {
 
     val DEFAULT_INTRO_KEYWORDS = listOf("intro", "opening", "op", "title sequence", "prologue", "recap")
     val DEFAULT_OUTRO_KEYWORDS = listOf("outro", "ending", "ed", "credits", "end credits", "preview", "next episode")
+    val DEFAULT_SB_CATEGORIES = setOf("sponsor", "selfpromo", "interaction")
+    const val SPONSORBLOCK_API_BASE = "https://sponsor.ajay.app/api"
+    const val DEFAULT_SPONSORBLOCK_CACHE_TTL_MS = 24L * 60L * 60L * 1000L
+    private const val MAX_SB_CACHE_ENTRIES = 64
+    private const val KEY_SPONSORBLOCK_CACHE_JSON = "intro_sponsorblock_cache_v1"
+
+    data class SponsorBlockCacheEntry(
+        val videoId: String,
+        val categoriesKey: String,
+        val cachedAtMs: Long,
+        val segments: List<IntroOutroSegment>
+    )
+
+    private val sbCacheLock = Any()
+    private val sbCacheMap = object : LinkedHashMap<String, SponsorBlockCacheEntry>(MAX_SB_CACHE_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SponsorBlockCacheEntry>?): Boolean =
+            size > MAX_SB_CACHE_ENTRIES
+    }
+
+    @Volatile
+    private var sbCachePrefs: SharedPreferences? = null
+
+    fun sanitizeSponsorBlockBaseUrl(rawUrl: String?): String {
+        val clean = rawUrl?.replace(Regex("[\\r\\n]+"), "")?.trim()?.trimEnd('/').orEmpty()
+        if (clean.isEmpty()) return SPONSORBLOCK_API_BASE
+        val lower = clean.lowercase(Locale.ROOT)
+        return if (lower.startsWith("https://") || lower.startsWith("http://")) clean else SPONSORBLOCK_API_BASE
+    }
+
+    internal fun bindCachePrefs(prefs: SharedPreferences?) {
+        sbCachePrefs = prefs
+        if (prefs == null) return
+        val raw = prefs.getString(KEY_SPONSORBLOCK_CACHE_JSON, null).orEmpty()
+        if (raw.isBlank()) return
+        val restored = deserializeSponsorBlockCache(raw)
+        synchronized(sbCacheLock) {
+            sbCacheMap.clear()
+            restored.forEach { entry ->
+                sbCacheMap["${entry.videoId}|${entry.categoriesKey}"] = entry
+            }
+        }
+    }
+
+    fun clearSponsorBlockCache(prefs: SharedPreferences? = sbCachePrefs) {
+        synchronized(sbCacheLock) {
+            sbCacheMap.clear()
+        }
+        prefs?.edit()?.remove(KEY_SPONSORBLOCK_CACHE_JSON)?.apply()
+    }
+
+    fun cachedSponsorBlockEntryCount(): Int = synchronized(sbCacheLock) { sbCacheMap.size }
+
+    internal fun sponsorBlockCacheKey(videoId: String, categories: Set<String>): Pair<String, String> {
+        val catsKey = categories.map { it.trim().lowercase(Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
+            .joinToString(",")
+            .ifEmpty { DEFAULT_SB_CATEGORIES.sorted().joinToString(",") }
+        return "${videoId.trim()}|$catsKey" to catsKey
+    }
+
+    internal fun getCachedSponsorBlockSegments(
+        videoId: String,
+        categories: Set<String> = DEFAULT_SB_CATEGORIES,
+        ttlMs: Long = DEFAULT_SPONSORBLOCK_CACHE_TTL_MS,
+        nowMs: Long = System.currentTimeMillis(),
+        allowExpiredStale: Boolean = false
+    ): List<IntroOutroSegment>? {
+        val cleanId = videoId.trim()
+        if (cleanId.isEmpty()) return null
+        val (fullKey, _) = sponsorBlockCacheKey(cleanId, categories)
+        return synchronized(sbCacheLock) {
+            val entry = sbCacheMap[fullKey] ?: return@synchronized null
+            val age = nowMs - entry.cachedAtMs
+            val fresh = age >= 0L && age <= ttlMs.coerceAtLeast(0L)
+            if (fresh || allowExpiredStale) entry.segments else null
+        }
+    }
+
+    internal fun putCachedSponsorBlockSegments(
+        videoId: String,
+        categories: Set<String>,
+        segments: List<IntroOutroSegment>,
+        nowMs: Long = System.currentTimeMillis(),
+        prefs: SharedPreferences? = sbCachePrefs
+    ) {
+        val cleanId = videoId.trim()
+        if (cleanId.isEmpty()) return
+        val (fullKey, catsKey) = sponsorBlockCacheKey(cleanId, categories)
+        val snapshot = synchronized(sbCacheLock) {
+            sbCacheMap[fullKey] = SponsorBlockCacheEntry(
+                videoId = cleanId,
+                categoriesKey = catsKey,
+                cachedAtMs = nowMs,
+                segments = segments
+            )
+            sbCacheMap.values.toList()
+        }
+        prefs?.edit()?.putString(KEY_SPONSORBLOCK_CACHE_JSON, serializeSponsorBlockCache(snapshot))?.apply()
+    }
+
+    internal fun serializeSponsorBlockCache(entries: List<SponsorBlockCacheEntry>): String {
+        val root = JSONArray()
+        entries.takeLast(MAX_SB_CACHE_ENTRIES).forEach { entry ->
+            val segsArr = JSONArray()
+            entry.segments.forEach { s ->
+                segsArr.put(JSONObject().apply {
+                    put("kind", s.kind.name)
+                    put("startMs", s.startMs)
+                    put("endMs", s.endMs)
+                    put("title", s.title)
+                    put("source", s.source)
+                })
+            }
+            root.put(JSONObject().apply {
+                put("videoId", entry.videoId)
+                put("categoriesKey", entry.categoriesKey)
+                put("cachedAtMs", entry.cachedAtMs)
+                put("segments", segsArr)
+            })
+        }
+        return root.toString()
+    }
+
+    internal fun deserializeSponsorBlockCache(rawJson: String): List<SponsorBlockCacheEntry> {
+        return runCatching {
+            val arr = JSONArray(rawJson)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val videoId = obj.optString("videoId").trim()
+                    val catsKey = obj.optString("categoriesKey").trim()
+                    if (videoId.isEmpty() || catsKey.isEmpty()) continue
+                    val cachedAtMs = obj.optLong("cachedAtMs", 0L)
+                    val segsArr = obj.optJSONArray("segments") ?: JSONArray()
+                    val segs = buildList {
+                        for (j in 0 until segsArr.length()) {
+                            val sObj = segsArr.optJSONObject(j) ?: continue
+                            val kind = runCatching { IntroSegmentKind.valueOf(sObj.optString("kind")) }
+                                .getOrDefault(IntroSegmentKind.SPONSOR)
+                            val startMs = sObj.optLong("startMs", -1L)
+                            val endMs = sObj.optLong("endMs", -1L)
+                            if (startMs >= 0L && endMs > startMs) {
+                                add(
+                                    IntroOutroSegment(
+                                        kind = kind,
+                                        startMs = startMs,
+                                        endMs = endMs,
+                                        title = sObj.optString("title", kind.label),
+                                        source = sObj.optString("source", "SponsorBlock")
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    add(SponsorBlockCacheEntry(videoId, catsKey, cachedAtMs, segs))
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
 
     private val client by lazy {
         OkHttpClient.Builder()
@@ -68,6 +233,16 @@ object IntroOutroManager {
     private val sxeRegex = Regex("""(?i)\bS(\d{1,2})[\s._-]*E(\d{1,3})\b""")
     private val epOnlyRegex = Regex("""(?i)(?:\bEpisode\b|\bEp\.?\b|\s-\s)(\d{1,3})\b""")
     private val yearRegex = Regex("""\b(19\d{2}|20\d{2})\b""")
+    private val ytWatchRegex = Regex("""(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})""", RegexOption.IGNORE_CASE)
+    private val ytBracketRegex = Regex("""\[([A-Za-z0-9_-]{11})\]""")
+
+    fun extractYouTubeVideoId(urlOrTitle: String?): String? {
+        val raw = urlOrTitle?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        ytWatchRegex.find(raw)?.groupValues?.getOrNull(1)?.let { return it }
+        ytBracketRegex.find(raw)?.groupValues?.getOrNull(1)?.let { return it }
+        return null
+    }
 
     fun parseEpisodeInfo(rawTitleOrName: String): ParsedMediaEpisodeInfo {
         val base = rawTitleOrName
@@ -167,10 +342,14 @@ object IntroOutroManager {
         titleOrFilename: String,
         chapters: List<VideoChapterItem>,
         totalDurationMs: Long,
-        providerMode: String, // CHAPTERS, INTRODB, THEINTRODB, ANISKIP, HYBRID
+        providerMode: String, // CHAPTERS, INTRODB, THEINTRODB, ANISKIP, SPONSORBLOCK, HYBRID
         detectFromChaptersEnabled: Boolean,
         customIntroCsv: String,
-        customOutroCsv: String
+        customOutroCsv: String,
+        mediaUriString: String = "",
+        sponsorBlockEnabled: Boolean = false,
+        sponsorBlockCategories: Set<String> = DEFAULT_SB_CATEGORIES,
+        sponsorBlockBaseUrl: String = SPONSORBLOCK_API_BASE
     ): IntroLookupResult = withContext(Dispatchers.IO) {
         val chapterMarkers = if (detectFromChaptersEnabled) {
             detectFromChapters(chapters, totalDurationMs, customIntroCsv, customOutroCsv)
@@ -178,8 +357,14 @@ object IntroOutroManager {
             emptyList()
         }
 
+        val ytId = if (sponsorBlockEnabled || providerMode.equals("SPONSORBLOCK", ignoreCase = true)) {
+            extractYouTubeVideoId(mediaUriString) ?: extractYouTubeVideoId(titleOrFilename)
+        } else null
+
         val normProvider = providerMode.trim().uppercase(Locale.ROOT)
-        if (normProvider == "CHAPTERS" || (chapterMarkers.isNotEmpty() && normProvider == "HYBRID")) {
+        if ((normProvider == "CHAPTERS" && ytId == null) ||
+            (chapterMarkers.isNotEmpty() && normProvider == "HYBRID" && ytId == null)
+        ) {
             val msg = if (chapterMarkers.isNotEmpty()) {
                 "Detected ${chapterMarkers.size} chapter marker(s)"
             } else {
@@ -188,41 +373,70 @@ object IntroOutroManager {
             return@withContext IntroLookupResult(chapterMarkers, msg, fromOnlineProvider = false)
         }
 
+        val sbSegments = if (ytId != null && (sponsorBlockEnabled || normProvider == "SPONSORBLOCK")) {
+            runCatching {
+                fetchSponsorBlockSegments(
+                    videoId = ytId,
+                    categories = sponsorBlockCategories.ifEmpty { DEFAULT_SB_CATEGORIES },
+                    baseUrl = sponsorBlockBaseUrl
+                )
+            }.getOrDefault(emptyList())
+        } else emptyList()
+
+        if (normProvider == "SPONSORBLOCK" || normProvider == "CHAPTERS") {
+            val mergedSb = (sbSegments + chapterMarkers).distinctBy { "${it.kind}_${it.startMs / 1000L}" }
+            val msg = when {
+                sbSegments.isNotEmpty() -> "SponsorBlock: ${sbSegments.size} segment(s)"
+                chapterMarkers.isNotEmpty() -> "Detected ${chapterMarkers.size} chapter marker(s)"
+                else -> "No segments found"
+            }
+            return@withContext IntroLookupResult(mergedSb, msg, fromOnlineProvider = sbSegments.isNotEmpty())
+        }
+
         val parsed = parseEpisodeInfo(titleOrFilename)
-        if (parsed.cleanTitle.length < 2) {
+        if (parsed.cleanTitle.length < 2 && sbSegments.isEmpty()) {
             return@withContext IntroLookupResult(chapterMarkers, "Offline chapters only (title unresolved)", false)
         }
 
         val onlineSegments = mutableListOf<IntroOutroSegment>()
-        var providerNote = ""
+        onlineSegments += sbSegments
+        var providerNote = if (sbSegments.isNotEmpty()) "SponsorBlock: ${sbSegments.size}" else ""
 
         try {
             if (normProvider == "INTRODB" || normProvider == "THEINTRODB" || normProvider == "HYBRID") {
                 val tidbSegments = queryTheIntroDb(parsed)
                 if (tidbSegments.isNotEmpty()) {
                     onlineSegments += tidbSegments
-                    providerNote = "TheIntroDB: ${tidbSegments.size} marker(s)"
+                    providerNote = listOfNotNull(providerNote.ifBlank { null }, "TheIntroDB: ${tidbSegments.size} marker(s)").joinToString(" · ")
                 } else if (!parsed.imdbId.isNullOrBlank()) {
                     val idb = queryIntroDbApp(parsed.imdbId, parsed.season, parsed.episode)
                     if (idb.isNotEmpty()) {
                         onlineSegments += idb
-                        providerNote = "IntroDB: ${idb.size} marker(s)"
+                        providerNote = listOfNotNull(providerNote.ifBlank { null }, "IntroDB: ${idb.size} marker(s)").joinToString(" · ")
                     }
                 }
             }
 
-            if (onlineSegments.isEmpty() && (normProvider == "ANISKIP" || normProvider == "ISKIP" || normProvider == "HYBRID") && parsed.episode != null) {
+            if (onlineSegments.none { it.source != "SponsorBlock" } &&
+                (normProvider == "ANISKIP" || normProvider == "ISKIP" || normProvider == "HYBRID") &&
+                parsed.episode != null
+            ) {
                 val ani = queryAniSkip(parsed.cleanTitle, parsed.episode)
                 if (ani.isNotEmpty()) {
                     onlineSegments += ani
-                    providerNote = "AniSkip: ${ani.size} marker(s)"
+                    providerNote = listOfNotNull(providerNote.ifBlank { null }, "AniSkip: ${ani.size} marker(s)").joinToString(" · ")
                 }
             }
         } catch (e: Exception) {
+            val fallbackMerged = (sbSegments + chapterMarkers).distinctBy { "${it.kind}_${it.startMs / 1000L}" }
             return@withContext IntroLookupResult(
-                segments = chapterMarkers,
-                statusMessage = "Marker lookup unavailable (${e.javaClass.simpleName}); using chapters",
-                fromOnlineProvider = false
+                segments = fallbackMerged,
+                statusMessage = if (sbSegments.isNotEmpty()) {
+                    "SponsorBlock: ${sbSegments.size} segment(s)"
+                } else {
+                    "Marker lookup unavailable (${e.javaClass.simpleName}); using chapters"
+                },
+                fromOnlineProvider = sbSegments.isNotEmpty()
             )
         }
 
@@ -233,6 +447,95 @@ object IntroOutroManager {
             else -> "No intro/outro markers found"
         }
         IntroLookupResult(merged, status, fromOnlineProvider = onlineSegments.isNotEmpty())
+    }
+
+    suspend fun fetchSponsorBlockSegments(
+        videoId: String,
+        categories: Set<String> = DEFAULT_SB_CATEGORIES,
+        baseUrl: String = SPONSORBLOCK_API_BASE,
+        useCache: Boolean = true,
+        ttlMs: Long = DEFAULT_SPONSORBLOCK_CACHE_TTL_MS,
+        nowMs: Long = System.currentTimeMillis(),
+        forceRefresh: Boolean = false
+    ): List<IntroOutroSegment> = withContext(Dispatchers.IO) {
+        val cleanId = videoId.trim()
+        if (cleanId.isEmpty()) return@withContext emptyList()
+        val cats = categories.ifEmpty { DEFAULT_SB_CATEGORIES }
+        if (useCache && !forceRefresh) {
+            getCachedSponsorBlockSegments(cleanId, cats, ttlMs = ttlMs, nowMs = nowMs)?.let { cached ->
+                return@withContext cached
+            }
+        }
+        val categoriesJson = JSONArray(cats.toList()).toString()
+        val trimmedBase = sanitizeSponsorBlockBaseUrl(baseUrl)
+        val url = "$trimmedBase/skipSegments".toHttpUrl().newBuilder()
+            .addQueryParameter("videoID", cleanId)
+            .addQueryParameter("categories", categoriesJson)
+            .build()
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "MPVXPlayer/${BuildConfig.VERSION_NAME}")
+            .get()
+            .build()
+        return@withContext try {
+            client.newCall(req).execute().use { resp ->
+                if (resp.code == 404) {
+                    if (useCache) putCachedSponsorBlockSegments(cleanId, cats, emptyList(), nowMs = nowMs)
+                    return@withContext emptyList()
+                }
+                if (!resp.isSuccessful) {
+                    return@withContext if (useCache) {
+                        getCachedSponsorBlockSegments(cleanId, cats, ttlMs = ttlMs, nowMs = nowMs, allowExpiredStale = true)
+                            ?: emptyList()
+                    } else emptyList()
+                }
+                val body = resp.body.string()
+                val parsed = if (body.isBlank()) emptyList() else parseSponsorBlockJson(body)
+                if (useCache) {
+                    putCachedSponsorBlockSegments(cleanId, cats, parsed, nowMs = nowMs)
+                }
+                parsed
+            }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            if (useCache) {
+                getCachedSponsorBlockSegments(cleanId, cats, ttlMs = ttlMs, nowMs = nowMs, allowExpiredStale = true)
+                    ?: emptyList()
+            } else emptyList()
+        }
+    }
+
+    internal fun parseSponsorBlockJson(rawJson: String): List<IntroOutroSegment> {
+        val trimmed = rawJson.trim()
+        if (!trimmed.startsWith("[")) return emptyList()
+        val arr = JSONArray(trimmed)
+        val out = mutableListOf<IntroOutroSegment>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val segArr = obj.optJSONArray("segment") ?: continue
+            if (segArr.length() < 2) continue
+            val startSec = segArr.optDouble(0, -1.0)
+            val endSec = segArr.optDouble(1, -1.0)
+            if (startSec < 0.0 || endSec <= startSec) continue
+            val category = obj.optString("category", "sponsor").trim().lowercase(Locale.ROOT)
+            val kind = when (category) {
+                "selfpromo" -> IntroSegmentKind.SELF_PROMO
+                "interaction" -> IntroSegmentKind.INTERACTION
+                "intro" -> IntroSegmentKind.INTRO
+                "outro" -> IntroSegmentKind.OUTRO
+                "preview" -> IntroSegmentKind.PREVIEW
+                else -> IntroSegmentKind.SPONSOR
+            }
+            out += IntroOutroSegment(
+                kind = kind,
+                startMs = (startSec * 1000.0).toLong(),
+                endMs = (endSec * 1000.0).toLong(),
+                title = "${kind.label} (${category})",
+                source = "SponsorBlock"
+            )
+        }
+        return out
     }
 
     private fun queryIntroDbApp(imdbId: String, season: Int?, episode: Int?): List<IntroOutroSegment> {

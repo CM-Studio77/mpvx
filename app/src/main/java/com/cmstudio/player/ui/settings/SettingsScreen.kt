@@ -1,9 +1,17 @@
 package com.cmstudio.player.ui.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,8 +36,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -45,14 +58,17 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DeveloperBoard
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.GridView
@@ -66,6 +82,7 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SlowMotionVideo
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
@@ -93,10 +110,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,12 +137,19 @@ import com.cmstudio.player.R
 import com.cmstudio.player.SubtitleUtils
 import com.cmstudio.player.codec.CodecCapabilitiesActivity
 import com.cmstudio.player.codec.CodecInspector
+import com.cmstudio.player.diagnostics.PlaybackDiagnosticsLog
+import com.cmstudio.player.engine.MpvEngineController
 import com.cmstudio.player.ui.AppSettings
+import com.cmstudio.player.ui.MainNavDestination
+import com.cmstudio.player.ui.NavTabRegistry
 import com.cmstudio.player.ui.theme.CustomThemeWallpaperSection
 import com.cmstudio.player.ui.theme.DarkModeSegmentedRow
 import com.cmstudio.player.ui.theme.ThemePreset
 import com.cmstudio.player.ui.theme.ThemePreviewCarousel
 import com.cmstudio.player.ui.theme.extendedColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -180,7 +207,7 @@ fun SettingsScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
             .navigationBarsPadding()
     ) {
         val isTwoPane = maxWidth >= 600.dp
@@ -190,9 +217,13 @@ fun SettingsScreen(
             currentPage
         }
 
-        if (!isTwoPane && currentPage != SettingsDestinationPage.DASHBOARD) {
+        if (currentPage != SettingsDestinationPage.DASHBOARD && (!isTwoPane || currentPage != SettingsDestinationPage.GENERAL)) {
             BackHandler {
-                currentPage = SettingsDestinationPage.DASHBOARD
+                currentPage = if (currentPage == SettingsDestinationPage.OPEN_SOURCE_LICENSES) {
+                    SettingsDestinationPage.ABOUT
+                } else {
+                    SettingsDestinationPage.DASHBOARD
+                }
             }
         }
 
@@ -210,7 +241,13 @@ fun SettingsScreen(
                     SettingsDetailRouter(
                         target = activeDetailPage,
                         onNavigate = { currentPage = it },
-                        onBack = { currentPage = SettingsDestinationPage.DASHBOARD }
+                        onBack = {
+                            if (activeDetailPage == SettingsDestinationPage.OPEN_SOURCE_LICENSES) {
+                                currentPage = SettingsDestinationPage.ABOUT
+                            } else {
+                                onBackClick?.invoke()
+                            }
+                        }
                     )
                 }
             }
@@ -233,7 +270,13 @@ fun SettingsScreen(
                     SettingsDetailRouter(
                         target = target,
                         onNavigate = { currentPage = it },
-                        onBack = { currentPage = SettingsDestinationPage.DASHBOARD }
+                        onBack = {
+                            currentPage = if (target == SettingsDestinationPage.OPEN_SOURCE_LICENSES) {
+                                SettingsDestinationPage.ABOUT
+                            } else {
+                                SettingsDestinationPage.DASHBOARD
+                            }
+                        }
                     )
                 }
             }
@@ -320,28 +363,48 @@ private fun SettingsDashboardScreen(
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                shape = MaterialTheme.shapes.extraExtraLarge,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                tonalElevation = 1.dp,
+                shadowElevation = 1.dp
             ) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChange,
-                    placeholder = { Text("Search ${DeepSettingsSearchIndex.entries.size}+ settings & options...", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                    placeholder = {
+                        Text(
+                            "Search ${DeepSettingsSearchIndex.entries.size}+ settings & options...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = "Clear",
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
                             }
                         }
                     },
                     singleLine = true,
-                    shape = CircleShape,
+                    shape = MaterialTheme.shapes.extraExtraLarge,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
                         unfocusedContainerColor = Color.Transparent,
                         focusedBorderColor = Color.Transparent,
-                        unfocusedBorderColor = Color.Transparent
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSecondaryContainer
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -559,6 +622,7 @@ private fun GeneralDetailScreen(onBack: () -> Unit) {
 // 2. Appearance (Glass Effect OFF by default; full 3-way Dark Mode, 40+ Themes, Custom Wallpaper, Browser & Thumbnails)
 @Composable
 private fun AppearanceDetailScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
     val darkMode by AppSettings.darkMode.collectAsState()
     val isAmoled by AppSettings.isAmoled.collectAsState()
     val currentPreset by AppSettings.themePreset.collectAsState()
@@ -696,7 +760,14 @@ private fun AppearanceDetailScreen(onBack: () -> Unit) {
                     Text("Thumbnail Cache Limit", fontWeight = FontWeight.Medium)
                     Text("$thumbCacheMb MB", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 }
-                Slider(value = thumbCacheMb.toFloat(), onValueChange = { AppSettings.setThumbnailCacheSizeMb(it.roundToInt()) }, valueRange = 32f..512f)
+                Slider(
+                    value = thumbCacheMb.toFloat(),
+                    onValueChange = { AppSettings.setThumbnailCacheSizeMb(it.roundToInt()) },
+                    onValueChangeFinished = {
+                        Toast.makeText(context, "Thumbnail cache limit updated ($thumbCacheMb MB); restart applies size", Toast.LENGTH_SHORT).show()
+                    },
+                    valueRange = 32f..512f
+                )
             }
         }
 
@@ -726,16 +797,11 @@ private fun NavigationDetailScreen(onBack: () -> Unit) {
     val dualPaneTablet by AppSettings.dualPaneTablet.collectAsState()
     val watchedThreshold by AppSettings.watchedThresholdPct.collectAsState()
 
+    // Derived from the shared registry + enum so labels/descriptions never drift.
     val tabMeta = remember {
-        mapOf(
-            "HOME" to ("Home" to "Video library, folders and tree browser"),
-            "MUSIC" to ("Music" to "Local music player, queue & notification controls"),
-            "RECENTS" to ("Recents" to "Playback history with resume positions"),
-            "PLAYLISTS" to ("Playlists" to "Custom persistent video queues"),
-            "STREAMS" to ("Streams" to "Direct HLS, DASH, HTTP & RTSP streams"),
-            "NETWORK" to ("Network" to "WebDAV, HTTP Directory & M3U LAN browser"),
-            "VAULT" to ("Vault" to "PIN-protected private video list")
-        )
+        MainNavDestination.entries.associate { dest ->
+            dest.name to (dest.title to NavTabRegistry.descriptions[dest.name].orEmpty())
+        }
     }
 
     SettingsSubScreen(title = "Navigation & Home", subtitle = "Toggle ANY tab, reorder rails, Music tabs & Quick Play", onBack = onBack) {
@@ -842,11 +908,45 @@ private fun NavigationDetailScreen(onBack: () -> Unit) {
                     }
                     SwitchPreferenceRow(
                         title = srvLabel,
-                        subtitle = if (hasProfile) "Server configured" else "Enable to add & connect a server",
-                        checked = hasProfile || srvId in enabledServers,
+                        subtitle = if (hasProfile) "Server configured — toggle to show/hide tab" else "Enable to add & connect a server",
+                        checked = srvId in enabledServers,
                         onCheckedChange = { AppSettings.setServerTabEnabled(srvId, it) }
                     )
                 }
+            }
+        }
+
+        item {
+            SettingsCard {
+                val transitionStyle by AppSettings.navTransitionStyle.collectAsState()
+                val autoCollapseLabels by AppSettings.navAutoCollapseLabels.collectAsState()
+                val pillDragEnabled by AppSettings.navPillDragEnabled.collectAsState()
+
+                Text("Navigation Style & Pill Behavior", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text("Tab Switch Transition", fontWeight = FontWeight.Medium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("SLIDE" to "Slide", "FADE" to "Fade", "DEPTH" to "Depth", "NONE" to "Instant").forEach { (id, label) ->
+                        FilterChip(
+                            selected = transitionStyle == id,
+                            onClick = { AppSettings.setNavTransitionStyle(id) },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                SwitchPreferenceRow(
+                    title = "Auto-Collapse Labels on Scroll",
+                    subtitle = "Shrink bottom navigation bar tabs to compact icons when scrolling",
+                    checked = autoCollapseLabels,
+                    onCheckedChange = { AppSettings.setNavAutoCollapseLabels(it) }
+                )
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                SwitchPreferenceRow(
+                    title = "Drag Bottom Pill to Switch Tabs",
+                    subtitle = "Slide across the bottom navigation pill to scrub between destinations",
+                    checked = pillDragEnabled,
+                    onCheckedChange = { AppSettings.setNavPillDragEnabled(it) }
+                )
             }
         }
 
@@ -928,6 +1028,7 @@ private fun VideoPlayerDetailScreen(onBack: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlaybackDetailScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
     val speed by AppSettings.defaultSpeed.collectAsState()
     val pitchCorrection by AppSettings.audioPitchCorrection.collectAsState()
     val seekInterval by AppSettings.seekIntervalSeconds.collectAsState()
@@ -944,6 +1045,14 @@ private fun PlaybackDetailScreen(onBack: () -> Unit) {
     val customIntroKw by AppSettings.customIntroKeywords.collectAsState()
     val customOutroKw by AppSettings.customOutroKeywords.collectAsState()
     val showProviderStatus by AppSettings.showProviderStatusOverlay.collectAsState()
+    val sponsorBlockEnabled by AppSettings.sponsorBlockEnabled.collectAsState()
+    val sponsorBlockCats by AppSettings.sponsorBlockCategories.collectAsState()
+    val sponsorBlockApiUrl by AppSettings.sponsorBlockApiUrl.collectAsState()
+    val autoSkipSponsor by AppSettings.autoSkipSponsor.collectAsState()
+    var sbCacheCount by remember {
+        mutableStateOf(com.cmstudio.player.player.IntroOutroManager.cachedSponsorBlockEntryCount())
+    }
+    var sbUrlDraft by remember(sponsorBlockApiUrl) { mutableStateOf(sponsorBlockApiUrl) }
 
     SettingsSubScreen(title = "Playback", subtitle = "Speed, seeking & queue progression", onBack = onBack) {
         item {
@@ -1002,6 +1111,7 @@ private fun PlaybackDetailScreen(onBack: () -> Unit) {
                         listOf(
                             "HYBRID" to "Hybrid",
                             "CHAPTERS" to "Chapters Only",
+                            "SPONSORBLOCK" to "SponsorBlock",
                             "INTRODB" to "IntroDB",
                             "THEINTRODB" to "TheIntroDB",
                             "ANISKIP" to "AniSkip"
@@ -1017,6 +1127,68 @@ private fun PlaybackDetailScreen(onBack: () -> Unit) {
                     }
                     SwitchPreferenceRow("Auto-Skip Outro", "Automatically jump past ending/credit markers", autoSkipOutro) {
                         AppSettings.setAutoSkipOutro(it)
+                    }
+                    HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                    SwitchPreferenceRow("SponsorBlock Segments", "Detect sponsored segments, self-promos & reminders on YouTube URLs", sponsorBlockEnabled) {
+                        AppSettings.setSponsorBlockEnabled(it)
+                    }
+                    if (sponsorBlockEnabled) {
+                        Text("SponsorBlock Categories", fontWeight = FontWeight.Medium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                "sponsor" to "Sponsor",
+                                "selfpromo" to "Self-Promo",
+                                "interaction" to "Reminder"
+                            ).forEach { (catId, catLabel) ->
+                                FilterChip(
+                                    selected = catId in sponsorBlockCats,
+                                    onClick = { AppSettings.toggleSponsorBlockCategory(catId) },
+                                    label = { Text(catLabel) }
+                                )
+                            }
+                        }
+                        SwitchPreferenceRow("Auto-Skip Sponsor Segments", "Automatically skip matched SponsorBlock intervals", autoSkipSponsor) {
+                            AppSettings.setAutoSkipSponsor(it)
+                        }
+                        OutlinedTextField(
+                            value = sbUrlDraft,
+                            onValueChange = { sbUrlDraft = it },
+                            label = { Text("SponsorBlock Server / Mirror URL") },
+                            placeholder = { Text(com.cmstudio.player.player.IntroOutroManager.SPONSORBLOCK_API_BASE) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    AppSettings.setSponsorBlockApiUrl(sbUrlDraft)
+                                    Toast.makeText(context, "Saved SponsorBlock mirror", Toast.LENGTH_SHORT).show()
+                                },
+                                label = { Text("Save Mirror") }
+                            )
+                            FilterChip(
+                                selected = sponsorBlockApiUrl == com.cmstudio.player.player.IntroOutroManager.SPONSORBLOCK_API_BASE,
+                                onClick = {
+                                    val defUrl = com.cmstudio.player.player.IntroOutroManager.SPONSORBLOCK_API_BASE
+                                    sbUrlDraft = defUrl
+                                    AppSettings.setSponsorBlockApiUrl(defUrl)
+                                },
+                                label = { Text("Reset Default") }
+                            )
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    com.cmstudio.player.player.IntroOutroManager.clearSponsorBlockCache()
+                                    sbCacheCount = 0
+                                    Toast.makeText(context, "Cleared offline SponsorBlock cache", Toast.LENGTH_SHORT).show()
+                                },
+                                label = { Text("Clear Cache ($sbCacheCount)") }
+                            )
+                        }
                     }
                     SwitchPreferenceRow("Show Marker Provider Status Pill", "Display lookup feedback when online markers load or fall back", showProviderStatus) {
                         AppSettings.setShowProviderStatusOverlay(it)
@@ -1055,7 +1227,7 @@ private fun VideoRenderingDetailScreen(onBack: () -> Unit) {
     val surfaceType by AppSettings.videoSurfaceType.collectAsState()
     val aspect by AppSettings.defaultAspectRatio.collectAsState()
     val smoothMotion by AppSettings.smoothMotion120fps.collectAsState()
-    val dv7Map by AppSettings.autoRoutingDolbyVision.collectAsState()
+    val dv7Map by AppSettings.mapDv7ToHevc.collectAsState()
 
     SettingsSubScreen(title = "Video Rendering", subtitle = "Surface output, aspect ratio & frame pacing", onBack = onBack) {
         item {
@@ -1086,7 +1258,7 @@ private fun VideoRenderingDetailScreen(onBack: () -> Unit) {
                 }
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 SwitchPreferenceRow("Map Dolby Vision Profile 7 to HEVC", "Fallback cleanly to HEVC 10-bit base layer on devices without DV7", dv7Map) {
-                    AppSettings.setAutoRoutingDolbyVision(it)
+                    AppSettings.setMapDv7ToHevc(it)
                 }
             }
         }
@@ -1118,7 +1290,9 @@ private fun DecoderEngineDetailScreen(onBack: () -> Unit) {
     val maxBuf by AppSettings.maxBufferMs.collectAsState()
     val bufPlay by AppSettings.bufferForPlaybackMs.collectAsState()
     var showBufferDialog by remember { mutableStateOf(false) }
-    val codecReport = remember { runCatching { CodecInspector.inspect(context) }.getOrNull() }
+    val codecReport by produceState<CodecInspector.InspectionResult?>(initialValue = null, context) {
+        value = withContext(Dispatchers.IO) { runCatching { CodecInspector.inspect(context.applicationContext) }.getOrNull() }
+    }
 
     SettingsSubScreen(title = "Decoder & Dual Engine", subtitle = "libmpv shaders, Native ExoPlayer ASS, routing & hardware codecs", onBack = onBack) {
         item {
@@ -1230,7 +1404,12 @@ private fun DecoderEngineDetailScreen(onBack: () -> Unit) {
             SettingsCard {
                 Text("Decoder Priority", fontWeight = FontWeight.SemiBold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("AUTO" to "Auto (HW+)", "HW_ONLY" to "HW Only", "SW_PREFER" to "SW Prefer").forEach { (id, label) ->
+                    listOf(
+                        "AUTO" to "Auto",
+                        "HW_ONLY" to "HW+ (MediaCodec)",
+                        "HW_COPY" to "HW (Copy)",
+                        "SW_PREFER" to "SW Prefer"
+                    ).forEach { (id, label) ->
                         FilterChip(selected = decoderPriority == id, onClick = { AppSettings.setDecoderPriority(id) }, label = { Text(label) })
                     }
                 }
@@ -1244,16 +1423,17 @@ private fun DecoderEngineDetailScreen(onBack: () -> Unit) {
         }
 
         // Card 4: Inline Device Codec Summary & Detailed Inspector
-        if (codecReport != null) {
+        val report = codecReport
+        if (report != null) {
             item {
                 SettingsCard {
                     Text("Device Hardware Codecs", fontWeight = FontWeight.Bold)
                     Text(
-                        "${codecReport.hardwareCount} Hardware • ${codecReport.softwareCount} Software (${codecReport.videoCount} Video, ${codecReport.audioCount} Audio)",
+                        "${report.hardwareCount} Hardware • ${report.softwareCount} Software (${report.videoCount} Video, ${report.audioCount} Audio)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    codecReport.keySummaries.take(5).forEach { summary ->
+                    report.keySummaries.take(5).forEach { summary ->
                         HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
@@ -1277,7 +1457,10 @@ private fun DecoderEngineDetailScreen(onBack: () -> Unit) {
         }
         item {
             OutlinedButton(
-                onClick = { context.startActivity(Intent(context, CodecCapabilitiesActivity::class.java)) },
+                onClick = {
+                    runCatching { context.startActivity(Intent(context, CodecCapabilitiesActivity::class.java)) }
+                        .onFailure { Toast.makeText(context, "Unable to open Codec Inspector", Toast.LENGTH_SHORT).show() }
+                },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -1305,7 +1488,10 @@ private fun DecoderEngineDetailScreen(onBack: () -> Unit) {
                     val mMin = (localMin.toIntOrNull() ?: 50).coerceIn(2, 120) * 1000
                     val mMax = (localMax.toIntOrNull() ?: 50).coerceIn(5, 180) * 1000
                     val mPlay = (localPlay.toIntOrNull() ?: 2).coerceIn(1, 30) * 1000
-                    AppSettings.setMedia3Buffers(mMin, maxOf(mMin, mMax), mPlay, mPlay * 2)
+                    val mRebuffer = mPlay * 2
+                    val safeMin = maxOf(mMin, mPlay, mRebuffer)
+                    val safeMax = maxOf(safeMin, mMax)
+                    AppSettings.setMedia3Buffers(safeMin, safeMax, mPlay, mRebuffer)
                     showBufferDialog = false
                 }) { Text("Save") }
             },
@@ -1362,14 +1548,23 @@ private fun AudioDetailScreen(onBack: () -> Unit) {
                 }
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)) {
                         Text("Default Audio Sync Offset", fontWeight = FontWeight.SemiBold)
                         Text("$delayMs ms", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { AppSettings.setAudioDelayMs((delayMs - 100).coerceIn(-5000, 5000)) }) { Text("-100ms") }
-                        OutlinedButton(onClick = { AppSettings.setAudioDelayMs(0) }) { Text("0") }
-                        OutlinedButton(onClick = { AppSettings.setAudioDelayMs((delayMs + 100).coerceIn(-5000, 5000)) }) { Text("+100ms") }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(
+                            onClick = { AppSettings.setAudioDelayMs((delayMs - 100).coerceIn(-5000, 5000)) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) { Text("-100ms", maxLines = 1, softWrap = false) }
+                        OutlinedButton(
+                            onClick = { AppSettings.setAudioDelayMs(0) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) { Text("0", maxLines = 1, softWrap = false) }
+                        OutlinedButton(
+                            onClick = { AppSettings.setAudioDelayMs((delayMs + 100).coerceIn(-5000, 5000)) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) { Text("+100ms", maxLines = 1, softWrap = false) }
                     }
                 }
             }
@@ -1393,6 +1588,13 @@ private fun AudioDetailScreen(onBack: () -> Unit) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(0 to "Never", 60 to "1 min", 300 to "5 min", 900 to "15 min").forEach { (sec, lbl) ->
                         FilterChip(selected = standbySec == sec, onClick = { AppSettings.setAudioStandbyDelaySec(sec) }, label = { Text(lbl) })
+                    }
+                }
+                val crossfadeSec by AppSettings.audioCrossfadeSec.collectAsState()
+                Text("Smooth Music Crossfade", fontWeight = FontWeight.Medium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0 to "Off", 2 to "2s", 4 to "4s", 6 to "6s", 8 to "8s").forEach { (sec, lbl) ->
+                        FilterChip(selected = crossfadeSec == sec, onClick = { AppSettings.setAudioCrossfadeSec(sec) }, label = { Text(lbl) })
                     }
                 }
             }
@@ -1422,6 +1624,8 @@ private fun SubtitlesDetailScreen(onBack: () -> Unit) {
     val delayMs by AppSettings.subtitleDelayMs.collectAsState()
     val onlineMode by AppSettings.onlineSubSearchMode.collectAsState()
     val onlineLang by AppSettings.onlineSubPreferredLang.collectAsState()
+    val autoDownloadSubs by AppSettings.autoDownloadOnlineSubtitles.collectAsState()
+    val autoFetchStreamSubs by AppSettings.autoFetchStreamSubtitles.collectAsState()
     var subdlKeyInput by remember { mutableStateOf(AppSettings.getSubdlApiKey()) }
 
     SettingsSubScreen(title = "Subtitles", subtitle = "Caption rendering, styling & delay offset", onBack = onBack) {
@@ -1465,14 +1669,23 @@ private fun SubtitlesDetailScreen(onBack: () -> Unit) {
                 SwitchPreferenceRow("Bold Subtitle Text", "Render cues in bold weight", bold) { AppSettings.setSubtitleBold(it) }
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)) {
                         Text("Default Subtitle Sync", fontWeight = FontWeight.SemiBold)
                         Text("$delayMs ms", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { AppSettings.setSubtitleDelayMs((delayMs - 100).coerceIn(-10000, 10000)) }) { Text("-100ms") }
-                        OutlinedButton(onClick = { AppSettings.setSubtitleDelayMs(0) }) { Text("0") }
-                        OutlinedButton(onClick = { AppSettings.setSubtitleDelayMs((delayMs + 100).coerceIn(-10000, 10000)) }) { Text("+100ms") }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(
+                            onClick = { AppSettings.setSubtitleDelayMs((delayMs - 100).coerceIn(-10000, 10000)) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) { Text("-100ms", maxLines = 1, softWrap = false) }
+                        OutlinedButton(
+                            onClick = { AppSettings.setSubtitleDelayMs(0) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) { Text("0", maxLines = 1, softWrap = false) }
+                        OutlinedButton(
+                            onClick = { AppSettings.setSubtitleDelayMs((delayMs + 100).coerceIn(-10000, 10000)) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) { Text("+100ms", maxLines = 1, softWrap = false) }
                     }
                 }
             }
@@ -1480,6 +1693,12 @@ private fun SubtitlesDetailScreen(onBack: () -> Unit) {
         item {
             SettingsCard {
                 Text("Online Subtitle Search", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                SwitchPreferenceRow("Auto-Download Preferred Online Subtitles", "Fetch the best matching online subtitle once per title if missing locally", autoDownloadSubs) {
+                    AppSettings.setAutoDownloadOnlineSubtitles(it)
+                }
+                SwitchPreferenceRow("Auto-Fetch Stream Subtitles", "Automatically search & attach matching subtitles when streaming online videos", autoFetchStreamSubs) {
+                    AppSettings.setAutoFetchStreamSubtitles(it)
+                }
                 Text("Search Mode", fontWeight = FontWeight.SemiBold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("HYBRID" to "Hybrid", "WYZIE" to "Wyzie", "SUBHUB" to "SubHub (SubDL)").forEach { (id, lbl) ->
@@ -1502,6 +1721,70 @@ private fun SubtitlesDetailScreen(onBack: () -> Unit) {
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+            }
+        }
+        item {
+            SettingsCard {
+                val translateEnabled by AppSettings.translateSubtitlesEnabled.collectAsState()
+                val translateLang by AppSettings.translateSubtitlesLang.collectAsState()
+                val aiEnabled by AppSettings.subtitleAiEnabled.collectAsState()
+                val aiEndpoint by AppSettings.subtitleAiEndpoint.collectAsState()
+                val aiModel by AppSettings.subtitleAiModel.collectAsState()
+                var aiKeyInput by remember { mutableStateOf(AppSettings.getSubtitleAiApiKey()) }
+
+                Text("Live & AI Subtitle Translation", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                SwitchPreferenceRow(
+                    title = "Translate Subtitles Live",
+                    subtitle = "Translate displayed subtitle cues in real time using multi-provider fallback",
+                    checked = translateEnabled,
+                    onCheckedChange = { AppSettings.setTranslateSubtitlesEnabled(it) }
+                )
+                Text("Target Language", fontWeight = FontWeight.SemiBold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.cmstudio.player.subtitle.OnlineSubtitleClient.TRANSLATION_LANGUAGES.forEach { (code, label) ->
+                        FilterChip(
+                            selected = translateLang == code,
+                            onClick = { AppSettings.setTranslateSubtitlesLang(code) },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                SwitchPreferenceRow(
+                    title = "Custom AI Engine Priority",
+                    subtitle = "Use your OpenAI-compatible AI endpoint first when an API key is provided",
+                    checked = aiEnabled,
+                    onCheckedChange = { AppSettings.setSubtitleAiEnabled(it) }
+                )
+                if (aiEnabled) {
+                    OutlinedTextField(
+                        value = aiKeyInput,
+                        onValueChange = {
+                            aiKeyInput = it
+                            AppSettings.setSubtitleAiApiKey(it)
+                        },
+                        label = { Text("AI API Key (Optional, encrypted)") },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = aiEndpoint,
+                        onValueChange = { AppSettings.setSubtitleAiEndpoint(it) },
+                        label = { Text("Chat Completions Endpoint URL") },
+                        placeholder = { Text("https://api.openai.com/v1/chat/completions") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = aiModel,
+                        onValueChange = { AppSettings.setSubtitleAiModel(it) },
+                        label = { Text("AI Model Name") },
+                        placeholder = { Text("gpt-4o-mini") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
         item {
@@ -1605,7 +1888,7 @@ private fun GesturesDetailScreen(onBack: () -> Unit) {
                 SwitchPreferenceRow("Hold Speed Playback (Swipe Up to Lock)", "Press & hold for temporary fast speed; swipe up to lock", longPress2x) {
                     AppSettings.setLongPress2x(it)
                 }
-                SwitchPreferenceRow("Variable Hold Speed Slide", "Slide vertically while holding to vary 1.5x–4.0x speed dynamically", longPressVar) {
+                SwitchPreferenceRow("Variable Hold Speed Slide", "Slide horizontally while holding to vary 0.5x–4.0x speed dynamically; swipe up to lock", longPressVar) {
                     AppSettings.setLongPressSpeedVariable(it)
                 }
                 Text("Hold Speed Multiplier (${String.format(Locale.US, "%.1fx", holdMult)})", fontWeight = FontWeight.Medium)
@@ -1872,7 +2155,10 @@ private fun MediaLibraryDetailScreen(onBack: () -> Unit) {
                         Text("SAF Media Directories (${safTrees.size})", fontWeight = FontWeight.Bold)
                         Text("Grant persistent Storage Access Framework read permissions for SD cards & USB folders", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    OutlinedButton(onClick = { safFolderPicker.launch(null) }) { Text("Add Folder") }
+                    OutlinedButton(onClick = {
+                        runCatching { safFolderPicker.launch(null) }
+                            .onFailure { Toast.makeText(context, "No folder picker available", Toast.LENGTH_SHORT).show() }
+                    }) { Text("Add Folder") }
                 }
                 safTrees.forEach { tree ->
                     val label = Uri.decode(tree).substringAfterLast(':').ifBlank { tree }
@@ -1900,16 +2186,156 @@ private fun MediaLibraryDetailScreen(onBack: () -> Unit) {
 @Composable
 private fun AdvancedDetailScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    var cacheBytes by remember { mutableStateOf(computeDirSizeBytes(context.cacheDir)) }
+    val scope = rememberCoroutineScope()
+    var cacheBytes by remember { mutableStateOf(0L) }
+    val verboseLogging by AppSettings.verboseLogging.collectAsState()
+    var dumpingLogs by remember { mutableStateOf(false) }
+    LaunchedEffect(context) {
+        cacheBytes = withContext(Dispatchers.IO) { computeDirSizeBytes(context.cacheDir) }
+    }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var showResetPrefsDialog by remember { mutableStateOf(false) }
 
-    SettingsSubScreen(title = "Advanced", subtitle = "mpv.conf, JSON backups, cache & preference resets", onBack = onBack) {
+    SettingsSubScreen(title = "Advanced", subtitle = "mpv.conf, JSON backups, cache & logging", onBack = onBack) {
         item {
             SafeMpvConfCard()
         }
         item {
             JsonBackupAndRestoreCard()
+        }
+        item {
+            SettingsCard {
+                Text(
+                    text = "Logging",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                SwitchPreferenceRow(
+                    title = "Verbose logging",
+                    subtitle = "Helps in debugging bugs & crashes, but may hinder performance",
+                    checked = verboseLogging
+                ) { enabled ->
+                    AppSettings.setVerboseLogging(enabled)
+                    MpvEngineController.setVerboseLogging(enabled)
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(enabled = !dumpingLogs) {
+                            dumpingLogs = true
+                            scope.launch {
+                                val exported = withContext(Dispatchers.IO) {
+                                    runCatching { PlaybackDiagnosticsLog.exportDumpFile(context) }.getOrNull()
+                                }
+                                dumpingLogs = false
+                                if (exported != null && exported.isFile) {
+                                    val shareUri = runCatching {
+                                        FileProvider.getUriForFile(
+                                            context,
+                                            "${context.packageName}.fileprovider",
+                                            exported
+                                        )
+                                    }.getOrNull()
+                                    if (shareUri != null) {
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_STREAM, shareUri)
+                                            putExtra(Intent.EXTRA_SUBJECT, "MPVX Crash & Debug Logs")
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        runCatching {
+                                            context.startActivity(Intent.createChooser(shareIntent, "Share crash logs"))
+                                        }.onFailure {
+                                            Toast.makeText(context, "Saved to ${exported.absolutePath}", Toast.LENGTH_LONG).show()
+                                        }
+                                    } else {
+                                        Toast.makeText(context, "Saved to ${exported.absolutePath}", Toast.LENGTH_LONG).show()
+                                    }
+                                } else {
+                                    Toast.makeText(context, "Could not create mpvx_logs.txt", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BugReport,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column {
+                            Text("Dump logs", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = "Dumps and shares crash & debug logs (mpvx_logs.txt) with developers",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = "Share logs",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                val text = withContext(Dispatchers.IO) {
+                                    PlaybackDiagnosticsLog.buildFullDiagnosticDump(context)
+                                }
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("MPVX Logs", text))
+                                Toast.makeText(context, "Logs copied to clipboard", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Copy Logs", maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                val savedOk = withContext(Dispatchers.IO) {
+                                    saveDiagnosticLogsToDownloads(context)
+                                }
+                                Toast.makeText(
+                                    context,
+                                    if (savedOk) "Saved mpvx_logs.txt to Downloads" else "Could not save to Downloads",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Save .txt", maxLines = 1, softWrap = false)
+                    }
+                }
+            }
         }
         item {
             SettingsCard {
@@ -1919,10 +2345,16 @@ private fun AdvancedDetailScreen(onBack: () -> Unit) {
                         Text("${formatBytes(cacheBytes)} used", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     OutlinedButton(onClick = {
-                        SubtitleUtils.clearCache(context)
-                        context.cacheDir?.listFiles()?.forEach { file -> file.deleteRecursively() }
-                        cacheBytes = computeDirSizeBytes(context.cacheDir)
-                        Toast.makeText(context, "Cache cleared", Toast.LENGTH_SHORT).show()
+                        scope.launch {
+                            val appCtx = context.applicationContext
+                            val nextSize = withContext(Dispatchers.IO) {
+                                SubtitleUtils.clearCache(appCtx)
+                                appCtx.cacheDir?.listFiles()?.forEach { file -> file.deleteRecursively() }
+                                computeDirSizeBytes(appCtx.cacheDir)
+                            }
+                            cacheBytes = nextSize
+                            Toast.makeText(context, "Cache cleared", Toast.LENGTH_SHORT).show()
+                        }
                     }) {
                         Text("Clear Cache")
                     }
@@ -1965,9 +2397,11 @@ private fun AdvancedDetailScreen(onBack: () -> Unit) {
             confirmButton = {
                 Button(
                     onClick = {
-                        PlaybackHistoryBridge.clearHistory(context)
-                        showClearHistoryDialog = false
-                        Toast.makeText(context, "Playback history cleared", Toast.LENGTH_SHORT).show()
+                        scope.launch {
+                            PlaybackHistoryBridge.clearHistoryAsync(context.applicationContext)
+                            showClearHistoryDialog = false
+                            Toast.makeText(context, "Playback history cleared", Toast.LENGTH_SHORT).show()
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) { Text("Clear History") }
@@ -1996,31 +2430,63 @@ private fun AdvancedDetailScreen(onBack: () -> Unit) {
     }
 }
 
+private fun saveDiagnosticLogsToDownloads(context: Context): Boolean {
+    return runCatching {
+        val text = PlaybackDiagnosticsLog.buildFullDiagnosticDump(context)
+        val fileName = "mpvx_logs.txt"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            }
+            val resolver = context.contentResolver
+            val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
+            resolver.openOutputStream(itemUri)?.use { os ->
+                os.write(text.toByteArray(Charsets.UTF_8))
+            } ?: return false
+            true
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            dir?.mkdirs()
+            val out = File(dir, fileName)
+            out.writeText(text)
+            true
+        }
+    }.getOrDefault(false)
+}
+
 // Open-Source Licenses Viewer (reads genuine bundled assets/licenses/index.txt)
 @Composable
 private fun OpenSourceLicensesDetailScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val licenseEntries = remember {
-        runCatching {
-            context.assets.open("licenses/index.txt").bufferedReader().useLines { lines ->
-                lines.mapNotNull { line ->
-                    val idx = line.indexOf('|')
-                    if (idx > 0 && idx < line.length - 1) {
-                        LicenseEntry(line.substring(0, idx), line.substring(idx + 1))
-                    } else null
-                }.toList()
-            }
-        }.getOrDefault(emptyList())
+    val licenseEntries by produceState<List<LicenseEntry>>(initialValue = emptyList(), context) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                context.applicationContext.assets.open("licenses/index.txt").bufferedReader().useLines { lines ->
+                    lines.mapNotNull { line ->
+                        val idx = line.indexOf('|')
+                        if (idx > 0 && idx < line.length - 1) {
+                            LicenseEntry(line.substring(0, idx), line.substring(idx + 1))
+                        } else null
+                    }.toList()
+                }
+            }.getOrDefault(emptyList())
+        }
     }
 
     var selectedEntry by remember { mutableStateOf<LicenseEntry?>(null) }
 
     if (selectedEntry != null) {
         BackHandler { selectedEntry = null }
-        val textContent = remember(selectedEntry) {
-            runCatching {
-                context.assets.open("licenses/${selectedEntry!!.fileName}").bufferedReader().readText()
-            }.getOrElse { "Unable to load license file." }
+        val activeEntry = selectedEntry!!
+        val textContent by produceState(initialValue = "Loading license...", activeEntry) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.applicationContext.assets.open("licenses/${activeEntry.fileName}").bufferedReader().use { it.readText() }
+                }.getOrElse { "Unable to load license file." }
+            }
         }
         Column(
             modifier = Modifier
@@ -2139,10 +2605,10 @@ internal fun SwitchPreferenceRow(
 private fun SettingsSectionLabel(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 6.dp, top = 4.dp, bottom = 2.dp)
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(start = 24.dp, top = 12.dp, bottom = 6.dp)
     )
 }
 
@@ -2152,8 +2618,9 @@ private fun PreferenceGroupCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(30.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        shape = MaterialTheme.shapes.extraLargeIncreased,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 1.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth(), content = content)
     }
@@ -2171,29 +2638,31 @@ private fun CategoryNavigationRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 15.dp),
+            .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(iconTint.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
+        Surface(
+            shape = MaterialTheme.shapes.largeIncreased,
+            color = iconTint.copy(alpha = 0.18f)
         ) {
-            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(24.dp))
+            Box(
+                modifier = Modifier.size(48.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(26.dp))
+            }
         }
 
         Spacer(modifier = Modifier.width(14.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             Spacer(modifier = Modifier.height(2.dp))
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
 
         Spacer(modifier = Modifier.width(8.dp))
-        Icon(Icons.AutoMirrored.Rounded.ArrowForwardIos, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f), modifier = Modifier.size(14.dp))
+        Icon(Icons.AutoMirrored.Rounded.ArrowForwardIos, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f), modifier = Modifier.size(16.dp))
     }
 }
 
