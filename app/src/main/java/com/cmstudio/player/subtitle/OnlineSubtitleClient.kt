@@ -36,7 +36,9 @@ data class OnlineMediaMatch(
     val mediaType: String, // "movie" or "series"
     val imdbId: String? = null,
     val tmdbId: String? = null,
-    val posterUrl: String? = null
+    val posterUrl: String? = null,
+    val backdropUrl: String? = null,
+    val overview: String? = null
 )
 
 data class OnlineSubtitleResult(
@@ -369,8 +371,13 @@ object OnlineSubtitleClient {
             val existing = merged[key]
             if (existing == null) {
                 merged[key] = item
-            } else if (existing.posterUrl.isNullOrBlank() && !item.posterUrl.isNullOrBlank()) {
-                merged[key] = existing.copy(posterUrl = item.posterUrl, tmdbId = existing.tmdbId ?: item.tmdbId)
+            } else {
+                merged[key] = existing.copy(
+                    posterUrl = existing.posterUrl?.takeIf { it.isNotBlank() } ?: item.posterUrl,
+                    backdropUrl = existing.backdropUrl?.takeIf { it.isNotBlank() } ?: item.backdropUrl,
+                    overview = existing.overview?.takeIf { it.isNotBlank() } ?: item.overview,
+                    tmdbId = existing.tmdbId ?: item.tmdbId
+                )
             }
         }
 
@@ -453,6 +460,13 @@ object OnlineSubtitleClient {
                 posterRaw.startsWith("/") -> "https://image.tmdb.org/t/p/w342$posterRaw"
                 else -> null
             }
+            val backdropRaw = obj.optString("backdrop").ifBlank { obj.optString("backdrop_path") }.trim()
+            val backdropUrl = when {
+                backdropRaw.startsWith("http") -> backdropRaw
+                backdropRaw.startsWith("/") -> "https://image.tmdb.org/t/p/w1280$backdropRaw"
+                else -> null
+            }
+            val overview = obj.optString("overview").trim().takeIf { it.isNotBlank() }
             val mType = obj.optString("mediaType").ifBlank { obj.optString("media_type") }
             val normalizedType = if (mType == "tv" || mType == "series") "series" else "movie"
             out += OnlineMediaMatch(
@@ -461,7 +475,9 @@ object OnlineSubtitleClient {
                 year = year,
                 mediaType = normalizedType,
                 tmdbId = tmdbId,
-                posterUrl = posterUrl
+                posterUrl = posterUrl,
+                backdropUrl = backdropUrl,
+                overview = overview
             )
         }
         return out

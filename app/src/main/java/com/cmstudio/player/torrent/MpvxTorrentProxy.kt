@@ -114,9 +114,13 @@ class MpvxTorrentProxy(
 
         synchronized(priorityLock) {
             if (first == lastPriorityStart && last <= lastPriorityEnd) return
-            for (piece in first..last) {
+            // Set urgent deadline (0ms) for the immediate target piece under read head
+            target.handle.piecePriority(first, Priority.TOP_PRIORITY)
+            target.handle.setPieceDeadline(first, 0)
+
+            for (piece in (first + 1)..last) {
                 target.handle.piecePriority(piece, Priority.TOP_PRIORITY)
-                target.handle.setPieceDeadline(piece, ((piece - first) * 100).coerceAtMost(10_000))
+                target.handle.setPieceDeadline(piece, ((piece - first) * 50).coerceAtMost(5_000))
             }
             lastPriorityStart = first
             lastPriorityEnd = last

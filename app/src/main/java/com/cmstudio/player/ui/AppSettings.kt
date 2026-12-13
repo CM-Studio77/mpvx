@@ -158,6 +158,7 @@ object AppSettings {
     private const val KEY_ANIME4K_DARKEN = "pref_anime4k_darken"
     private const val KEY_ANIME4K_THIN = "pref_anime4k_thin"
     private const val KEY_ANIME4K_DEBLUR = "pref_anime4k_deblur"
+    private const val KEY_ANIME4K_IN_4K = "pref_anime4k_in_4k"
     private const val KEY_HDR_TONEMAP = "pref_hdr_tonemap"
     private const val KEY_HDR_TOYS_PROFILE = "pref_hdr_toys_profile"
     private const val KEY_MPV_PROFILE = "pref_mpv_profile"
@@ -178,6 +179,13 @@ object AppSettings {
     private const val KEY_VIDEO_ENGINE_MAP_JSON = "pref_video_engine_map_json"
     private const val KEY_MANUAL_GRID_COLS = "pref_manual_grid_cols"
     private const val KEY_SEPARATE_FOLDER_VIDEO_LAYOUT = "pref_separate_folder_video_layout"
+    private const val KEY_SHOW_VIDEO_THUMBNAILS = "pref_show_video_thumbnails"
+    private const val KEY_SMART_EMBED_THUMBNAILS = "pref_smart_embed_thumbnails"
+    private const val KEY_THUMBNAIL_QUALITY = "pref_thumbnail_quality"
+    private const val KEY_TAP_THUMBNAIL_TO_SELECT = "pref_tap_thumbnail_to_select"
+    private const val KEY_CONTROL_ANIMATION_STYLE = "pref_control_animation_style"
+    private const val KEY_VIDEO_OPENING_ANIMATION = "pref_video_opening_animation"
+    private const val KEY_AUTO_SHOW_SERVER_TAB = "pref_auto_show_server_tab"
     private const val KEY_NETWORK_THUMBNAILS = "pref_network_thumbnails"
     private const val KEY_THUMBNAIL_CACHE_MB = "pref_thumbnail_cache_mb"
     private const val KEY_SHOW_ROTATION_OVERLAY = "pref_show_rotation_overlay"
@@ -233,10 +241,10 @@ object AppSettings {
     private var appContext: Context? = null
 
     // 1. Theme State
-    private val _isDarkTheme = MutableStateFlow(true)
+    private val _isDarkTheme = MutableStateFlow(false)
     val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
 
-    private val _themePreset = MutableStateFlow(ThemePreset.MPVX_CYAN)
+    private val _themePreset = MutableStateFlow(ThemePreset.MPVX_EXPRESSIVE)
     val themePreset: StateFlow<ThemePreset> = _themePreset.asStateFlow()
 
     private val _isAmoled = MutableStateFlow(false)
@@ -273,7 +281,7 @@ object AppSettings {
     private val _customSurfaceColor = MutableStateFlow<Long?>(null)
     val customSurfaceColor: StateFlow<Long?> = _customSurfaceColor.asStateFlow()
 
-    private val _darkMode = MutableStateFlow("SYSTEM") // SYSTEM, DARK, LIGHT
+    private val _darkMode = MutableStateFlow("LIGHT") // SYSTEM, DARK, LIGHT
     val darkMode: StateFlow<String> = _darkMode.asStateFlow()
 
     private val _favoriteThemePresets = MutableStateFlow<Set<String>>(emptySet())
@@ -344,6 +352,24 @@ object AppSettings {
 
     private val _pinchZoomEnabled = MutableStateFlow(true)
     val pinchZoomEnabled: StateFlow<Boolean> = _pinchZoomEnabled.asStateFlow()
+
+    private val _pinchZoomSubtitles = MutableStateFlow(true)
+    val pinchZoomSubtitles: StateFlow<Boolean> = _pinchZoomSubtitles.asStateFlow()
+
+    private val _appLanguageTag = MutableStateFlow("")
+    val appLanguageTag: StateFlow<String> = _appLanguageTag.asStateFlow()
+
+    private val _enableLuaScripts = MutableStateFlow(true)
+    val enableLuaScripts: StateFlow<Boolean> = _enableLuaScripts.asStateFlow()
+
+    private val _enabledLuaScripts = MutableStateFlow<Set<String>>(emptySet())
+    val enabledLuaScripts: StateFlow<Set<String>> = _enabledLuaScripts.asStateFlow()
+
+    private val _customPlayerButtonsJson = MutableStateFlow("")
+    val customPlayerButtonsJson: StateFlow<String> = _customPlayerButtonsJson.asStateFlow()
+
+    private val _mpvConfPausedGroups = MutableStateFlow<Set<String>>(emptySet())
+    val mpvConfPausedGroups: StateFlow<Set<String>> = _mpvConfPausedGroups.asStateFlow()
 
     private val _fastSeekKeyframes = MutableStateFlow(true)
     val fastSeekKeyframes: StateFlow<Boolean> = _fastSeekKeyframes.asStateFlow()
@@ -481,6 +507,9 @@ object AppSettings {
     val autoRoutingHlsDash: StateFlow<Boolean> = _autoRoutingHlsDash.asStateFlow()
 
     // 3. Performance & Smooth Motion
+    private val _autoHdrBrightnessBoost = MutableStateFlow(false)
+    val autoHdrBrightnessBoost: StateFlow<Boolean> = _autoHdrBrightnessBoost.asStateFlow()
+
     private val _smoothMotion120fps = MutableStateFlow(true)
     val smoothMotion120fps: StateFlow<Boolean> = _smoothMotion120fps.asStateFlow()
 
@@ -593,6 +622,8 @@ object AppSettings {
     private const val KEY_DISPLAY_VOL_ON_RIGHT = "pref_display_vol_on_right"
     private const val KEY_REMEMBER_BRIGHTNESS = "pref_remember_brightness"
     private const val KEY_SAVED_BRIGHTNESS = "pref_saved_brightness"
+    private const val KEY_REMEMBER_PINCH_ZOOM = "pref_remember_pinch_zoom"
+    private const val KEY_SAVED_PINCH_ZOOM = "pref_saved_pinch_zoom"
     private const val KEY_HOLD_SPEED_MULT = "pref_hold_speed_mult"
     private const val KEY_H_SWIPE_SENSITIVITY = "pref_h_swipe_sensitivity"
     private const val KEY_SHOW_GESTURE_SEEK_HUD = "pref_show_gesture_seek_hud"
@@ -707,6 +738,23 @@ object AppSettings {
     private const val KEY_YTDLP_COOKIES_PATH = "pref_ytdlp_cookies_path"
     private const val KEY_YTDLP_CUSTOM_UA = "pref_ytdlp_custom_ua"
     private const val KEY_YTDLP_CUSTOM_REFERER = "pref_ytdlp_custom_referer"
+    private const val KEY_YTDLP_PREFER_HDR = "pref_ytdlp_prefer_hdr"
+    private const val KEY_YTDLP_WRITE_SUBS = "pref_ytdlp_write_subs"
+    private const val KEY_YTDLP_WRITE_AUTO_SUBS = "pref_ytdlp_write_auto_subs"
+    private const val KEY_YTDLP_GEO_BYPASS = "pref_ytdlp_geo_bypass"
+    private const val KEY_YTDLP_ALLOW_PLAYLIST = "pref_ytdlp_allow_playlist"
+    private const val KEY_YTDLP_PROXY_URL = "pref_ytdlp_proxy_url"
+    private const val KEY_APP_LANGUAGE_TAG = "pref_app_language_tag"
+    private const val KEY_THUMBNAIL_MODE = "pref_thumbnail_mode"
+    private const val KEY_THUMBNAIL_POSITION_PCT = "pref_thumbnail_position_pct"
+    private const val KEY_AUTO_SCROLL_LAST_PLAYED = "pref_auto_scroll_last_played"
+    private const val KEY_TREE_FLATTEN_DEPTH = "pref_tree_flatten_depth"
+    private const val KEY_DELETE_FOLDER_ALL_CONTENTS = "pref_delete_folder_all_contents"
+    private const val KEY_PINCH_ZOOM_SUBTITLES = "pref_pinch_zoom_subtitles"
+    private const val KEY_ENABLE_LUA_SCRIPTS = "pref_enable_lua_scripts"
+    private const val KEY_ENABLED_LUA_SCRIPTS = "pref_enabled_lua_scripts"
+    private const val KEY_CUSTOM_PLAYER_BUTTONS_JSON = "pref_custom_player_buttons_json"
+    private const val KEY_MPV_CONF_PAUSED_GROUPS = "pref_mpv_conf_paused_groups"
     private const val KEY_SPONSOR_BLOCK_ENABLED = "pref_sponsor_block_enabled"
     private const val KEY_SPONSOR_BLOCK_CATEGORIES = "pref_sponsor_block_categories"
     private const val KEY_SPONSOR_BLOCK_API_URL = "pref_sponsor_block_api_url"
@@ -726,8 +774,15 @@ object AppSettings {
     private const val KEY_WEBDAV_BACKUP_URL = "pref_webdav_backup_url"
     private const val KEY_WEBDAV_BACKUP_USER = "pref_webdav_backup_user"
     private const val KEY_GLASS_ACCENT_TINT = "pref_glass_accent_tint"
+    private const val KEY_AUTO_HDR_BRIGHTNESS = "pref_auto_hdr_brightness"
+    private const val KEY_TORRENT_SETUP_DONE = "pref_torrent_setup_done"
+    private const val KEY_TORRENT_CATALOG_FEED_URL = "pref_torrent_catalog_feed_url"
+    private const val KEY_TORRENT_SHOWCASE_JSON = "pref_torrent_showcase_json"
+    private const val KEY_JELLYFIN_DEMO_ENABLED = "pref_jellyfin_demo_enabled"
+    private const val KEY_DEMO_SHOWCASE_SEEDED = "pref_demo_showcase_seeded_v1"
+    private const val KEY_TORRENT_GROUPS_JSON = "pref_torrent_groups_json"
 
-    val OPTIONAL_SERVER_TABS = listOf("JELLYFIN", "NAVIDROME", "AUDIOBOOKS")
+    val OPTIONAL_SERVER_TABS = listOf("TORRENT", "JELLYFIN", "NAVIDROME", "AUDIOBOOKS")
 
     private val _rememberAspectPerVideo = MutableStateFlow(true)
     val rememberAspectPerVideo: StateFlow<Boolean> = _rememberAspectPerVideo.asStateFlow()
@@ -924,7 +979,7 @@ object AppSettings {
     private val _mediaQualityFilter = MutableStateFlow("ALL")
     val mediaQualityFilter: StateFlow<String> = _mediaQualityFilter.asStateFlow()
 
-    private val _onlyShowFoldersInHome = MutableStateFlow(false)
+    private val _onlyShowFoldersInHome = MutableStateFlow(true)
     val onlyShowFoldersInHome: StateFlow<Boolean> = _onlyShowFoldersInHome.asStateFlow()
 
     private val _cleanHomeLayout = MutableStateFlow(true)
@@ -947,6 +1002,24 @@ object AppSettings {
 
     private val _ytdlCustomReferer = MutableStateFlow("")
     val ytdlCustomReferer: StateFlow<String> = _ytdlCustomReferer.asStateFlow()
+
+    private val _ytdlPreferHdr = MutableStateFlow(false)
+    val ytdlPreferHdr: StateFlow<Boolean> = _ytdlPreferHdr.asStateFlow()
+
+    private val _ytdlWriteSubs = MutableStateFlow(true)
+    val ytdlWriteSubs: StateFlow<Boolean> = _ytdlWriteSubs.asStateFlow()
+
+    private val _ytdlWriteAutoSubs = MutableStateFlow(false)
+    val ytdlWriteAutoSubs: StateFlow<Boolean> = _ytdlWriteAutoSubs.asStateFlow()
+
+    private val _ytdlGeoBypass = MutableStateFlow(false)
+    val ytdlGeoBypass: StateFlow<Boolean> = _ytdlGeoBypass.asStateFlow()
+
+    private val _ytdlAllowPlaylist = MutableStateFlow(false)
+    val ytdlAllowPlaylist: StateFlow<Boolean> = _ytdlAllowPlaylist.asStateFlow()
+
+    private val _ytdlProxyUrl = MutableStateFlow("")
+    val ytdlProxyUrl: StateFlow<String> = _ytdlProxyUrl.asStateFlow()
 
     private val _sponsorBlockEnabled = MutableStateFlow(true)
     val sponsorBlockEnabled: StateFlow<Boolean> = _sponsorBlockEnabled.asStateFlow()
@@ -1025,6 +1098,12 @@ object AppSettings {
 
     private val _savedPlayerBrightness = MutableStateFlow(0.7f)
     val savedPlayerBrightness: StateFlow<Float> = _savedPlayerBrightness.asStateFlow()
+
+    private val _rememberPinchZoom = MutableStateFlow(true)
+    val rememberPinchZoom: StateFlow<Boolean> = _rememberPinchZoom.asStateFlow()
+
+    private val _savedPinchZoomScale = MutableStateFlow(1.0f)
+    val savedPinchZoomScale: StateFlow<Float> = _savedPinchZoomScale.asStateFlow()
 
     private val _holdSpeedMultiplier = MutableStateFlow(2.0f)
     val holdSpeedMultiplier: StateFlow<Float> = _holdSpeedMultiplier.asStateFlow()
@@ -1185,6 +1264,9 @@ object AppSettings {
     private val _anime4kDeblur = MutableStateFlow(false)
     val anime4kDeblur: StateFlow<Boolean> = _anime4kDeblur.asStateFlow()
 
+    private val _anime4kIn4k = MutableStateFlow(true)
+    val anime4kIn4k: StateFlow<Boolean> = _anime4kIn4k.asStateFlow()
+
     private val _hdrTonemapping = MutableStateFlow(true)
     val hdrTonemapping: StateFlow<Boolean> = _hdrTonemapping.asStateFlow()
 
@@ -1254,6 +1336,9 @@ object AppSettings {
     private val _torrentEngineMode = MutableStateFlow("BUILTIN") // BUILTIN, TORRSERVER
     val torrentEngineMode: StateFlow<String> = _torrentEngineMode.asStateFlow()
 
+    private val _torrentGroups = MutableStateFlow<List<com.cmstudio.player.torrent.PersistedTorrentGroup>>(emptyList())
+    val torrentGroups: StateFlow<List<com.cmstudio.player.torrent.PersistedTorrentGroup>> = _torrentGroups.asStateFlow()
+
     private val _navTransitionStyle = MutableStateFlow("SLIDE") // SLIDE, FADE, DEPTH, NONE
     val navTransitionStyle: StateFlow<String> = _navTransitionStyle.asStateFlow()
 
@@ -1311,8 +1396,56 @@ object AppSettings {
     private val _catalogFeedsJson = MutableStateFlow("")
     val catalogFeedsJson: StateFlow<String> = _catalogFeedsJson.asStateFlow()
 
+    private val _torrentSetupCompleted = MutableStateFlow(false)
+    val torrentSetupCompleted: StateFlow<Boolean> = _torrentSetupCompleted.asStateFlow()
+
+    private val _torrentCatalogFeedUrl = MutableStateFlow("")
+    val torrentCatalogFeedUrl: StateFlow<String> = _torrentCatalogFeedUrl.asStateFlow()
+
+    private val _torrentShowcaseJson = MutableStateFlow("")
+    val torrentShowcaseJson: StateFlow<String> = _torrentShowcaseJson.asStateFlow()
+
+    private val _jellyfinDemoEnabled = MutableStateFlow(false)
+    val jellyfinDemoEnabled: StateFlow<Boolean> = _jellyfinDemoEnabled.asStateFlow()
+
     private val _thumbnailCacheSizeMb = MutableStateFlow(128)
     val thumbnailCacheSizeMb: StateFlow<Int> = _thumbnailCacheSizeMb.asStateFlow()
+
+    private val _showVideoThumbnails = MutableStateFlow(true)
+    val showVideoThumbnails: StateFlow<Boolean> = _showVideoThumbnails.asStateFlow()
+
+    private val _smartEmbedThumbnails = MutableStateFlow(true)
+    val smartEmbedThumbnails: StateFlow<Boolean> = _smartEmbedThumbnails.asStateFlow()
+
+    private val _thumbnailQuality = MutableStateFlow("MEDIUM")
+    val thumbnailQuality: StateFlow<String> = _thumbnailQuality.asStateFlow()
+
+    private val _thumbnailMode = MutableStateFlow("SMART")
+    val thumbnailMode: StateFlow<String> = _thumbnailMode.asStateFlow()
+
+    private val _thumbnailPositionPct = MutableStateFlow(25)
+    val thumbnailPositionPct: StateFlow<Int> = _thumbnailPositionPct.asStateFlow()
+
+    private val _autoScrollToLastPlayed = MutableStateFlow(true)
+    val autoScrollToLastPlayed: StateFlow<Boolean> = _autoScrollToLastPlayed.asStateFlow()
+
+    private val _treeFlattenDepth = MutableStateFlow(0)
+    val treeFlattenDepth: StateFlow<Int> = _treeFlattenDepth.asStateFlow()
+
+    private val _deleteFolderAllContents = MutableStateFlow(false)
+    val deleteFolderAllContents: StateFlow<Boolean> = _deleteFolderAllContents.asStateFlow()
+
+    private val _tapThumbnailToSelect = MutableStateFlow(false)
+    val tapThumbnailToSelect: StateFlow<Boolean> = _tapThumbnailToSelect.asStateFlow()
+
+    private val _controlAnimationStyle = MutableStateFlow("CINEMATIC_SCALE")
+    val controlAnimationStyle: StateFlow<String> = _controlAnimationStyle.asStateFlow()
+
+    private val _videoOpeningAnimation = MutableStateFlow("ZOOM_FADE")
+    val videoOpeningAnimation: StateFlow<String> = _videoOpeningAnimation.asStateFlow()
+
+    private val _autoShowServerTabOnConnect = MutableStateFlow(true)
+    val autoShowServerTabOnConnect: StateFlow<Boolean> = _autoShowServerTabOnConnect.asStateFlow()
 
     private val _showScreenRotationOverlay = MutableStateFlow(true)
     val showScreenRotationOverlay: StateFlow<Boolean> = _showScreenRotationOverlay.asStateFlow()
@@ -1395,15 +1528,15 @@ object AppSettings {
     }
 
     internal fun loadFromPrefs(prefs: SharedPreferences, migrateLibraryTab: Boolean = true) {
-        _isDarkTheme.value = prefs.getBoolean(KEY_DARK_THEME, true)
+        _isDarkTheme.value = prefs.getBoolean(KEY_DARK_THEME, false)
         _darkMode.value = prefs.getString(
             KEY_DARK_MODE,
             if (prefs.contains(KEY_DARK_THEME)) {
-                if (prefs.getBoolean(KEY_DARK_THEME, true)) "DARK" else "LIGHT"
+                if (prefs.getBoolean(KEY_DARK_THEME, false)) "DARK" else "LIGHT"
             } else {
-                "DARK"
+                "LIGHT"
             }
-        ) ?: "DARK"
+        ) ?: "LIGHT"
         _favoriteThemePresets.value = prefs.getStringSet(KEY_FAVORITE_THEMES, emptySet())?.toSet() ?: emptySet()
         _customThemeWallpaperUri.value = prefs.getString(KEY_CUSTOM_WALLPAPER_URI, "") ?: ""
         _customThemeWallpaperIsVideo.value = prefs.getBoolean(KEY_CUSTOM_WALLPAPER_IS_VIDEO, false)
@@ -1412,8 +1545,8 @@ object AppSettings {
         _customThemeWallpaperSaturation.value = prefs.getFloat(KEY_CUSTOM_WALLPAPER_SATURATION, 1.0f).coerceIn(0f, 2.0f)
         _customThemeWallpaperScrimAlpha.value = prefs.getFloat(KEY_CUSTOM_WALLPAPER_SCRIM, 0.45f).coerceIn(0f, 0.95f)
         _customThemeSurfaceOpacity.value = prefs.getFloat(KEY_CUSTOM_SURFACE_OPACITY, 0.85f).coerceIn(0.2f, 1.0f)
-        val presetName = prefs.getString(KEY_THEME_PRESET, ThemePreset.MPVX_CYAN.name) ?: ThemePreset.MPVX_CYAN.name
-        _themePreset.value = try { ThemePreset.valueOf(presetName) } catch (e: Exception) { ThemePreset.MPVX_CYAN }
+        val presetName = prefs.getString(KEY_THEME_PRESET, ThemePreset.MPVX_EXPRESSIVE.name) ?: ThemePreset.MPVX_EXPRESSIVE.name
+        _themePreset.value = try { ThemePreset.valueOf(presetName) } catch (e: Exception) { ThemePreset.MPVX_EXPRESSIVE }
         _isAmoled.value = prefs.getBoolean(KEY_AMOLED, false)
         _isFrostedPlayerSheets.value = prefs.getBoolean(KEY_FROSTED_SHEETS, true)
         _isLiquidGlassEnabled.value = prefs.getBoolean(KEY_LIQUID_GLASS, false)
@@ -1510,6 +1643,7 @@ object AppSettings {
         _anime4kDarken.value = prefs.getBoolean(KEY_ANIME4K_DARKEN, false)
         _anime4kThin.value = prefs.getBoolean(KEY_ANIME4K_THIN, false)
         _anime4kDeblur.value = prefs.getBoolean(KEY_ANIME4K_DEBLUR, false)
+        _anime4kIn4k.value = prefs.getBoolean(KEY_ANIME4K_IN_4K, true)
         _hdrTonemapping.value = prefs.getBoolean(KEY_HDR_TONEMAP, true)
         _hdrToysProfile.value = prefs.getString(KEY_HDR_TOYS_PROFILE, "OFF") ?: "OFF"
         _filterContrast.value = prefs.getInt(KEY_FILTER_CONTRAST, 0).coerceIn(-100, 100)
@@ -1532,6 +1666,14 @@ object AppSettings {
         _separateFolderVideoLayout.value = prefs.getBoolean(KEY_SEPARATE_FOLDER_VIDEO_LAYOUT, false)
         _networkThumbnailsEnabled.value = prefs.getBoolean(KEY_NETWORK_THUMBNAILS, true)
         _thumbnailCacheSizeMb.value = prefs.getInt(KEY_THUMBNAIL_CACHE_MB, 128).coerceIn(32, 512)
+        _showVideoThumbnails.value = prefs.getBoolean(KEY_SHOW_VIDEO_THUMBNAILS, true)
+        _smartEmbedThumbnails.value = prefs.getBoolean(KEY_SMART_EMBED_THUMBNAILS, true)
+        _thumbnailQuality.value = prefs.getString(KEY_THUMBNAIL_QUALITY, "MEDIUM") ?: "MEDIUM"
+        _tapThumbnailToSelect.value = prefs.getBoolean(KEY_TAP_THUMBNAIL_TO_SELECT, false)
+        _autoHdrBrightnessBoost.value = prefs.getBoolean(KEY_AUTO_HDR_BRIGHTNESS, false)
+        _controlAnimationStyle.value = prefs.getString(KEY_CONTROL_ANIMATION_STYLE, "CINEMATIC_SCALE") ?: "CINEMATIC_SCALE"
+        _videoOpeningAnimation.value = prefs.getString(KEY_VIDEO_OPENING_ANIMATION, "ZOOM_FADE") ?: "ZOOM_FADE"
+        _autoShowServerTabOnConnect.value = prefs.getBoolean(KEY_AUTO_SHOW_SERVER_TAB, true)
         _showScreenRotationOverlay.value = prefs.getBoolean(KEY_SHOW_ROTATION_OVERLAY, true)
         _showAspectRatioOverlay.value = prefs.getBoolean(KEY_SHOW_ASPECT_OVERLAY, true)
         _showPlaybackSpeedOverlay.value = prefs.getBoolean(KEY_SHOW_SPEED_OVERLAY, true)
@@ -1593,26 +1735,24 @@ object AppSettings {
 
         val rawEnabled = prefs.getString(KEY_NAV_ENABLED_TABS, DEFAULT_ENABLED_NAV_TABS.joinToString(",")) ?: DEFAULT_ENABLED_NAV_TABS.joinToString(",")
         val parsedEnabled = rawEnabled.split(",").map { it.trim() }.filter { it in ALL_NAV_TABS }.distinct()
-        // The Library tab was introduced after the first release. Existing installs
-        // have a saved tab list without it, so add it once and persist the new list.
-        // A marker keeps a later, deliberate disable from being undone on restart.
-        val enabledWithLibrary = if (migrateLibraryTab && !prefs.getBoolean(KEY_NAV_LIBRARY_INTRODUCED, false)) {
-            val migrated = (parsedEnabled + "LIBRARY").distinct()
-            prefs.edit()
-                .putBoolean(KEY_NAV_LIBRARY_INTRODUCED, true)
-                .putString(KEY_NAV_ENABLED_TABS, migrated.joinToString(","))
-                .apply()
-            migrated
-        } else {
-            parsedEnabled
-        }
-        _enabledNavTabs.value = enabledWithLibrary.ifEmpty { listOf("HOME") }
+        _enabledNavTabs.value = parsedEnabled.ifEmpty { listOf("HOME") }
 
         _decoderPriority.value = MpvBackendOptions.normalizeDecoderPriority(prefs.getString(KEY_DECODER_PRIORITY, "AUTO"))
         _videoSurfaceType.value = prefs.getString(KEY_VIDEO_SURFACE_TYPE, "SURFACE_VIEW") ?: "SURFACE_VIEW"
         _audioPitchCorrection.value = prefs.getBoolean(KEY_AUDIO_PITCH_CORRECTION, true)
         _playerRepeatMode.value = prefs.getString(KEY_PLAYER_REPEAT_MODE, "OFF") ?: "OFF"
         _pinchZoomEnabled.value = prefs.getBoolean(KEY_PINCH_ZOOM_ENABLED, true)
+        _pinchZoomSubtitles.value = prefs.getBoolean(KEY_PINCH_ZOOM_SUBTITLES, true)
+        _appLanguageTag.value = prefs.getString(KEY_APP_LANGUAGE_TAG, "") ?: ""
+        _thumbnailMode.value = normalizeThumbnailMode(prefs.getString(KEY_THUMBNAIL_MODE, "SMART"))
+        _thumbnailPositionPct.value = prefs.getInt(KEY_THUMBNAIL_POSITION_PCT, 25).coerceIn(5, 90)
+        _autoScrollToLastPlayed.value = prefs.getBoolean(KEY_AUTO_SCROLL_LAST_PLAYED, true)
+        _treeFlattenDepth.value = prefs.getInt(KEY_TREE_FLATTEN_DEPTH, 0).coerceIn(0, 3)
+        _deleteFolderAllContents.value = prefs.getBoolean(KEY_DELETE_FOLDER_ALL_CONTENTS, false)
+        _enableLuaScripts.value = prefs.getBoolean(KEY_ENABLE_LUA_SCRIPTS, true)
+        _enabledLuaScripts.value = prefs.getStringSet(KEY_ENABLED_LUA_SCRIPTS, emptySet())?.toSet() ?: emptySet()
+        _customPlayerButtonsJson.value = prefs.getString(KEY_CUSTOM_PLAYER_BUTTONS_JSON, "") ?: ""
+        _mpvConfPausedGroups.value = prefs.getStringSet(KEY_MPV_CONF_PAUSED_GROUPS, emptySet())?.toSet() ?: emptySet()
         _fastSeekKeyframes.value = prefs.getBoolean(KEY_FAST_SEEK_KEYFRAMES, true)
         _subtitleEdgeType.value = prefs.getString(KEY_SUBTITLE_EDGE_TYPE, "DROP_SHADOW") ?: "DROP_SHADOW"
         _subtitleBgOpacity.value = prefs.getFloat(KEY_SUBTITLE_BG_OPACITY, 0.5f).coerceIn(0f, 1f)
@@ -1638,7 +1778,9 @@ object AppSettings {
         _useSingleTapToPause.value = prefs.getBoolean(KEY_SINGLE_TAP_PAUSE, false)
         _displayVolumeOnRight.value = prefs.getBoolean(KEY_DISPLAY_VOL_ON_RIGHT, true)
         _rememberBrightness.value = prefs.getBoolean(KEY_REMEMBER_BRIGHTNESS, false)
-        _savedPlayerBrightness.value = prefs.getFloat(KEY_SAVED_BRIGHTNESS, 0.7f).coerceIn(0.01f, 1.0f)
+        _savedPlayerBrightness.value = prefs.getFloat(KEY_SAVED_BRIGHTNESS, 0.7f).coerceIn(0.01f, 2.0f)
+        _rememberPinchZoom.value = prefs.getBoolean(KEY_REMEMBER_PINCH_ZOOM, true)
+        _savedPinchZoomScale.value = prefs.getFloat(KEY_SAVED_PINCH_ZOOM, 1.0f).coerceIn(0.5f, 4.0f)
         _holdSpeedMultiplier.value = prefs.getFloat(KEY_HOLD_SPEED_MULT, 2.0f).coerceIn(1.5f, 4.0f)
         _horizontalSwipeSensitivity.value = prefs.getFloat(KEY_H_SWIPE_SENSITIVITY, 1.0f).coerceIn(0.4f, 2.5f)
         _showGestureSeekOverlay.value = prefs.getBoolean(KEY_SHOW_GESTURE_SEEK_HUD, true)
@@ -1737,14 +1879,14 @@ object AppSettings {
         _onlineSubPreferredLang.value = prefs.getString(KEY_ONLINE_SUB_LANG, "en") ?: "en"
         _translateSubtitlesEnabled.value = prefs.getBoolean(KEY_TRANSLATE_SUBS_ENABLED, false)
         _translateSubtitlesLang.value = prefs.getString(KEY_TRANSLATE_SUBS_LANG, "hi") ?: "hi"
-        _statsOverlayPage.value = prefs.getInt(KEY_STATS_OVERLAY_PAGE, 0).coerceIn(0, 6)
+        _statsOverlayPage.value = prefs.getInt(KEY_STATS_OVERLAY_PAGE, 0).let { if (it == 6) 5 else it }.coerceIn(0, 5)
         _audioStandbyDelaySec.value = prefs.getInt(KEY_AUDIO_STANDBY_SEC, 0).coerceIn(0, 1800)
         _musicVisualizerStyle.value = prefs.getString(KEY_MUSIC_VISUALIZER_STYLE, "WAVE") ?: "WAVE"
         _musicPlayerOrientation.value = prefs.getString(KEY_MUSIC_ORIENTATION, "AUTO") ?: "AUTO"
         _mediaServers.value = deserializeMediaServers(prefs.getString(KEY_MEDIA_SERVERS_JSON, "") ?: "")
         _enabledServerTabs.value = prefs.getStringSet(KEY_ENABLED_SERVER_TABS, emptySet())?.toSet() ?: emptySet()
         _mediaQualityFilter.value = prefs.getString(KEY_MEDIA_QUALITY_FILTER, "ALL") ?: "ALL"
-        _onlyShowFoldersInHome.value = prefs.getBoolean(KEY_ONLY_SHOW_FOLDERS, false)
+        _onlyShowFoldersInHome.value = prefs.getBoolean(KEY_ONLY_SHOW_FOLDERS, true)
         _cleanHomeLayout.value = prefs.getBoolean(KEY_CLEAN_HOME, true)
         _homeCompactGrid.value = prefs.getBoolean(KEY_HOME_COMPACT_GRID, false)
         _ytdlMaxHeight.value = prefs.getInt(KEY_YTDLP_MAX_HEIGHT, -1)
@@ -1752,6 +1894,12 @@ object AppSettings {
         _ytdlCookiesPath.value = prefs.getString(KEY_YTDLP_COOKIES_PATH, "") ?: ""
         _ytdlCustomUserAgent.value = prefs.getString(KEY_YTDLP_CUSTOM_UA, "") ?: ""
         _ytdlCustomReferer.value = prefs.getString(KEY_YTDLP_CUSTOM_REFERER, "") ?: ""
+        _ytdlPreferHdr.value = prefs.getBoolean(KEY_YTDLP_PREFER_HDR, false)
+        _ytdlWriteSubs.value = prefs.getBoolean(KEY_YTDLP_WRITE_SUBS, true)
+        _ytdlWriteAutoSubs.value = prefs.getBoolean(KEY_YTDLP_WRITE_AUTO_SUBS, false)
+        _ytdlGeoBypass.value = prefs.getBoolean(KEY_YTDLP_GEO_BYPASS, false)
+        _ytdlAllowPlaylist.value = prefs.getBoolean(KEY_YTDLP_ALLOW_PLAYLIST, false)
+        _ytdlProxyUrl.value = prefs.getString(KEY_YTDLP_PROXY_URL, "") ?: ""
         _sponsorBlockEnabled.value = prefs.getBoolean(KEY_SPONSOR_BLOCK_ENABLED, true)
         val rawSbCats = prefs.getString(KEY_SPONSOR_BLOCK_CATEGORIES, "sponsor,selfpromo,interaction") ?: "sponsor,selfpromo,interaction"
         _sponsorBlockCategories.value = rawSbCats.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
@@ -1801,6 +1949,23 @@ object AppSettings {
         _webdavBackupUser.value = prefs.getString(KEY_WEBDAV_BACKUP_USER, "") ?: ""
         _glassAccentTintArgb.value = prefs.getLong(KEY_GLASS_ACCENT_TINT, 0L)
         _catalogFeedsJson.value = prefs.getString(KEY_CATALOG_FEEDS_JSON, "") ?: ""
+
+        if (!prefs.contains(KEY_DEMO_SHOWCASE_SEEDED)) {
+            val seededJson = appContext?.let { com.cmstudio.player.ui.servers.ShowcaseCatalogStore.loadDefaultAssetJson(it) } ?: "[]"
+            prefs.edit()
+                .putBoolean(KEY_DEMO_SHOWCASE_SEEDED, true)
+                .putBoolean(KEY_TORRENT_SETUP_DONE, true)
+                .putBoolean(KEY_JELLYFIN_DEMO_ENABLED, true)
+                .putString(KEY_TORRENT_SHOWCASE_JSON, seededJson)
+                .apply()
+        }
+        _torrentSetupCompleted.value = prefs.getBoolean(KEY_TORRENT_SETUP_DONE, false)
+        _torrentCatalogFeedUrl.value = prefs.getString(KEY_TORRENT_CATALOG_FEED_URL, "") ?: ""
+        _torrentShowcaseJson.value = prefs.getString(KEY_TORRENT_SHOWCASE_JSON, "") ?: ""
+        _jellyfinDemoEnabled.value = prefs.getBoolean(KEY_JELLYFIN_DEMO_ENABLED, false)
+        _torrentGroups.value = com.cmstudio.player.torrent.TorrentGroupStorage.deserializeGroups(
+            prefs.getString(KEY_TORRENT_GROUPS_JSON, "") ?: ""
+        )
     }
 
     // Setters with persistence
@@ -2115,6 +2280,7 @@ object AppSettings {
         _navTransitionStyle.value = "SLIDE"
         _navAutoCollapseLabels.value = false
         _navPillDragEnabled.value = true
+        _autoShowServerTabOnConnect.value = true
         if (::prefs.isInitialized) {
             prefs.edit()
                 .putString(KEY_NAV_TAB_ORDER, ALL_NAV_TABS.joinToString(","))
@@ -2122,6 +2288,7 @@ object AppSettings {
                 .putString(KEY_NAV_TRANSITION_STYLE, "SLIDE")
                 .putBoolean(KEY_NAV_AUTO_COLLAPSE, false)
                 .putBoolean(KEY_NAV_PILL_DRAG, true)
+                .putBoolean(KEY_AUTO_SHOW_SERVER_TAB, true)
                 .apply()
         }
     }
@@ -2330,9 +2497,20 @@ object AppSettings {
     }
 
     fun setSavedPlayerBrightness(brightness: Float) {
-        val clamped = brightness.coerceIn(0.01f, 1.0f)
+        val clamped = brightness.coerceIn(0.01f, 2.0f)
         _savedPlayerBrightness.value = clamped
         if (::prefs.isInitialized) prefs.edit().putFloat(KEY_SAVED_BRIGHTNESS, clamped).apply()
+    }
+
+    fun setRememberPinchZoom(remember: Boolean) {
+        _rememberPinchZoom.value = remember
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_REMEMBER_PINCH_ZOOM, remember).apply()
+    }
+
+    fun setSavedPinchZoomScale(scale: Float) {
+        val clamped = scale.coerceIn(0.5f, 4.0f)
+        _savedPinchZoomScale.value = clamped
+        if (::prefs.isInitialized) prefs.edit().putFloat(KEY_SAVED_PINCH_ZOOM, clamped).apply()
     }
 
     fun setHoldSpeedMultiplier(mult: Float) {
@@ -2854,9 +3032,9 @@ object AppSettings {
     }
 
     fun resetAppearancePreferences() {
-        setDarkTheme(true)
-        setDarkMode("SYSTEM")
-        setThemePreset(ThemePreset.MPVX_CYAN)
+        setDarkTheme(false)
+        setDarkMode("LIGHT")
+        setThemePreset(ThemePreset.MPVX_EXPRESSIVE)
         setAmoled(false)
         setLiquidGlassEnabled(false)
         setFrostedPlayerSheets(true)
@@ -2873,6 +3051,16 @@ object AppSettings {
         setCustomThemeWallpaperSaturation(1.0f)
         setCustomThemeWallpaperScrimAlpha(0.45f)
         setCustomThemeSurfaceOpacity(0.85f)
+        setShowVideoThumbnails(true)
+        setSmartEmbedThumbnails(true)
+        setThumbnailQuality("MEDIUM")
+        setThumbnailMode("SMART")
+        setThumbnailPositionPct(25)
+        setAutoScrollToLastPlayed(true)
+        setTapThumbnailToSelect(false)
+        setControlAnimationStyle("CINEMATIC_SCALE")
+        setVideoOpeningAnimation("ZOOM_FADE")
+        setUiAnimationScale(1.0f)
     }
 
     fun resetPlaybackAndPlayerPreferences() {
@@ -2903,6 +3091,7 @@ object AppSettings {
         setAnime4kDarken(false)
         setAnime4kThin(false)
         setAnime4kDeblur(false)
+        setAnime4kIn4k(true)
         setHdrTonemapping(true)
         setHdrToysProfile("OFF")
         resetVideoFilters()
@@ -3034,6 +3223,7 @@ object AppSettings {
         _hapticFeedback.value = true
         _longPress2x.value = true
         setPinchZoomEnabled(true)
+        setPinchZoomSubtitles(true)
         setScreenOrientation("Auto")
         setKeepScreenOn(true)
         setDoubleTapAreaWidthPct(28)
@@ -3045,6 +3235,8 @@ object AppSettings {
         setDisplayVolumeOnRight(true)
         setRememberBrightness(false)
         setSavedPlayerBrightness(0.7f)
+        setRememberPinchZoom(true)
+        setSavedPinchZoomScale(1.0f)
         setHoldSpeedMultiplier(2.0f)
         setHorizontalSwipeSensitivity(1.0f)
         setShowGestureSeekOverlay(true)
@@ -3100,8 +3292,11 @@ object AppSettings {
         setThumbnailCacheSizeMb(128)
         setShowHiddenMediaFolders(false)
         setMediaQualityFilter("ALL")
-        setOnlyShowFoldersInHome(false)
+        setOnlyShowFoldersInHome(true)
+        setCleanHomeLayout(true)
         setHomeCompactGrid(false)
+        setTreeFlattenDepth(0)
+        setDeleteFolderAllContents(false)
     }
 
     fun resetNetworkPreferences() {
@@ -3264,7 +3459,8 @@ object AppSettings {
             anime4kQuality = _anime4kQuality.value,
             anime4kDarken = _anime4kDarken.value,
             anime4kThin = _anime4kThin.value,
-            anime4kDeblur = _anime4kDeblur.value
+            anime4kDeblur = _anime4kDeblur.value,
+            anime4kIn4k = _anime4kIn4k.value
         )
     }
 
@@ -3291,6 +3487,20 @@ object AppSettings {
     fun setAutoRoutingHlsDash(enabled: Boolean) {
         _autoRoutingHlsDash.value = enabled
         if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_AUTO_ROUTING_STREAMS, enabled).apply()
+    }
+
+    fun setAutoHdrBrightnessBoost(enabled: Boolean) {
+        _autoHdrBrightnessBoost.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_AUTO_HDR_BRIGHTNESS, enabled).apply()
+    }
+
+    fun applyRenderPreset(preset: com.cmstudio.player.engine.PlayerRenderPreset) {
+        setMpvProfile(preset.mpvProfile)
+        setAnime4k(preset.anime4kMode != "OFF")
+        setAnime4kMode(preset.anime4kMode)
+        setHdrToysProfile(preset.hdrToysProfile)
+        setDecoderPriority(preset.decoderPriority)
+        setSmoothMotion(preset.smoothMotion)
     }
 
     fun setSmoothMotion(enabled: Boolean) {
@@ -3385,8 +3595,15 @@ object AppSettings {
     }
 
     fun setDoubleTapSeconds(seconds: Int) {
-        _doubleTapSeconds.value = seconds
-        if (::prefs.isInitialized) prefs.edit().putInt(KEY_DOUBLE_TAP_SEC, seconds).apply()
+        val safe = seconds.coerceIn(3, 60)
+        _doubleTapSeconds.value = safe
+        _seekIntervalSeconds.value = safe
+        if (::prefs.isInitialized) {
+            prefs.edit()
+                .putInt(KEY_DOUBLE_TAP_SEC, safe)
+                .putInt(KEY_SEEK_INTERVAL, safe)
+                .apply()
+        }
     }
 
     fun setSeekGesture(enabled: Boolean) {
@@ -3633,6 +3850,59 @@ object AppSettings {
         if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_ANIME4K_DEBLUR, enabled).apply()
     }
 
+    fun setAnime4kIn4k(enabled: Boolean) {
+        _anime4kIn4k.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_ANIME4K_IN_4K, enabled).apply()
+    }
+
+    fun getMpvConfOwnedOptions(): Set<String> {
+        if (!_mpvConfEnabled.value) return emptySet()
+        val paused = _mpvConfPausedGroups.value
+        return com.cmstudio.player.engine.MpvConfManager.validateAndParse(_mpvConfText.value)
+            .validEntries
+            .filter { com.cmstudio.player.engine.MpvConfManager.isEntryAllowed(it.key, paused) }
+            .map { it.key.lowercase() }
+            .toSet()
+    }
+
+    fun setEnableLuaScripts(enabled: Boolean) {
+        _enableLuaScripts.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_ENABLE_LUA_SCRIPTS, enabled).apply()
+    }
+
+    fun toggleEnabledLuaScript(fileName: String) {
+        val next = _enabledLuaScripts.value.toMutableSet().apply {
+            if (!add(fileName)) remove(fileName)
+        }.toSet()
+        setEnabledLuaScripts(next)
+    }
+
+    fun setEnabledLuaScripts(names: Set<String>) {
+        val clean = names.toSet()
+        _enabledLuaScripts.value = clean
+        if (::prefs.isInitialized) prefs.edit().putStringSet(KEY_ENABLED_LUA_SCRIPTS, clean).apply()
+    }
+
+    fun setCustomPlayerButtonsJson(json: String) {
+        val clean = json.trim()
+        _customPlayerButtonsJson.value = clean
+        if (::prefs.isInitialized) prefs.edit().putString(KEY_CUSTOM_PLAYER_BUTTONS_JSON, clean).apply()
+    }
+
+    fun toggleMpvConfPausedGroup(groupId: String) {
+        val norm = groupId.trim().uppercase()
+        val next = _mpvConfPausedGroups.value.toMutableSet().apply {
+            if (!add(norm)) remove(norm)
+        }.toSet()
+        setMpvConfPausedGroups(next)
+    }
+
+    fun setMpvConfPausedGroups(groups: Set<String>) {
+        val clean = groups.map { it.trim().uppercase() }.filter { it.isNotEmpty() }.toSet()
+        _mpvConfPausedGroups.value = clean
+        if (::prefs.isInitialized) prefs.edit().putStringSet(KEY_MPV_CONF_PAUSED_GROUPS, clean).apply()
+    }
+
     fun setHdrTonemapping(enabled: Boolean) {
         _hdrTonemapping.value = enabled
         if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_HDR_TONEMAP, enabled).apply()
@@ -3769,6 +4039,101 @@ object AppSettings {
         val v = mb.coerceIn(32, 512)
         _thumbnailCacheSizeMb.value = v
         if (::prefs.isInitialized) prefs.edit().putInt(KEY_THUMBNAIL_CACHE_MB, v).apply()
+    }
+
+    fun setShowVideoThumbnails(show: Boolean) {
+        _showVideoThumbnails.value = show
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_SHOW_VIDEO_THUMBNAILS, show).apply()
+    }
+
+    fun setSmartEmbedThumbnails(enabled: Boolean) {
+        _smartEmbedThumbnails.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_SMART_EMBED_THUMBNAILS, enabled).apply()
+    }
+
+    private fun normalizeThumbnailMode(raw: String?): String {
+        return when (raw?.trim()?.uppercase()) {
+            "FIRST_FRAME", "PERCENT", "EMBEDDED" -> raw.trim().uppercase()
+            else -> "SMART"
+        }
+    }
+
+    fun setThumbnailMode(mode: String) {
+        val norm = normalizeThumbnailMode(mode)
+        _thumbnailMode.value = norm
+        if (::prefs.isInitialized) prefs.edit().putString(KEY_THUMBNAIL_MODE, norm).apply()
+    }
+
+    fun setThumbnailPositionPct(pct: Int) {
+        val clamped = pct.coerceIn(5, 90)
+        _thumbnailPositionPct.value = clamped
+        if (::prefs.isInitialized) prefs.edit().putInt(KEY_THUMBNAIL_POSITION_PCT, clamped).apply()
+    }
+
+    fun setAutoScrollToLastPlayed(enabled: Boolean) {
+        _autoScrollToLastPlayed.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_AUTO_SCROLL_LAST_PLAYED, enabled).apply()
+    }
+
+    fun setTreeFlattenDepth(depth: Int) {
+        val clamped = depth.coerceIn(0, 3)
+        _treeFlattenDepth.value = clamped
+        if (::prefs.isInitialized) prefs.edit().putInt(KEY_TREE_FLATTEN_DEPTH, clamped).apply()
+    }
+
+    fun setDeleteFolderAllContents(enabled: Boolean) {
+        _deleteFolderAllContents.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_DELETE_FOLDER_ALL_CONTENTS, enabled).apply()
+    }
+
+    fun setPinchZoomSubtitles(enabled: Boolean) {
+        _pinchZoomSubtitles.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_PINCH_ZOOM_SUBTITLES, enabled).apply()
+    }
+
+    fun setAppLanguageTag(tag: String) {
+        val clean = tag.trim()
+        _appLanguageTag.value = clean
+        if (::prefs.isInitialized) prefs.edit().putString(KEY_APP_LANGUAGE_TAG, clean).apply()
+        runCatching {
+            val locales = if (clean.isEmpty()) {
+                androidx.core.os.LocaleListCompat.getEmptyLocaleList()
+            } else {
+                androidx.core.os.LocaleListCompat.forLanguageTags(clean)
+            }
+            androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(locales)
+        }
+    }
+
+    fun setThumbnailQuality(quality: String) {
+        val norm = when (quality.trim().uppercase()) {
+            "LOW", "HIGH", "MEDIUM" -> quality.trim().uppercase()
+            else -> "MEDIUM"
+        }
+        _thumbnailQuality.value = norm
+        if (::prefs.isInitialized) prefs.edit().putString(KEY_THUMBNAIL_QUALITY, norm).apply()
+    }
+
+    fun setTapThumbnailToSelect(enabled: Boolean) {
+        _tapThumbnailToSelect.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_TAP_THUMBNAIL_TO_SELECT, enabled).apply()
+    }
+
+    fun setControlAnimationStyle(style: String) {
+        val norm = style.trim().uppercase().ifBlank { "CINEMATIC_SCALE" }
+        _controlAnimationStyle.value = norm
+        if (::prefs.isInitialized) prefs.edit().putString(KEY_CONTROL_ANIMATION_STYLE, norm).apply()
+    }
+
+    fun setVideoOpeningAnimation(style: String) {
+        val norm = style.trim().uppercase().ifBlank { "ZOOM_FADE" }
+        _videoOpeningAnimation.value = norm
+        if (::prefs.isInitialized) prefs.edit().putString(KEY_VIDEO_OPENING_ANIMATION, norm).apply()
+    }
+
+    fun setAutoShowServerTabOnConnect(enabled: Boolean) {
+        _autoShowServerTabOnConnect.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_AUTO_SHOW_SERVER_TAB, enabled).apply()
     }
 
     fun setShowScreenRotationOverlay(show: Boolean) {
@@ -4215,7 +4580,7 @@ object AppSettings {
     }
 
     fun setStatsOverlayPage(page: Int) {
-        val clamped = page.coerceIn(0, 6)
+        val clamped = page.coerceIn(0, 5)
         _statsOverlayPage.value = clamped
         if (::prefs.isInitialized) prefs.edit().putInt(KEY_STATS_OVERLAY_PAGE, clamped).apply()
     }
@@ -4227,15 +4592,14 @@ object AppSettings {
             "PAGE_2", "PAGE 2", "2" -> 2
             "PAGE_3", "PAGE 3", "3" -> 3
             "PAGE_4", "PAGE 4", "4" -> 4
-            "PAGE_5", "PAGE 5", "5" -> 5
-            "PAGE_6", "PAGE 6", "6" -> 6
-            else -> page.trim().removePrefix("PAGE_").toIntOrNull() ?: 0
+            "PAGE_5", "PAGE 5", "5", "PAGE_6", "PAGE 6", "6" -> 5
+            else -> page.trim().removePrefix("PAGE_").toIntOrNull()?.let { if (it == 6) 5 else it } ?: 0
         }
         setStatsOverlayPage(parsed)
     }
 
     fun statsOverlayPageKey(page: Int = _statsOverlayPage.value): String {
-        val clamped = page.coerceIn(0, 6)
+        val clamped = page.coerceIn(0, 5)
         return if (clamped == 0) "OFF" else "PAGE_$clamped"
     }
 
@@ -4273,6 +4637,51 @@ object AppSettings {
         val clean = referer.trim()
         _ytdlCustomReferer.value = clean
         if (::prefs.isInitialized) prefs.edit().putString(KEY_YTDLP_CUSTOM_REFERER, clean).apply()
+    }
+
+    fun setYtdlPreferHdr(enabled: Boolean) {
+        _ytdlPreferHdr.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_YTDLP_PREFER_HDR, enabled).apply()
+    }
+
+    fun setYtdlWriteSubs(enabled: Boolean) {
+        _ytdlWriteSubs.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_YTDLP_WRITE_SUBS, enabled).apply()
+    }
+
+    fun setYtdlWriteAutoSubs(enabled: Boolean) {
+        _ytdlWriteAutoSubs.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_YTDLP_WRITE_AUTO_SUBS, enabled).apply()
+    }
+
+    fun setYtdlGeoBypass(enabled: Boolean) {
+        _ytdlGeoBypass.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_YTDLP_GEO_BYPASS, enabled).apply()
+    }
+
+    fun setYtdlAllowPlaylist(enabled: Boolean) {
+        _ytdlAllowPlaylist.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_YTDLP_ALLOW_PLAYLIST, enabled).apply()
+    }
+
+    fun setYtdlProxyUrl(proxy: String) {
+        val clean = proxy.trim()
+        _ytdlProxyUrl.value = clean
+        if (::prefs.isInitialized) prefs.edit().putString(KEY_YTDLP_PROXY_URL, clean).apply()
+    }
+
+    fun resetYtdlpPreferences() {
+        setYtdlMaxHeight(-1)
+        setYtdlCodecPreference("AUTO")
+        setYtdlPreferHdr(false)
+        setYtdlWriteSubs(true)
+        setYtdlWriteAutoSubs(false)
+        setYtdlGeoBypass(false)
+        setYtdlAllowPlaylist(false)
+        setYtdlProxyUrl("")
+        setYtdlCookiesPath("")
+        setYtdlCustomUserAgent("")
+        setYtdlCustomReferer("")
     }
 
     fun normalizeTorrentEngineMode(raw: String?): String = when (raw?.trim()?.uppercase()) {
@@ -4394,10 +4803,7 @@ object AppSettings {
     }
 
     fun setMusicVisualizerStyle(style: String) {
-        val norm = when (style.trim().uppercase()) {
-            "BARS", "RING", "OFF" -> style.trim().uppercase()
-            else -> "WAVE"
-        }
+        val norm = com.cmstudio.player.ui.music.MusicVisualizerCatalog.normalizeStyle(style)
         _musicVisualizerStyle.value = norm
         if (::prefs.isInitialized) prefs.edit().putString(KEY_MUSIC_VISUALIZER_STYLE, norm).apply()
     }
@@ -4438,6 +4844,102 @@ object AppSettings {
         val updated = if (enabled) _enabledServerTabs.value + norm else _enabledServerTabs.value - norm
         _enabledServerTabs.value = updated
         if (::prefs.isInitialized) prefs.edit().putStringSet(KEY_ENABLED_SERVER_TABS, updated).apply()
+    }
+
+    fun setTorrentSetupCompleted(done: Boolean) {
+        _torrentSetupCompleted.value = done
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_TORRENT_SETUP_DONE, done).apply()
+    }
+
+    fun setTorrentCatalogFeedUrl(url: String) {
+        val clean = url.trim()
+        _torrentCatalogFeedUrl.value = clean
+        if (::prefs.isInitialized) prefs.edit().putString(KEY_TORRENT_CATALOG_FEED_URL, clean).apply()
+    }
+
+    fun setTorrentShowcaseJson(json: String) {
+        _torrentShowcaseJson.value = json
+        if (::prefs.isInitialized) prefs.edit().putString(KEY_TORRENT_SHOWCASE_JSON, json).apply()
+    }
+
+    fun setJellyfinDemoEnabled(enabled: Boolean) {
+        _jellyfinDemoEnabled.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_JELLYFIN_DEMO_ENABLED, enabled).apply()
+    }
+
+    fun recordResolvedTorrentGroup(
+        canonicalSourceUri: String,
+        infoHash: String?,
+        rawTitle: String,
+        files: List<com.cmstudio.player.torrent.BuiltInTorrentFile>,
+        posterUrl: String? = null,
+        backdropUrl: String? = null
+    ) {
+        val updated = com.cmstudio.player.torrent.TorrentGroupStorage.mergeResolvedTorrentGroup(
+            existing = _torrentGroups.value,
+            canonicalSourceUri = canonicalSourceUri,
+            infoHash = infoHash,
+            rawTitle = rawTitle,
+            files = files,
+            posterUrl = posterUrl,
+            backdropUrl = backdropUrl
+        )
+        _torrentGroups.value = updated
+        if (::prefs.isInitialized) {
+            prefs.edit().putString(
+                KEY_TORRENT_GROUPS_JSON,
+                com.cmstudio.player.torrent.TorrentGroupStorage.serializeGroups(updated)
+            ).apply()
+        }
+    }
+
+    fun updateTorrentGroupArtwork(
+        groupIdOrHash: String,
+        posterUrl: String?,
+        backdropUrl: String?
+    ) {
+        val updated = com.cmstudio.player.torrent.TorrentGroupStorage.updateGroupArtwork(
+            existing = _torrentGroups.value,
+            groupIdOrHash = groupIdOrHash,
+            posterUrl = posterUrl,
+            backdropUrl = backdropUrl
+        )
+        _torrentGroups.value = updated
+        if (::prefs.isInitialized) {
+            prefs.edit().putString(
+                KEY_TORRENT_GROUPS_JSON,
+                com.cmstudio.player.torrent.TorrentGroupStorage.serializeGroups(updated)
+            ).apply()
+        }
+    }
+
+    fun removeTorrentGroup(groupId: String) {
+        val updated = _torrentGroups.value.filterNot { it.id == groupId }
+        _torrentGroups.value = updated
+        if (::prefs.isInitialized) {
+            prefs.edit().putString(
+                KEY_TORRENT_GROUPS_JSON,
+                com.cmstudio.player.torrent.TorrentGroupStorage.serializeGroups(updated)
+            ).apply()
+        }
+    }
+
+    fun removeTorrentGroupFile(stableKey: String) {
+        val updated = com.cmstudio.player.torrent.TorrentGroupStorage.removeTorrentFile(_torrentGroups.value, stableKey)
+        _torrentGroups.value = updated
+        if (::prefs.isInitialized) {
+            prefs.edit().putString(
+                KEY_TORRENT_GROUPS_JSON,
+                com.cmstudio.player.torrent.TorrentGroupStorage.serializeGroups(updated)
+            ).apply()
+        }
+    }
+
+    fun loadDefaultDemoShowcase(context: Context) {
+        val seededJson = com.cmstudio.player.ui.servers.ShowcaseCatalogStore.loadDefaultAssetJson(context.applicationContext)
+        setTorrentShowcaseJson(seededJson)
+        setTorrentSetupCompleted(true)
+        setJellyfinDemoEnabled(true)
     }
 
     fun saveMediaServer(profile: MediaServerProfile, secretTokenOrPassword: String) {
@@ -4649,8 +5151,15 @@ object AppSettings {
     }
 
     fun setSeekIntervalSeconds(seconds: Int) {
-        _seekIntervalSeconds.value = seconds
-        if (::prefs.isInitialized) prefs.edit().putInt(KEY_SEEK_INTERVAL, seconds).apply()
+        val safe = seconds.coerceIn(3, 60)
+        _seekIntervalSeconds.value = safe
+        _doubleTapSeconds.value = safe
+        if (::prefs.isInitialized) {
+            prefs.edit()
+                .putInt(KEY_SEEK_INTERVAL, safe)
+                .putInt(KEY_DOUBLE_TAP_SEC, safe)
+                .apply()
+        }
     }
 
     fun setPlayerControlSize(size: String) {
@@ -4691,9 +5200,9 @@ object AppSettings {
     }
 
     fun restoreDefaultTheme() {
-        _themePreset.value = ThemePreset.MPVX_CYAN
-        _darkMode.value = "SYSTEM"
-        _isDarkTheme.value = true
+        _themePreset.value = ThemePreset.MPVX_EXPRESSIVE
+        _darkMode.value = "LIGHT"
+        _isDarkTheme.value = false
         _isAmoled.value = false
         _customPrimaryColor.value = null
         _customAccentColor.value = null
@@ -4707,9 +5216,9 @@ object AppSettings {
         setCustomThemeSurfaceOpacity(0.85f)
         if (::prefs.isInitialized) {
             prefs.edit()
-                .putString(KEY_THEME_PRESET, ThemePreset.MPVX_CYAN.name)
-                .putString(KEY_DARK_MODE, "SYSTEM")
-                .putBoolean(KEY_DARK_THEME, true)
+                .putString(KEY_THEME_PRESET, ThemePreset.MPVX_EXPRESSIVE.name)
+                .putString(KEY_DARK_MODE, "LIGHT")
+                .putBoolean(KEY_DARK_THEME, false)
                 .putBoolean(KEY_AMOLED, false)
                 .remove(KEY_CUSTOM_PRIMARY)
                 .remove(KEY_CUSTOM_ACCENT)

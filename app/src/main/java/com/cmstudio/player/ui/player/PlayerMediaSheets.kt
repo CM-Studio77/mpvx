@@ -4,6 +4,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -198,36 +200,45 @@ fun FrostedSubtitlesSheet(
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = {
                         onDismiss()
                         onOpenOnlineSearch()
-                    }, modifier = Modifier.size(38.dp)) {
-                        Icon(Icons.Rounded.Search, contentDescription = "Search Online Subtitles", tint = accent, modifier = Modifier.size(20.dp))
+                    }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Rounded.Search, contentDescription = "Search Online Subtitles", tint = accent, modifier = Modifier.size(19.dp))
                     }
-                    IconButton(onClick = { activeTab = 0 }, modifier = Modifier.size(38.dp)) {
-                        Icon(
-                            Icons.Rounded.Subtitles,
-                            contentDescription = "Subtitle Tracks",
-                            tint = if (activeTab == 0) accent else Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(onClick = { activeTab = 1 }, modifier = Modifier.size(38.dp)) {
-                        Icon(
-                            Icons.Rounded.Palette,
-                            contentDescription = "Subtitle Style",
-                            tint = if (activeTab == 1) accent else Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IconButton(onClick = { activeTab = 2 }, modifier = Modifier.size(38.dp)) {
-                        Icon(
-                            Icons.Rounded.Timer,
-                            contentDescription = "Subtitle Timing",
-                            tint = if (activeTab == 2) accent else Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.size(20.dp)
-                        )
+                    listOf(
+                        Triple(0, "Tracks", Icons.Rounded.Subtitles),
+                        Triple(1, "Style", Icons.Rounded.Palette),
+                        Triple(2, "Sync", Icons.Rounded.Timer)
+                    ).forEach { (tabIdx, tabLabel, tabIcon) ->
+                        val selected = activeTab == tabIdx
+                        Surface(
+                            onClick = { activeTab = tabIdx },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = tabIcon,
+                                    contentDescription = tabLabel,
+                                    tint = if (selected) accent else Color.White.copy(alpha = 0.72f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = tabLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) accent else Color.White.copy(alpha = 0.8f),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -496,6 +507,105 @@ fun FrostedSubtitlesSheet(
                         Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Search & Download Online Subtitles")
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.White.copy(alpha = 0.06f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Timer,
+                                        contentDescription = null,
+                                        tint = accent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Subtitle Timer Sync",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val delayLabel = when {
+                                        subtitleDelayMs > 0 -> "+${subtitleDelayMs} ms"
+                                        subtitleDelayMs < 0 -> "${subtitleDelayMs} ms"
+                                        else -> "0 ms"
+                                    }
+                                    Text(
+                                        text = delayLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (subtitleDelayMs == 0) Color.White.copy(alpha = 0.72f) else accent
+                                    )
+                                    Text(
+                                        text = "More",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = accent,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { activeTab = 2 }
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                listOf(
+                                    "-1s" to -1000,
+                                    "-250ms" to -250,
+                                    "0" to 0,
+                                    "+250ms" to 250,
+                                    "+1s" to 1000
+                                ).forEach { (chipLabel, deltaMs) ->
+                                    Surface(
+                                        onClick = {
+                                            if (deltaMs == 0) onSubtitleDelayChange(0)
+                                            else onSubtitleDelayChange(subtitleDelayMs + deltaMs)
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = Color.White.copy(alpha = 0.1f),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(vertical = 7.dp, horizontal = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = chipLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (deltaMs == 0) Color.White else Color.White.copy(alpha = 0.9f),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1122,36 +1232,63 @@ fun FrostedAudioTracksSheet(
                 )
             }
             audioTrackOptions.forEachIndexed { idx, track ->
-                Row(
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (track.selected) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (track.selected) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.08f)
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .padding(vertical = 3.dp)
+                        .clip(RoundedCornerShape(14.dp))
                         .clickable { onSelectAudioTrack(track.groupIndex, track.trackIndex) }
-                        .padding(horizontal = 6.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (track.selected) accent else Color.Transparent,
-                        border = BorderStroke(1.5.dp, if (track.selected) accent else Color.White.copy(alpha = 0.4f)),
-                        modifier = Modifier.size(20.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (track.selected) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = onAccent, modifier = Modifier.size(14.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (track.selected) accent else Color.Transparent,
+                            border = BorderStroke(1.5.dp, if (track.selected) accent else Color.White.copy(alpha = 0.4f)),
+                            modifier = Modifier.size(20.dp)
+                        ) {
+                            if (track.selected) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = onAccent, modifier = Modifier.size(14.dp))
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Icon(Icons.Rounded.Audiotrack, contentDescription = null, tint = if (track.selected) accent else Color.White.copy(alpha = 0.65f), modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        val parts = track.label.split("•").map { it.trim() }.filter { it.isNotEmpty() }
+                        val primaryName = parts.firstOrNull() ?: "Track ${idx + 1}"
+                        val detailLine = parts.drop(1).joinToString(" • ")
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "#${idx + 1} $primaryName",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (track.selected) FontWeight.Bold else FontWeight.Medium,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (detailLine.isNotEmpty()) {
+                                Text(
+                                    text = detailLine,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (track.selected) accent else Color.White.copy(alpha = 0.68f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Icon(Icons.Rounded.Audiotrack, contentDescription = null, tint = if (track.selected) accent else Color.White.copy(alpha = 0.65f), modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "#${idx + 1}: ${track.label}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (track.selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = Color.White,
-                        modifier = Modifier.weight(1f)
-                    )
                 }
             }
 
@@ -1439,12 +1576,11 @@ fun FrostedMoreToolsSheet(
             ) {
                 val statsOptions = listOf(
                     0 to "Off",
-                    1 to "Overview",
-                    2 to "Audio/Sync",
-                    3 to "Cache/Frame",
-                    4 to "Streams",
-                    5 to "Shaders",
-                    6 to "Telemetry"
+                    1 to "1 • Playback",
+                    2 to "2 • Timing",
+                    3 to "3 • Cache",
+                    4 to "4 • Render",
+                    5 to "5 • System"
                 )
                 statsOptions.forEach { (idx, label) ->
                     val selected = statsPage == idx
@@ -1688,7 +1824,8 @@ private fun FrostedToolRowItem(
 }
 
 /**
- * Live floating Statistics HUD Overlay controlled via "Default statistics page" (Off / Page 1..6).
+ * Live floating Statistics HUD Overlay controlled via "Default statistics page" (Off / Page 1..5),
+ * displaying live Fresh/Redraw pass timing, VSync jitter, cache, and frame drops.
  */
 @Composable
 fun LiveStatsHudOverlayCard(
@@ -1719,46 +1856,94 @@ fun LiveStatsHudOverlayCard(
     voLabel: String = "",
     aoLabel: String = "AudioTrack",
     debandingMode: String = "NONE",
-    anime4kMode: String = "OFF"
+    anime4kMode: String = "OFF",
+    liveStats: com.cmstudio.player.engine.MpvLiveStatsSnapshot = com.cmstudio.player.engine.MpvLiveStatsSnapshot(),
+    onSelectPage: (Int) -> Unit = {},
+    onCloseStats: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val resolvedVo = voLabel.ifBlank {
         if (activeEngine.equals("MPV", ignoreCase = true)) "gpu / libmpv" else "SurfaceView / Media3"
     }
-    val lines = when (page) {
-        1 -> listOf(
-            "Overview & Render",
-            "Engine: $activeEngine (${if (isHwDecoder) "HW" else "SW"}) • VO: $resolvedVo",
-            "Decoder: ${activeDecoderName.ifBlank { codecName }} • AO: $aoLabel",
-            "Video: ${resolutionText.ifBlank { "Auto" }} • $hdrFormatText • ${if (bitrateText.isNotBlank()) bitrateText else "VBR"}",
-            "FPS: ${if (detectedFps > 1f) String.format(Locale.US, "%.2f", detectedFps) else "Auto"} • Dropped: $droppedFrames"
-        )
-        2 -> listOf(
-            "Audio & Sync Timing",
-            "Audio: $channelLayoutText • AO: $aoLabel",
-            "Speed: ${String.format(Locale.US, "%.2fx", currentSpeed)} • A-Sync: ${audioDelayMs} ms",
-            "Sub Sync Delay: ${subtitleDelayMs} ms"
-        )
-        3 -> {
-            val cacheAheadSec = ((bufferedPositionMs - currentPositionMs).coerceAtLeast(0L) / 1000L)
+    val effectivePage = page.coerceIn(1, 5)
+    val pageTitle = when (effectivePage) {
+        1 -> "Page 1 • Playback"
+        2 -> "Page 2 • Frame Timing"
+        3 -> "Page 3 • Cache & IO"
+        4 -> "Page 4 • Shaders & Render"
+        else -> "Page 5 • Streams & System"
+    }
+
+    fun formatUsMs(us: Long): String = String.format(Locale.US, "%.2f ms", us / 1000.0)
+    fun formatBytesShort(bytes: Long): String = when {
+        bytes >= 1024L * 1024L * 1024L -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+        bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+        bytes >= 1024L -> "${bytes / 1024L} KB"
+        else -> "$bytes B"
+    }
+
+    val rows: List<Pair<String, String>> = when (effectivePage) {
+        1 -> {
+            val effFps = if (liveStats.estimatedVfFps > 1f) liveStats.estimatedVfFps else detectedFps
+            val dispHz = if (liveStats.displayFps > 1f) "${String.format(Locale.US, "%.2f", liveStats.displayFps)} Hz" else "Auto Hz"
+            val vidPix = buildString {
+                append(resolutionText.ifBlank { "Auto" })
+                append(" • ").append(codecName.ifBlank { "Video" })
+                if (liveStats.bitDepth > 0) append(" ${liveStats.bitDepth}-bit")
+                if (liveStats.pixelFormat.isNotBlank()) append(" (${liveStats.pixelFormat})")
+            }
+            val voDrops = maxOf(liveStats.voDroppedFrames, droppedFrames.toLong())
             listOf(
-                "Cache & Frame Timing",
-                "Pos: ${formatDuration(currentPositionMs)} / ${formatDuration(durationMs)}",
-                "Cache Ahead: ${cacheAheadSec}s • Dropped: $droppedFrames",
-                "Aspect: $aspectRatioMode • Orient: $orientationMode"
+                "Engine" to "$activeEngine (${if (isHwDecoder) "HW" else "SW"}) • ${activeDecoderName.ifBlank { codecName }}",
+                "Video Out" to resolvedVo,
+                "Video" to vidPix,
+                "Color / Rate" to "$hdrFormatText • ${bitrateText.ifBlank { "VBR" }}",
+                "FPS / Display" to "${if (effFps > 1f) String.format(Locale.US, "%.2f fps", effFps) else "Auto"} @ $dispHz",
+                "Dropped" to "VO: $voDrops • Dec: ${liveStats.decoderDroppedFrames}",
+                "Audio" to "$channelLayoutText${if (liveStats.audioSampleRateHz > 0) " • ${liveStats.audioSampleRateHz / 1000} kHz" else ""} • AO: ${liveStats.aoName.ifBlank { aoLabel }}"
+            )
+        }
+        2 -> {
+            val effFps = if (liveStats.estimatedVfFps > 1f) liveStats.estimatedVfFps else detectedFps
+            val freshStr = if (liveStats.freshPassAvgUs > 0L) {
+                "${formatUsMs(liveStats.freshPassAvgUs)} (peak ${formatUsMs(liveStats.freshPassPeakUs)})"
+            } else {
+                if (activeEngine.equals("MPV", ignoreCase = true)) "Waiting frame…" else "Platform Surface"
+            }
+            val redrawStr = if (liveStats.redrawPassAvgUs > 0L) {
+                "${formatUsMs(liveStats.redrawPassAvgUs)} (peak ${formatUsMs(liveStats.redrawPassPeakUs)})"
+            } else "0.00 ms"
+            val voDrops = maxOf(liveStats.voDroppedFrames, droppedFrames.toLong())
+            val list = mutableListOf(
+                "Fresh Pass" to freshStr,
+                "Redraw Pass" to redrawStr,
+                "Display / VF" to "${if (liveStats.displayFps > 1f) String.format(Locale.US, "%.2f Hz", liveStats.displayFps) else "--"} / ${if (effFps > 1f) String.format(Locale.US, "%.2f fps", effFps) else "--"}",
+                "VSync Jitter" to String.format(Locale.US, "±%.3f ms", liveStats.vsyncJitter * 1000.0),
+                "A/V Sync" to String.format(Locale.US, "%+.1f ms • Speed %.2fx", liveStats.avSyncMs, currentSpeed),
+                "Timing" to "Mistimed: ${liveStats.mistimedFrames} • Delayed: ${liveStats.delayedFrames} • Drop: $voDrops"
+            )
+            if (liveStats.passNames.isNotEmpty()) {
+                list += "Passes" to liveStats.passNames.take(2).joinToString(" | ")
+            }
+            list
+        }
+        3 -> {
+            val cacheAheadSec = if (liveStats.cacheSeconds > 0f) liveStats.cacheSeconds else ((bufferedPositionMs - currentPositionMs).coerceAtLeast(0L) / 1000f)
+            listOf(
+                "Timeline" to "${formatDuration(currentPositionMs)} / ${formatDuration(durationMs)}",
+                "Cache Ahead" to "${String.format(Locale.US, "%.1f", cacheAheadSec)} s",
+                "Demuxer Cache" to if (liveStats.cacheBytes > 0L) formatBytesShort(liveStats.cacheBytes) else "Adaptive",
+                "Speed" to String.format(Locale.US, "%.2fx", currentSpeed),
+                "Sync Delay" to "Audio: ${audioDelayMs} ms • Sub: ${subtitleDelayMs} ms"
             )
         }
         4 -> listOf(
-            "Streams & Tracks",
-            "Video Tracks: $videoTracksCount • Audio: $audioTracksCount • Subs: $subtitleTracksCount",
-            "Codec: $codecName • Resolution: ${resolutionText.ifBlank { "Auto" }}",
-            "HDR Profile: $hdrFormatText • Bitrate: ${bitrateText.ifBlank { "Auto" }}"
-        )
-        5 -> listOf(
-            "Shaders, HDR & Filters",
-            "VO Backend: $resolvedVo • HDR: $hdrFormatText",
-            "Anime4K: $anime4kMode • Debanding: $debandingMode",
-            "Decoder: ${activeDecoderName.ifBlank { if (isHwDecoder) "HW" else "SW" }}"
+            "VO Pipeline" to resolvedVo,
+            "Decoder" to "${activeDecoderName.ifBlank { if (isHwDecoder) "HW" else "SW" }} (${if (isHwDecoder) "HW" else "SW"})",
+            "Anime4K" to anime4kMode,
+            "Debanding" to debandingMode,
+            "HDR / PixFmt" to "$hdrFormatText${if (liveStats.pixelFormat.isNotBlank()) " • ${liveStats.pixelFormat}" else ""}",
+            "Geometry" to "Aspect: $aspectRatioMode • Orient: $orientationMode"
         )
         else -> {
             val bm = context.getSystemService(android.content.Context.BATTERY_SERVICE) as? android.os.BatteryManager
@@ -1775,32 +1960,109 @@ fun LiveStatsHudOverlayCard(
                     4 -> "Critical"
                     else -> "Throttled"
                 }
-            } else {
-                "Normal"
-            }
+            } else "Normal"
+            val rt = Runtime.getRuntime()
+            val usedMb = ((rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)).coerceAtLeast(1L)
+            val maxMb = (rt.maxMemory() / (1024L * 1024L)).coerceAtLeast(usedMb)
             listOf(
-                "Device & Telemetry",
-                "Engine: $activeEngine ($resolvedVo) • Eff: ${if (isHwDecoder) "Hardware" else "Software"}",
-                "Battery: ${batteryPct?.let { "$it%" } ?: "--"} • Thermal: $thermalText",
-                "Video: $codecName (${resolutionText.ifBlank { "Auto" }}) • Dropped: $droppedFrames"
+                "Tracks" to "Video: $videoTracksCount • Audio: $audioTracksCount • Sub: $subtitleTracksCount",
+                "Codec" to "$codecName (${resolutionText.ifBlank { "Auto" }})",
+                "Battery" to "${batteryPct?.let { "$it%" } ?: "--"} • Thermal: $thermalText",
+                "Memory" to "$usedMb MB / $maxMb MB",
+                "Arch ABI" to (android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64")
             )
         }
     }
 
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = Color(0xBD090D13),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+    Box(
         modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xC4090D14), RoundedCornerShape(12.dp))
+            .border(1.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(12.dp))
+            .widthIn(min = 240.dp, max = 335.dp)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            lines.forEachIndexed { idx, line ->
+        Column(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = line,
-                    fontSize = if (idx == 0) 11.sp else 10.sp,
-                    fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Medium,
-                    color = if (idx == 0) accent else Color.White.copy(alpha = 0.9f)
+                    text = pageTitle,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    (1..5).forEach { p ->
+                        val active = p == effectivePage
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(if (active) accent else Color.White.copy(alpha = 0.12f))
+                                .clickable { onSelectPage(p) }
+                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "$p",
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) Color.White else Color.White.copy(alpha = 0.78f)
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .clickable(onClick = onCloseStats)
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "×",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+            rows.forEach { (label, value) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White.copy(alpha = 0.64f),
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = value,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.94f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

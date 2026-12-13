@@ -349,7 +349,7 @@ class StabilityAndLifecycleVerificationTest {
 
     @Test
     fun t1_f11_04_detachedFileDescriptorsClosedOnFailureInUtilsAndMpv() {
-        val utils = readJavaFile("Utils.java")
+        val utils = readJavaFile("Utils.kt")
         val mpv = readJavaFile("engine/MpvEngineController.kt")
         assertTrue("Utils must adoptFd/close detached FD", utils.contains("ParcelFileDescriptor.adoptFd(fd)"))
         assertTrue("MpvEngineController must close unused FD on failure", mpv.contains("ParcelFileDescriptor.adoptFd") || mpv.contains("closeDetachedFd"))
@@ -379,7 +379,7 @@ class StabilityAndLifecycleVerificationTest {
 
     @Test
     fun t2_f11_01_utilsClosesDetachedFdInsideFinallyOrCatch() {
-        val utils = readJavaFile("Utils.java")
+        val utils = readJavaFile("Utils.kt")
         assertTrue("Must close ParcelFileDescriptor on error or adopt", Regex("""close\(\)|adoptFd\(fd\)""").containsMatchIn(utils))
     }
 

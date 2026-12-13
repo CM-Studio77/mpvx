@@ -23,24 +23,63 @@ data class MagnetMetadata(
     val infoHash: String? = null,
     val displayName: String? = null,
     val trackers: List<String> = emptyList(),
-    val isTorrentLink: Boolean = false
+    val isTorrentLink: Boolean = false,
+    val fileIndex: Int? = null
 )
 
 /**
- * Parses BitTorrent magnet URIs (`xt=urn:btih:...`, `dn=...`, `tr=...`) and `.torrent` links cleanly.
+ * Parses BitTorrent magnet URIs (`xt=urn:btih:...`, `dn=...`, `tr=...`), bare hashes,
+ * `torrent://` URIs, and `.torrent` links cleanly.
  */
 object TorrentMagnetParser {
 
-    fun isTorrentOrMagnet(raw: String?): Boolean {
+    private val hex40Regex = Regex("^[0-9a-fA-F]{40}$")
+    private val base32HashRegex = Regex("^[A-Z2-7a-z2-7]{32}$")
+
+    fun normalizeSource(raw: String?): String? {
+        val clean = raw?.trim().orEmpty()
+        if (clean.isEmpty()) return null
+        if (hex40Regex.matches(clean)) {
+            return "magnet:?xt=urn:btih:${clean.lowercase(Locale.ROOT)}"
+        }
+        if (base32HashRegex.matches(clean)) {
+            val hex = decodeBase32ToHex(clean) ?: return null
+            return "magnet:?xt=urn:btih:$hex"
+        }
+        if (clean.startsWith("torrent:", ignoreCase = true)) {
+            val payload = clean.substringAfter(':')
+                .removePrefix("//")
+                .substringBefore('?')
+                .substringBefore('#')
+                .trim('/')
+            if (hex40Regex.matches(payload)) {
+                return "magnet:?xt=urn:btih:${payload.lowercase(Locale.ROOT)}"
+            }
+            if (base32HashRegex.matches(payload)) {
+                val hex = decodeBase32ToHex(payload) ?: return null
+                return "magnet:?xt=urn:btih:$hex"
+            }
+            return null
+        }
+        return if (isTorrentOrMagnet(clean)) clean else null
+    }
+
+    fun isTorrentOrMagnet(raw: String?, mimeType: String? = null): Boolean {
+        val normMime = mimeType?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
+        if (normMime in setOf("application/x-bittorrent", "application/x-torrent", "application/torrent")) {
+            return true
+        }
         val clean = raw?.trim()?.lowercase(Locale.ROOT).orEmpty()
         if (clean.isEmpty()) return false
-        if (clean.startsWith("magnet:")) return true
+        if (clean.startsWith("magnet:") || clean.startsWith("torrent:")) return true
+        if (hex40Regex.matches(clean) || base32HashRegex.matches(clean)) return true
         val noQuery = clean.substringBefore('?').substringBefore('#')
         return noQuery.endsWith(".torrent")
     }
 
     fun parse(rawUri: String?): MagnetMetadata {
-        val clean = rawUri?.trim().orEmpty()
+        val trimmed = rawUri?.trim().orEmpty()
+        val clean = normalizeSource(trimmed) ?: trimmed
         if (!isTorrentOrMagnet(clean)) {
             return MagnetMetadata(rawUri = clean, isTorrentLink = false)
         }
@@ -58,6 +97,7 @@ object TorrentMagnetParser {
         val query = clean.substringAfter('?', "")
         var infoHash: String? = null
         var displayName: String? = null
+        var fileIndex: Int? = null
         val trackers = mutableListOf<String>()
 
         for (pair in query.split('&')) {
@@ -88,6 +128,11 @@ object TorrentMagnetParser {
                     val tr = runCatching { URLDecoder.decode(v, StandardCharsets.UTF_8.name()) }.getOrDefault(v).trim()
                     if (tr.isNotEmpty()) trackers += tr
                 }
+                "so", "index", "fileindex", "file_index", "fileidx" -> {
+                    val decoded = runCatching { URLDecoder.decode(v, StandardCharsets.UTF_8.name()) }.getOrDefault(v).trim()
+                    val parsedIdx = decoded.toIntOrNull()?.takeIf { it >= 0 }
+                    if (parsedIdx != null && fileIndex == null) fileIndex = parsedIdx
+                }
             }
         }
         return MagnetMetadata(
@@ -95,7 +140,8 @@ object TorrentMagnetParser {
             infoHash = infoHash,
             displayName = displayName,
             trackers = trackers.distinct(),
-            isTorrentLink = true
+            isTorrentLink = true,
+            fileIndex = fileIndex
         )
     }
 
@@ -800,5 +846,84 @@ class JellyfinProgressReporter(
             if (baseUrl.isEmpty() || itemId.isEmpty() || apiKey.isEmpty()) return null
             return JellyfinProgressReporter(baseUrl = baseUrl, itemId = itemId, apiKey = apiKey)
         }
+    }
+}
+
+data class ShowcaseMediaItem(
+    val id: String,
+    val title: String,
+    val category: String,
+    val genres: List<String> = emptyList(),
+    val year: Int = 0,
+    val rating: Double = 0.0,
+    val quality: String = "1080p",
+    val language: String = "Multi",
+    val durationText: String = "",
+    val description: String = "",
+    val posterUrl: String = "",
+    val backdropUrl: String = "",
+    val streamUrl: String = "",
+    val featured: Boolean = false
+)
+
+/**
+ * Loads & serializes editable Showcase / Catalog JSON stored in AppSettings.
+ * Default showcase entries are read from `assets/demo_showcase_catalog.json` on first seed.
+ */
+object ShowcaseCatalogStore {
+
+    fun loadDefaultAssetJson(context: android.content.Context): String = runCatching {
+        context.assets.open("demo_showcase_catalog.json").bufferedReader().use { it.readText() }
+    }.getOrDefault("[]")
+
+    fun parseJson(raw: String): List<ShowcaseMediaItem> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val trimmed = raw.trim()
+            val arr = if (trimmed.startsWith("[")) {
+                JSONArray(trimmed)
+            } else {
+                val obj = JSONObject(trimmed)
+                obj.optJSONArray("metas") ?: obj.optJSONArray("items") ?: obj.optJSONArray("entries") ?: JSONArray()
+            }
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").ifBlank { "item_$i" }
+                    val title = o.optString("title").ifBlank { o.optString("name", "Media") }.trim()
+                    val url = o.optString("streamUrl").ifBlank { o.optString("url") }.trim()
+                    if (title.isEmpty()) continue
+                    val genresArr = o.optJSONArray("genres")
+                    val genres = buildList {
+                        if (genresArr != null) {
+                            for (gi in 0 until genresArr.length()) {
+                                val g = genresArr.optString(gi).trim()
+                                if (g.isNotEmpty()) add(g)
+                            }
+                        }
+                    }
+                    val poster = o.optString("posterUrl").ifBlank { o.optString("poster") }.trim()
+                    val backdrop = o.optString("backdropUrl").ifBlank { o.optString("background", poster) }.trim()
+                    add(
+                        ShowcaseMediaItem(
+                            id = id,
+                            title = title,
+                            category = o.optString("category", genres.firstOrNull() ?: "Featured").trim(),
+                            genres = genres,
+                            year = o.optInt("year", 0).coerceAtLeast(0),
+                            rating = o.optDouble("rating", 0.0).takeIf { !it.isNaN() } ?: 0.0,
+                            quality = o.optString("quality", "1080p").trim(),
+                            language = o.optString("language", "Multi").trim(),
+                            durationText = o.optString("durationText", "").trim(),
+                            description = o.optString("description").ifBlank { o.optString("overview") }.trim(),
+                            posterUrl = poster,
+                            backdropUrl = backdrop,
+                            streamUrl = url,
+                            featured = o.optBoolean("featured", false)
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 }

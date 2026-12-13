@@ -143,7 +143,15 @@ object YtdlpManager {
             "/embed/" in withoutQuery
     }
 
-    fun buildYtdlFormatSelector(maxHeight: Int, codecPreference: String = "AUTO"): String {
+    @JvmOverloads
+    fun buildYtdlFormatSelector(
+        maxHeight: Int,
+        codecPreference: String = "AUTO",
+        preferHdr: Boolean = false
+    ): String {
+        if (maxHeight == 0) {
+            return "bestaudio/best"
+        }
         val codecFilter = when (codecPreference.trim().uppercase(Locale.ROOT)) {
             "H264", "AVC" -> "[vcodec^=avc1]"
             "HEVC", "H265" -> "[vcodec^=hev1]"
@@ -151,12 +159,18 @@ object YtdlpManager {
             "AV1" -> "[vcodec^=av01]"
             else -> ""
         }
-        return if (maxHeight > 0) {
-            "bestvideo${codecFilter}[height<=${maxHeight}]+bestaudio/best[height<=${maxHeight}]/bestvideo[height<=${maxHeight}]+bestaudio/best"
-        } else if (codecFilter.isNotEmpty()) {
-            "bestvideo${codecFilter}+bestaudio/bestvideo+bestaudio/best"
-        } else {
-            "bestvideo+bestaudio/best"
+        val hdrFilter = if (preferHdr) "[dynamic_range!=SDR]" else ""
+        return when {
+            maxHeight > 0 && hdrFilter.isNotEmpty() ->
+                "bestvideo${codecFilter}${hdrFilter}[height<=${maxHeight}]+bestaudio/bestvideo${codecFilter}[height<=${maxHeight}]+bestaudio/best[height<=${maxHeight}]/best"
+            maxHeight > 0 ->
+                "bestvideo${codecFilter}[height<=${maxHeight}]+bestaudio/best[height<=${maxHeight}]/bestvideo[height<=${maxHeight}]+bestaudio/best"
+            hdrFilter.isNotEmpty() ->
+                "bestvideo${codecFilter}${hdrFilter}+bestaudio/bestvideo${codecFilter}+bestaudio/best"
+            codecFilter.isNotEmpty() ->
+                "bestvideo${codecFilter}+bestaudio/bestvideo+bestaudio/best"
+            else ->
+                "bestvideo+bestaudio/best"
         }
     }
 
@@ -275,15 +289,33 @@ object YtdlpManager {
         }
     }
 
+    @JvmOverloads
     fun buildMpvRawYtdlOptions(
         cookiesPath: String = "",
         userAgent: String = "",
         referer: String = "",
-        allowPlaylist: Boolean = false
+        allowPlaylist: Boolean = false,
+        writeSubs: Boolean = true,
+        writeAutoSubs: Boolean = false,
+        geoBypass: Boolean = false,
+        proxyUrl: String = ""
     ): String {
         val parts = mutableListOf("no-check-certificates=")
         if (!allowPlaylist) {
             parts += "no-playlist="
+        }
+        if (writeSubs) {
+            parts += "write-subs="
+        }
+        if (writeAutoSubs) {
+            parts += "write-auto-subs="
+        }
+        if (geoBypass) {
+            parts += "geo-bypass="
+        }
+        val cleanProxy = sanitizeHeaderParam(proxyUrl)
+        if (cleanProxy.isNotEmpty()) {
+            parts += "proxy=${cleanProxy.replace(",", "\\,")}"
         }
         val cleanCookies = sanitizeHeaderParam(cookiesPath)
         if (cleanCookies.isNotEmpty() && File(cleanCookies).isFile) {
@@ -300,13 +332,20 @@ object YtdlpManager {
         return parts.joinToString(",")
     }
 
+    @JvmOverloads
     fun buildMpvYtdlOptions(
         context: Context,
         maxHeight: Int = -1,
         codecPreference: String = "AUTO",
         cookiesPath: String = "",
         userAgent: String = "",
-        referer: String = ""
+        referer: String = "",
+        preferHdr: Boolean = false,
+        writeSubs: Boolean = true,
+        writeAutoSubs: Boolean = false,
+        geoBypass: Boolean = false,
+        allowPlaylist: Boolean = false,
+        proxyUrl: String = ""
     ): Map<String, String> {
         val appCtx = context.applicationContext
         prepareEnvironment(appCtx, includeScriptTarget = true)
@@ -333,13 +372,17 @@ object YtdlpManager {
             cookiesPath = cookiesPath,
             userAgent = userAgent,
             referer = referer,
-            allowPlaylist = false
+            allowPlaylist = allowPlaylist,
+            writeSubs = writeSubs,
+            writeAutoSubs = writeAutoSubs,
+            geoBypass = geoBypass,
+            proxyUrl = proxyUrl
         )
         return linkedMapOf(
             "ytdl" to "yes",
             "ytdl-path" to ytdlBinaryPath,
             "script-opts-append" to "ytdl_hook-ytdl_path=$ytdlBinaryPath,ytdl_hook-exclude=$DIRECT_MEDIA_EXCLUDE",
-            "ytdl-format" to buildYtdlFormatSelector(maxHeight, codecPreference),
+            "ytdl-format" to buildYtdlFormatSelector(maxHeight, codecPreference, preferHdr),
             "ytdl-raw-options" to rawOpts
         )
     }

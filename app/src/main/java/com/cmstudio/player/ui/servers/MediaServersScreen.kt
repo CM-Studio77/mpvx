@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -80,6 +82,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -87,6 +90,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.cmstudio.player.download.StreamDownloadManager
@@ -95,6 +99,7 @@ import com.cmstudio.player.ui.AppSettings
 import com.cmstudio.player.ui.library.formatCompactDuration
 import com.cmstudio.player.ui.music.AudioPlayerManager
 import com.cmstudio.player.ui.music.RealAudioTrack
+import com.cmstudio.player.ui.streams.ShowcaseHeroCatalogBrowser
 import com.cmstudio.player.ui.theme.extendedColors
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -111,20 +116,70 @@ fun MediaServerTabContent(
     val scope = rememberCoroutineScope()
     val allServers by AppSettings.mediaServers.collectAsState()
     val servers = remember(allServers, kind) { allServers.filter { it.kind == kind } }
+    val jellyfinDemoEnabled by AppSettings.jellyfinDemoEnabled.collectAsState()
+    val showcaseJson by AppSettings.torrentShowcaseJson.collectAsState()
 
     var activeServer by remember(kind) { mutableStateOf<MediaServerProfile?>(null) }
+    var activeDemoShowcase by remember(kind) { mutableStateOf(false) }
     var showAddOrEditDialog by remember(kind) { mutableStateOf(false) }
     var editingServer by remember(kind) { mutableStateOf<MediaServerProfile?>(null) }
     var reauthServer by remember(kind) { mutableStateOf<MediaServerProfile?>(null) }
 
-    LaunchedEffect(activeServer) {
-        onBrowsingStateChanged(activeServer != null)
+    LaunchedEffect(activeServer, activeDemoShowcase) {
+        onBrowsingStateChanged(activeServer != null || activeDemoShowcase)
     }
     DisposableEffect(Unit) {
         onDispose { onBrowsingStateChanged(false) }
     }
 
-    if (activeServer != null) {
+    if (activeDemoShowcase && kind == MediaServerKind.JELLYFIN) {
+        val demoItems = remember(showcaseJson) { ShowcaseCatalogStore.parseJson(showcaseJson) }
+        val paneModifier = if (embeddedInHub) modifier else modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+        BackHandler { activeDemoShowcase = false }
+        Column(modifier = paneModifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { activeDemoShowcase = false }) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Demo Cinema Showcase", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Preloaded demo profile — editable or replaceable anytime", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton(
+                    onClick = {
+                        activeDemoShowcase = false
+                        editingServer = null
+                        showAddOrEditDialog = true
+                    },
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                ) { Text("Connect Own") }
+            }
+            ShowcaseHeroCatalogBrowser(
+                items = demoItems,
+                sourceBadge = "JELLYFIN DEMO",
+                onPlayItem = { entry ->
+                    if (entry.streamUrl.isNotBlank()) {
+                        if (entry.posterUrl.isNotBlank()) {
+                            StreamThumbnailStore.registerArtwork(context, entry.streamUrl, entry.posterUrl)
+                        }
+                        onPlayVideoUrl(Uri.parse(entry.streamUrl), entry.title, 0L)
+                    }
+                },
+                onOpenSetup = {
+                    activeDemoShowcase = false
+                    editingServer = null
+                    showAddOrEditDialog = true
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    } else if (activeServer != null) {
         val srv = activeServer!!
         val paneModifier = if (embeddedInHub) modifier else modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
         when (kind) {
@@ -235,6 +290,53 @@ fun MediaServerTabContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(bottom = 96.dp)
             ) {
+                if (kind == MediaServerKind.JELLYFIN && jellyfinDemoEnabled) {
+                    item(key = "jf_demo_showcase_card") {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { activeDemoShowcase = true },
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.primary),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Movie, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("Demo Showcase Library", fontWeight = FontWeight.Bold)
+                                        Icon(Icons.Rounded.Verified, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                    }
+                                    Text(
+                                        "Hero Banner • Hollywood, Bollywood & South categories • Tap to browse",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(onClick = { AppSettings.setJellyfinDemoEnabled(false) }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Disconnect Demo", tint = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+                }
                 if (servers.isEmpty()) {
                     item(key = "srv_empty_${kind.id}") {
                         Card(
@@ -249,21 +351,34 @@ fun MediaServerTabContent(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(28.dp),
+                                    .padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Rounded.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(44.dp))
-                                Text("No ${kind.label} Server Connected", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                Icon(Icons.Rounded.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(40.dp))
+                                Text(
+                                    if (kind == MediaServerKind.JELLYFIN && jellyfinDemoEnabled) "Connect Your Own Jellyfin Server" else "No ${kind.label} Server Connected",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
                                 Text(
                                     "Connect your own ${kind.label} instance over LAN or HTTPS to browse and stream your authorized media.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Button(onClick = {
-                                    editingServer = null
-                                    showAddOrEditDialog = true
-                                }) { Text("Add ${kind.label} Server") }
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Button(onClick = {
+                                        editingServer = null
+                                        showAddOrEditDialog = true
+                                    }) { Text("Add ${kind.label} Server") }
+                                    if (kind == MediaServerKind.JELLYFIN && !jellyfinDemoEnabled) {
+                                        OutlinedButton(onClick = {
+                                            AppSettings.loadDefaultDemoShowcase(context)
+                                            AppSettings.setJellyfinDemoEnabled(true)
+                                        }) { Text("Load Demo") }
+                                    }
+                                }
                             }
                         }
                     }
@@ -325,6 +440,17 @@ fun MediaServerTabContent(
             onDismiss = { showAddOrEditDialog = false },
             onConnected = { profile, secret ->
                 AppSettings.saveMediaServer(profile, secret)
+                if (AppSettings.autoShowServerTabOnConnect.value) {
+                    val autoTabId = when (kind) {
+                        MediaServerKind.JELLYFIN -> "JELLYFIN"
+                        MediaServerKind.NAVIDROME -> "NAVIDROME"
+                        MediaServerKind.AUDIOBOOKSHELF -> "AUDIOBOOKS"
+                        else -> null
+                    }
+                    if (autoTabId != null) {
+                        AppSettings.setServerTabEnabled(autoTabId, true)
+                    }
+                }
                 showAddOrEditDialog = false
                 activeServer = profile
                 Toast.makeText(context, "${kind.label} connected cleanly", Toast.LENGTH_SHORT).show()
@@ -600,69 +726,155 @@ private fun JellyfinBrowserPane(
             isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             err != null -> ServerErrorBox(err!!, onRetry = { load(parentStack.last().first) }, onSignIn = onRequireReauth)
             items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No items in this library.") }
-            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 100.dp)) {
-                items(items, key = { it.id }) { item ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            if (item.isFolder) {
-                                parentStack.add(item.id to item.name)
-                                load(item.id)
-                            } else {
-                                onPlayItem(item)
-                            }
-                        },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground)
-                    ) {
-                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                                contentAlignment = Alignment.Center
+            else -> {
+                var selectedCat by remember(parentStack.lastOrNull()?.first) { mutableStateOf("All") }
+                val jfCategories = remember(items) {
+                    buildList {
+                        add("All")
+                        if (items.any { !it.isFolder && it.type.equals("Movie", true) }) add("Movies")
+                        if (items.any { it.type in listOf("Series", "Episode", "Season") }) add("Series")
+                        if (items.any { it.name.contains("Hindi", true) || it.name.contains("Bollywood", true) || it.genres.any { g -> g.contains("Bollywood", true) } }) add("Bollywood")
+                        if (items.any { it.name.contains("Tamil", true) || it.name.contains("Telugu", true) || it.name.contains("South", true) }) add("South Cinema")
+                        if (items.any { it.isFolder }) add("Folders")
+                    }
+                }
+                val visibleItems = remember(items, selectedCat) {
+                    when (selectedCat) {
+                        "Movies" -> items.filter { !it.isFolder && it.type.equals("Movie", true) }
+                        "Series" -> items.filter { it.type in listOf("Series", "Episode", "Season") }
+                        "Bollywood" -> items.filter { it.name.contains("Hindi", true) || it.name.contains("Bollywood", true) || it.genres.any { g -> g.contains("Bollywood", true) } }
+                        "South Cinema" -> items.filter { it.name.contains("Tamil", true) || it.name.contains("Telugu", true) || it.name.contains("South", true) }
+                        "Folders" -> items.filter { it.isFolder }
+                        else -> items
+                    }
+                }
+                val heroItem = remember(items) { items.firstOrNull { !it.isFolder && !it.artworkUrl.isNullOrBlank() } ?: items.firstOrNull { !it.artworkUrl.isNullOrBlank() } }
+
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 100.dp)) {
+                    if (heroItem != null && selectedCat == "All") {
+                        item(key = "jf_hero_${heroItem.id}") {
+                            Surface(
+                                onClick = {
+                                    if (heroItem.isFolder) {
+                                        parentStack.add(heroItem.id to heroItem.name)
+                                        load(heroItem.id)
+                                    } else {
+                                        onPlayItem(heroItem)
+                                    }
+                                },
+                                shape = RoundedCornerShape(20.dp),
+                                color = Color(0xFF0E131D),
+                                modifier = Modifier.fillMaxWidth().height(196.dp)
                             ) {
-                                Icon(if (item.isFolder) Icons.Rounded.Folder else Icons.Rounded.Movie, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                if (!item.artworkUrl.isNullOrBlank()) {
+                                Box(modifier = Modifier.fillMaxSize()) {
                                     AsyncImage(
-                                        model = ImageRequest.Builder(context).data(item.artworkUrl).crossfade(true).build(),
-                                        contentDescription = item.name,
+                                        model = ImageRequest.Builder(context).data(heroItem.artworkUrl).crossfade(true).build(),
+                                        contentDescription = heroItem.name,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
                                     )
-                                }
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(item.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                val sub = buildString {
-                                    append(item.type)
-                                    if (item.runTimeMs > 0L) append(" • ${formatCompactDuration(item.runTimeMs)}")
-                                    if (item.resumePositionMs > 0L) append(" • Resume ${formatCompactDuration(item.resumePositionMs)}")
-                                }
-                                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                if (item.runTimeMs > 0L && item.resumePositionMs > 0L) {
-                                    LinearProgressIndicator(
-                                        progress = { (item.resumePositionMs.toFloat() / item.runTimeMs).coerceIn(0f, 1f) },
-                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Brush.verticalGradient(listOf(Color(0x33070A10), Color(0xEC070A10))))
                                     )
-                                }
-                            }
-                            if (!item.isFolder) {
-                                val streamUrl = item.streamUrl
-                                if (!streamUrl.isNullOrBlank()) {
-                                    IconButton(
-                                        onClick = {
-                                            StreamDownloadManager.enqueueDownload(
-                                                context = context,
-                                                url = streamUrl,
-                                                title = item.name,
-                                                artworkUrl = item.artworkUrl.orEmpty()
-                                            )
-                                            Toast.makeText(context, "Downloading ${item.name} to Downloads/MPVX", Toast.LENGTH_SHORT).show()
-                                        }
+                                    Column(
+                                        modifier = Modifier.align(Alignment.BottomStart).padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Icon(Icons.Rounded.Download, contentDescription = "Download")
+                                        Text(heroItem.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        val heroMeta = listOfNotNull(
+                                            heroItem.type,
+                                            heroItem.year.takeIf { it > 0 }?.toString(),
+                                            heroItem.rating?.let { "★ ${String.format(Locale.US, "%.1f", it)}" },
+                                            heroItem.runTimeMs.takeIf { it > 0L }?.let { formatCompactDuration(it) }
+                                        ).joinToString(" • ")
+                                        Text(heroMeta, fontSize = 11.sp, color = Color(0xFFE2E8F0))
+                                        if (heroItem.overview.isNotBlank()) {
+                                            Text(heroItem.overview, fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
                                 }
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                    if (jfCategories.size > 2) {
+                        item(key = "jf_cat_chips") {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(jfCategories) { cat ->
+                                    FilterChip(selected = selectedCat == cat, onClick = { selectedCat = cat }, label = { Text(cat) })
+                                }
+                            }
+                        }
+                    }
+                    items(visibleItems, key = { it.id }) { item ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                if (item.isFolder) {
+                                    parentStack.add(item.id to item.name)
+                                    load(item.id)
+                                } else {
+                                    onPlayItem(item)
+                                }
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground)
+                        ) {
+                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier.size(width = 58.dp, height = 74.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(if (item.isFolder) Icons.Rounded.Folder else Icons.Rounded.Movie, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    if (!item.artworkUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context).data(item.artworkUrl).crossfade(true).build(),
+                                            contentDescription = item.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(item.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val sub = listOfNotNull(
+                                        item.type,
+                                        item.year.takeIf { it > 0 }?.toString(),
+                                        item.rating?.let { "★ ${String.format(Locale.US, "%.1f", it)}" },
+                                        item.runTimeMs.takeIf { it > 0L }?.let { formatCompactDuration(it) },
+                                        item.resumePositionMs.takeIf { it > 0L }?.let { "Resume ${formatCompactDuration(it)}" }
+                                    ).joinToString(" • ")
+                                    Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                    if (item.genres.isNotEmpty()) {
+                                        Text(item.genres.take(3).joinToString(" • "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    if (item.runTimeMs > 0L && item.resumePositionMs > 0L) {
+                                        LinearProgressIndicator(
+                                            progress = { (item.resumePositionMs.toFloat() / item.runTimeMs).coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp)
+                                        )
+                                    }
+                                }
+                                if (!item.isFolder) {
+                                    val streamUrl = item.streamUrl
+                                    if (!streamUrl.isNullOrBlank()) {
+                                        IconButton(
+                                            onClick = {
+                                                StreamDownloadManager.enqueueDownload(
+                                                    context = context,
+                                                    url = streamUrl,
+                                                    title = item.name,
+                                                    artworkUrl = item.artworkUrl.orEmpty()
+                                                )
+                                                Toast.makeText(context, "Downloading ${item.name} to Downloads/MPVX", Toast.LENGTH_SHORT).show()
+                                            }
+                                        ) {
+                                            Icon(Icons.Rounded.Download, contentDescription = "Download")
+                                        }
+                                    }
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Play", tint = MaterialTheme.colorScheme.primary)
+                                }
                             }
                         }
                     }

@@ -686,16 +686,14 @@ fun FrostedVerticalSliderOverlay(
         label = "frostedVerticalOverflow"
     )
 
-    Surface(
+    Box(
         modifier = modifier
-            .shadow(10.dp, RoundedCornerShape(24.dp), ambientColor = Color.Black.copy(alpha = 0.26f))
-            .clip(RoundedCornerShape(24.dp)),
-        color = Color.Transparent,
-        border = BorderStroke(1.dp, CinematicGlassColors.FrostedSpecularBorder)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color(0xD80E121B), RoundedCornerShape(24.dp))
+            .border(1.dp, CinematicGlassColors.FrostedSpecularBorder, RoundedCornerShape(24.dp))
     ) {
         Column(
             modifier = Modifier
-                .background(Brush.verticalGradient(listOf(Color(0xCC131722), Color(0xBF0E121B))))
                 .padding(horizontal = 12.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -884,22 +882,21 @@ fun GlassCenterOrb(
         if (isBuffering) {
             Canvas(
                 modifier = Modifier
-                    .size(size * 0.86f)
+                    .size(size * 0.84f)
                     .rotate(rotationAngle)
             ) {
-                val strokeW = 3.5.dp.toPx()
+                val strokeW = 2.4.dp.toPx()
                 val sweep = Brush.sweepGradient(
                     listOf(
-                        ringAccentColor,
-                        Color(0xFF38BDF8),
-                        Color(0xFFEC4899),
-                        ringAccentColor.copy(alpha = 0.06f)
+                        Color.White.copy(alpha = 0.88f),
+                        ringAccentColor.copy(alpha = 0.55f),
+                        Color.Transparent
                     )
                 )
                 drawArc(
                     brush = sweep,
                     startAngle = 0f,
-                    sweepAngle = 280f,
+                    sweepAngle = 260f,
                     useCenter = false,
                     style = Stroke(width = strokeW, cap = StrokeCap.Round)
                 )

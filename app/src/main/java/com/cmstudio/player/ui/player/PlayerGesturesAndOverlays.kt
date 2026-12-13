@@ -11,6 +11,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -76,16 +77,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.cmstudio.player.syncplay.SyncplayManager
 import com.cmstudio.player.syncplay.SyncplayState
 import com.cmstudio.player.ui.AppSettings
@@ -158,6 +162,7 @@ internal class PlayerOverlayUiState(
     var showZoomSheet by mutableStateOf(false)
     var showFrameNavSheet by mutableStateOf(false)
     var showAbLoopSheet by mutableStateOf(false)
+    var showClipTrimmerSheet by mutableStateOf(false)
     var showCodecInspectorSheet by mutableStateOf(false)
     var showQueueSheet by mutableStateOf(false)
     var showToolsSheet by mutableStateOf(false)
@@ -175,7 +180,7 @@ internal class PlayerOverlayUiState(
 
     val isAnySheetOpen: Boolean
         get() = showEngineSheet || showSubtitlesSheet || showAudioSheet || showSpeedSheet ||
-            showAspectRatioSheet || showZoomSheet || showFrameNavSheet || showAbLoopSheet ||
+            showAspectRatioSheet || showZoomSheet || showFrameNavSheet || showAbLoopSheet || showClipTrimmerSheet ||
             showCodecInspectorSheet || showQueueSheet || showToolsSheet || showFiltersSheet ||
             showSyncplaySheet || showOnlineSubtitleSearchSheet || showCastDialog ||
             showChaptersSheet || showQualitySheet || showSleepTimerSheet || showEqualizerSheet || showEdgeDrawer ||
@@ -213,6 +218,7 @@ internal fun BoxScope.VideoPlayerAmbientStatsAndPillsLayer(
     currentPositionMs: Long,
     bufferedPositionMs: Long,
     durationMs: Long,
+    progressState: PlayerProgressState? = null,
     aspectRatioMode: String,
     orientationMode: String,
     audioTracksCount: Int,
@@ -222,6 +228,7 @@ internal fun BoxScope.VideoPlayerAmbientStatsAndPillsLayer(
     sleepTimerUntilEnd: Boolean,
     syncplayState: SyncplayState,
     hudGlassFill: Color,
+    liveStats: com.cmstudio.player.engine.MpvLiveStatsSnapshot = com.cmstudio.player.engine.MpvLiveStatsSnapshot(),
     onSpeedChange: (Float) -> Unit
 ) {
     if (ambientEnabled && ambientColorArgb != 0L) {
@@ -330,7 +337,7 @@ internal fun BoxScope.VideoPlayerAmbientStatsAndPillsLayer(
         }
     }
 
-    if (statsOverlayPage in 1..6) {
+    if (statsOverlayPage in 1..5) {
         val statsUseVulkan by AppSettings.useVulkan.collectAsState()
         val statsDebandMode by AppSettings.mpvDebanding.collectAsState()
         val statsAnimeMode by AppSettings.anime4kMode.collectAsState()
@@ -354,8 +361,8 @@ internal fun BoxScope.VideoPlayerAmbientStatsAndPillsLayer(
             currentSpeed = currentSpeed,
             audioDelayMs = audioDelayMs,
             subtitleDelayMs = subtitleDelayMs,
-            currentPositionMs = currentPositionMs,
-            bufferedPositionMs = bufferedPositionMs,
+            currentPositionMs = progressState?.positionMs ?: currentPositionMs,
+            bufferedPositionMs = progressState?.bufferedMs ?: bufferedPositionMs,
             durationMs = durationMs,
             aspectRatioMode = aspectRatioMode,
             orientationMode = orientationMode,
@@ -364,8 +371,12 @@ internal fun BoxScope.VideoPlayerAmbientStatsAndPillsLayer(
             accent = playerSheetAccent(),
             videoTracksCount = videoTracksCount,
             voLabel = resolvedVoLabel,
+            aoLabel = liveStats.aoName.ifBlank { "AudioTrack" },
             debandingMode = statsDebandMode,
             anime4kMode = statsAnimeMode,
+            liveStats = liveStats,
+            onSelectPage = { AppSettings.setStatsOverlayPage(it) },
+            onCloseStats = { AppSettings.setStatsOverlayPage(0) },
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
@@ -465,6 +476,19 @@ internal fun BoxScope.VideoPlayerAmbientStatsAndPillsLayer(
     }
 }
 
+internal fun isConsecutiveMultiTap(
+    elapsedSinceLastTapMs: Long,
+    tapDistancePx: Float,
+    maxTapSlopPx: Float,
+    currentZone: GestureTapZone,
+    lastZone: GestureTapZone,
+    windowMs: Long = 420L
+): Boolean {
+    if (elapsedSinceLastTapMs < 0L || elapsedSinceLastTapMs > windowMs) return false
+    if (tapDistancePx <= maxTapSlopPx) return true
+    return currentZone == lastZone && (currentZone == GestureTapZone.LEFT || currentZone == GestureTapZone.RIGHT)
+}
+
 internal fun shouldLockHoldSpeed(
     isFastForwarding: Boolean,
     isSpeedLocked: Boolean,
@@ -528,6 +552,7 @@ internal fun BoxScope.VideoPlayerGestureAndFeedbackLayer(
     showLoadingCircle: Boolean,
     currentPositionMs: Long,
     durationMs: Long,
+    progressState: PlayerProgressState? = null,
     zoomScale: Float,
     panOffsetX: Float,
     panOffsetY: Float,
@@ -576,6 +601,8 @@ internal fun BoxScope.VideoPlayerGestureAndFeedbackLayer(
     val latestSwipeUpPlaylist by rememberUpdatedState(swipeUpPlaylistPref)
     val latestHasQueue by rememberUpdatedState(hasQueue)
     val latestPosMs by rememberUpdatedState(currentPositionMs)
+    val latestProgressState by rememberUpdatedState(progressState)
+    fun currentPlaybackPosMs(): Long = latestProgressState?.positionMs ?: latestPosMs
     val latestDurationMs by rememberUpdatedState(durationMs)
     val latestZoom by rememberUpdatedState(zoomScale)
     val latestPanX by rememberUpdatedState(panOffsetX)
@@ -590,6 +617,7 @@ internal fun BoxScope.VideoPlayerGestureAndFeedbackLayer(
     val latestHaptic by rememberUpdatedState(hapticEnabled)
 
     val edgeSlopPx = with(density) { 20.dp.toPx() }
+    val multiTapSlopPx = with(density) { 140.dp.toPx() }
     val topGestureDeadZonePx = with(density) { 44.dp.toPx() }
     val bottomGestureDeadZonePx = with(density) { 36.dp.toPx() }
     val isGlassHudActive = hudTheme == "GLASS" || hudTheme == "CINEMATIC"
@@ -627,6 +655,24 @@ internal fun BoxScope.VideoPlayerGestureAndFeedbackLayer(
                     val isInSideEdgeSlop = startPos.x < edgeSlopPx || startPos.x > (screenWidth - edgeSlopPx)
                     val isInVerticalDeadZone = startPos.y < topGestureDeadZonePx || startPos.y > (screenHeight - bottomGestureDeadZonePx)
 
+                    val downZone = PlayerGestureZoneMath.zoneForTapX(startPos.x, screenWidth, latestDoubleTapPct)
+                    val lastTapZone = PlayerGestureZoneMath.zoneForTapX(ui.lastTapPosition.x, screenWidth, latestDoubleTapPct)
+                    val downDx = startPos.x - ui.lastTapPosition.x
+                    val downDy = startPos.y - ui.lastTapPosition.y
+                    val downDistFromLast = sqrt(downDx * downDx + downDy * downDy)
+                    val isConsecutiveOnDown = ui.lastTapTimeMs > 0L && isConsecutiveMultiTap(
+                        elapsedSinceLastTapMs = startTime - ui.lastTapTimeMs,
+                        tapDistancePx = downDistFromLast,
+                        maxTapSlopPx = multiTapSlopPx,
+                        currentZone = downZone,
+                        lastZone = lastTapZone,
+                        windowMs = 420L
+                    )
+                    if (isConsecutiveOnDown) {
+                        ui.pendingSingleTapJob?.cancel()
+                        ui.pendingSingleTapJob = null
+                    }
+
                     var isDragging = false
                     var isZooming = false
                     var dragAxisLock = DragAxisLock.NONE
@@ -637,7 +683,7 @@ internal fun BoxScope.VideoPlayerGestureAndFeedbackLayer(
 
                     val initialBrightAtDown = ui.currentBrightness
                     val initialVolAtDown = ui.currentVolume
-                    val initialSeekAtDown = latestPosMs
+                    val initialSeekAtDown = currentPlaybackPosMs()
                     val initialSubPadAtDown = AppSettings.subtitleBottomPaddingDp.value
                     var pendingSubPadDp: Int? = null
 
@@ -673,26 +719,32 @@ internal fun BoxScope.VideoPlayerGestureAndFeedbackLayer(
                                 val finalSign = if (latestInvertSubSwipe) -dirSign else dirSign
                                 val stepMs = 4000L * finalSign
                                 val durMax = latestDurationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
-                                onSeek((latestPosMs + stepMs).coerceIn(0L, durMax))
+                                onSeek((currentPlaybackPosMs() + stepMs).coerceIn(0L, durMax))
                                 if (showActionFeedbackPills) {
                                     ui.actionFeedbackPillText = if (finalSign > 0) "Next Dialogue (+4s)" else "Previous Dialogue (-4s)"
                                 }
                             }
                             if (!isDragging && !isZooming && !ui.isFastForwarding && !isInSideEdgeSlop) {
                                 val elapsed = SystemClock.uptimeMillis() - startTime
-                                if (elapsed < 320L) {
+                                if (elapsed < 340L) {
                                     val now = SystemClock.uptimeMillis()
                                     val dx = currentPos.x - ui.lastTapPosition.x
                                     val dy = currentPos.y - ui.lastTapPosition.y
                                     val tapDist = sqrt(dx * dx + dy * dy)
-                                    val timeSinceLastTap = now - ui.lastTapTimeMs
-                                    // Any tap landing quickly and close to the previous one is
-                                    // treated as a multi-tap. It must never toggle the HUD.
-                                    // We deliberately do not require a pending single-tap job:
-                                    // after the 2nd tap that job is already cleared, and a 3rd/4th
-                                    // tap must still continue the same seek sequence.
-                                    val isMultiTapCandidate = ui.lastTapTimeMs > 0L &&
-                                        timeSinceLastTap < 350L && tapDist < 250f
+                                    val zone = PlayerGestureZoneMath.zoneForTapX(currentPos.x, screenWidth, latestDoubleTapPct)
+                                    val prevZone = PlayerGestureZoneMath.zoneForTapX(ui.lastTapPosition.x, screenWidth, latestDoubleTapPct)
+                                    // Any tap landing quickly near the previous one (or in the same
+                                    // left/right seek zone) is treated as a multi-tap and never toggles HUD.
+                                    val isMultiTapCandidate = isConsecutiveOnDown || (
+                                        ui.lastTapTimeMs > 0L && isConsecutiveMultiTap(
+                                            elapsedSinceLastTapMs = now - ui.lastTapTimeMs,
+                                            tapDistancePx = tapDist,
+                                            maxTapSlopPx = multiTapSlopPx,
+                                            currentZone = zone,
+                                            lastZone = prevZone,
+                                            windowMs = 460L
+                                        )
+                                    )
 
                                     if (isMultiTapCandidate) {
                                         ui.pendingSingleTapJob?.cancel()
@@ -700,7 +752,6 @@ internal fun BoxScope.VideoPlayerGestureAndFeedbackLayer(
                                         ui.lastTapTimeMs = now
                                         ui.lastTapPosition = currentPos
                                         ui.lastSeekTimeMs = now
-                                        val zone = PlayerGestureZoneMath.zoneForTapX(currentPos.x, screenWidth, latestDoubleTapPct)
                                         val action = when (zone) {
                                             GestureTapZone.LEFT -> latestLeftAction
                                             GestureTapZone.RIGHT -> latestRightAction
@@ -722,14 +773,16 @@ internal fun BoxScope.VideoPlayerGestureAndFeedbackLayer(
                                                 // accumulated counter 800ms after the last tap.
                                                 ui.doubleTapResetSeq++
                                                 if (zone == GestureTapZone.LEFT) {
-                                                    onSeek((latestPosMs - intervalMs).coerceAtLeast(0L))
+                                                    onSeek((currentPlaybackPosMs() - intervalMs).coerceAtLeast(0L))
                                                 } else {
-                                                    val target = if (maxDur > 0L) (latestPosMs + intervalMs).coerceAtMost(maxDur) else latestPosMs + intervalMs
+                                                    val cur = currentPlaybackPosMs()
+                                                    val target = if (maxDur > 0L) (cur + intervalMs).coerceAtMost(maxDur) else cur + intervalMs
                                                     onSeek(target)
                                                 }
                                             }
                                             DoubleTapActionCatalog.ACTION_CUSTOM_SKIP -> {
-                                                val target = if (maxDur > 0L) (latestPosMs + customSkipSec * 1000L).coerceAtMost(maxDur) else latestPosMs + customSkipSec * 1000L
+                                                val cur = currentPlaybackPosMs()
+                                                val target = if (maxDur > 0L) (cur + customSkipSec * 1000L).coerceAtMost(maxDur) else cur + customSkipSec * 1000L
                                                 onSeek(target)
                                                 if (showActionFeedbackPills) ui.actionFeedbackPillText = "Skip +${customSkipSec}s"
                                             }
@@ -744,9 +797,9 @@ internal fun BoxScope.VideoPlayerGestureAndFeedbackLayer(
                                         ui.lastTapTimeMs = now
                                         ui.lastTapPosition = currentPos
                                         ui.pendingSingleTapJob = coroutineScope.launch {
-                                            // Longer than the 350ms multi-tap window so a
-                                            // follow-up tap can still cancel the HUD toggle.
-                                            kotlinx.coroutines.delay(360L)
+                                            // Slightly longer than the 420ms multi-tap down window so a
+                                            // follow-up tap always cancels the HUD toggle cleanly.
+                                            kotlinx.coroutines.delay(430L)
                                             ui.pendingSingleTapJob = null
                                             if (latestSingleTapPause) {
                                                 onPlayPauseClick()
@@ -763,6 +816,8 @@ internal fun BoxScope.VideoPlayerGestureAndFeedbackLayer(
 
                         if (activePointers.size >= 2 && latestPinchEnabled) {
                             if (!isZooming) {
+                                ui.pendingSingleTapJob?.cancel()
+                                ui.pendingSingleTapJob = null
                                 isZooming = true
                                 isDragging = false
                                 dragAxisLock = DragAxisLock.NONE
@@ -795,6 +850,8 @@ internal fun BoxScope.VideoPlayerGestureAndFeedbackLayer(
 
                             val holdDuration = SystemClock.uptimeMillis() - startTime
                             if (latestLongPress2x && distance < 22f && holdDuration > 450L && !ui.isFastForwarding && !isDragging) {
+                                ui.pendingSingleTapJob?.cancel()
+                                ui.pendingSingleTapJob = null
                                 ui.isFastForwarding = true
                                 ui.speedBeforeHold = latestSpeed
                                 ui.activeHoldSpeed = latestSpeedMult
@@ -897,7 +954,7 @@ internal fun BoxScope.VideoPlayerGestureAndFeedbackLayer(
                                     }
                                     DragAxisLock.VERTICAL_BRIGHTNESS -> if (latestBrightEnabled) {
                                         val deltaY = -dy / (screenHeight * 0.7f)
-                                        val next = (initialBrightAtDown + deltaY).coerceIn(0.01f, 1.0f)
+                                        val next = (initialBrightAtDown + deltaY).coerceIn(0.01f, 2.0f)
                                         ui.currentBrightness = next
                                         onBrightnessChange(next)
                                         ui.showSeekPreviewHud = false
@@ -918,144 +975,172 @@ internal fun BoxScope.VideoPlayerGestureAndFeedbackLayer(
     )
 
     // Gesture 1 HUD: Brightness (Classic HUD only; Glass HUD renders inside CinematicGlassHud)
-    AnimatedVisibility(
-        visible = !isGlassHudActive && ui.showBrightnessHud && !ui.showSeekPreviewHud,
-        enter = fadeIn() + scaleIn(),
-        exit = fadeOut() + scaleOut(),
-        modifier = Modifier
-            .align(if (volOnRight) Alignment.CenterStart else Alignment.CenterEnd)
-            .padding(start = if (volOnRight) 28.dp else 0.dp, end = if (volOnRight) 0.dp else 28.dp)
-    ) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = LiquidGlassSurface,
-            border = BorderStroke(1.2.dp, LiquidGlassBorder),
-            shadowElevation = 12.dp
+    if (!isGlassHudActive && ui.showBrightnessHud && !ui.showSeekPreviewHud) {
+        val safeBright = ui.currentBrightness.coerceIn(0f, 2f)
+        val isBoost = safeBright > 1f
+        val normalFrac = safeBright.coerceIn(0f, 1f)
+        val boostFrac = if (isBoost) (safeBright - 1f).coerceIn(0f, 1f) else 0f
+        val brightAccent = if (isBoost) Color(0xFFFBBF24) else Color(0xFFFCD34D)
+        Box(
+            modifier = Modifier
+                .align(if (volOnRight) Alignment.CenterStart else Alignment.CenterEnd)
+                .padding(start = if (volOnRight) 28.dp else 0.dp, end = if (volOnRight) 0.dp else 28.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xD80E121B), RoundedCornerShape(22.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                modifier = Modifier
+                    .width(56.dp)
+                    .padding(vertical = 14.dp, horizontal = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(Icons.Rounded.WbSunny, contentDescription = "Brightness", tint = Color(0xFFFCD34D), modifier = Modifier.size(24.dp))
-                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "${(safeBright * 100f).roundToInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isBoost) Color(0xFFFBBF24) else Color.White,
+                    maxLines = 1,
+                    softWrap = false
+                )
                 Box(
                     modifier = Modifier
                         .width(6.dp)
-                        .height(110.dp)
+                        .height(114.dp)
                         .clip(RoundedCornerShape(3.dp))
-                        .background(Color.White.copy(alpha = 0.2f))
+                        .background(Color.White.copy(alpha = 0.18f))
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(ui.currentBrightness)
-                            .align(Alignment.BottomCenter)
-                            .background(Color(0xFFFCD34D))
-                    )
+                    if (normalFrac > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(normalFrac.coerceAtLeast(0.04f))
+                                .align(Alignment.BottomCenter)
+                                .background(Color(0xFFFCD34D))
+                        )
+                    }
+                    if (boostFrac > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(boostFrac.coerceAtLeast(0.04f))
+                                .align(Alignment.BottomCenter)
+                                .background(Color(0xFFFF7A00))
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
-                Text("${(ui.currentBrightness * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                Icon(Icons.Rounded.WbSunny, contentDescription = "Brightness", tint = brightAccent, modifier = Modifier.size(20.dp))
             }
         }
     }
 
-    // Gesture 2 HUD: Volume (Classic HUD only)
-    AnimatedVisibility(
-        visible = !isGlassHudActive && ui.showVolumeHud && !ui.showSeekPreviewHud,
-        enter = fadeIn() + scaleIn(),
-        exit = fadeOut() + scaleOut(),
-        modifier = Modifier
-            .align(if (volOnRight) Alignment.CenterEnd else Alignment.CenterStart)
-            .padding(end = if (volOnRight) 28.dp else 0.dp, start = if (volOnRight) 0.dp else 28.dp)
-    ) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = LiquidGlassSurface,
-            border = BorderStroke(1.2.dp, LiquidGlassBorder),
-            shadowElevation = 12.dp
+    // Gesture 2 HUD: Volume (Classic HUD only, symmetrical with Brightness capsule)
+    if (!isGlassHudActive && ui.showVolumeHud && !ui.showSeekPreviewHud) {
+        val safeVol = ui.currentVolume.coerceAtLeast(0f)
+        val isBoost = safeVol > 100f
+        val normalFrac = (safeVol.coerceIn(0f, 100f) / 100f)
+        val maxBoost = (volumeBoostCap - 100).coerceAtLeast(1).toFloat()
+        val boostFrac = if (isBoost) ((safeVol - 100f) / maxBoost).coerceIn(0f, 1f) else 0f
+        val volAccent = if (isBoost) Color(0xFFFF7A00) else playerSheetAccent()
+        Box(
+            modifier = Modifier
+                .align(if (volOnRight) Alignment.CenterEnd else Alignment.CenterStart)
+                .padding(end = if (volOnRight) 28.dp else 0.dp, start = if (volOnRight) 0.dp else 28.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xD80E121B), RoundedCornerShape(22.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                modifier = Modifier
+                    .width(56.dp)
+                    .padding(vertical = 14.dp, horizontal = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val isBoost = ui.currentVolume > 100f
-                val volAccent = if (isBoost) Color(0xFFFF7A00) else playerSheetAccent()
+                Text(
+                    text = "${safeVol.roundToInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isBoost) Color(0xFFFF7A00) else Color.White,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Box(
+                    modifier = Modifier
+                        .width(6.dp)
+                        .height(114.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Color.White.copy(alpha = 0.18f))
+                ) {
+                    if (normalFrac > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(normalFrac.coerceAtLeast(0.04f))
+                                .align(Alignment.BottomCenter)
+                                .background(playerSheetAccent())
+                        )
+                    }
+                    if (boostFrac > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(boostFrac.coerceAtLeast(0.04f))
+                                .align(Alignment.BottomCenter)
+                                .background(Color(0xFFFF7A00))
+                        )
+                    }
+                }
                 Icon(
-                    imageVector = if (ui.currentVolume == 0f) Icons.AutoMirrored.Rounded.VolumeMute else Icons.AutoMirrored.Rounded.VolumeUp,
+                    imageVector = if (safeVol <= 0.5f) Icons.AutoMirrored.Rounded.VolumeMute else Icons.AutoMirrored.Rounded.VolumeUp,
                     contentDescription = "Volume",
                     tint = volAccent,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Box(
-                    modifier = Modifier
-                        .width(6.dp)
-                        .height(110.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(Color.White.copy(alpha = 0.2f))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight((ui.currentVolume / volumeBoostCap.coerceIn(100, 200).toFloat()).coerceIn(0f, 1f))
-                            .align(Alignment.BottomCenter)
-                            .background(volAccent)
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = if (isBoost) "BOOST\n${ui.currentVolume.toInt()}%" else "${ui.currentVolume.toInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    textAlign = TextAlign.Center
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
     }
 
-    // Gesture 3 HUD: Horizontal Scrub Preview (never overlaps Brightness/Volume HUDs)
-    AnimatedVisibility(
-        visible = ui.showSeekPreviewHud && !ui.showVolumeHud && !ui.showBrightnessHud,
-        enter = fadeIn() + scaleIn(),
-        exit = fadeOut() + scaleOut(),
-        modifier = Modifier.align(Alignment.Center)
-    ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = LiquidGlassSurface,
-            border = BorderStroke(1.2.dp, LiquidGlassBorder),
-            shadowElevation = 16.dp
+    // Gesture 3 HUD: Horizontal Scrub Preview — clean floating numbers only (no background card/shadow)
+    if (ui.showSeekPreviewHud && !ui.showVolumeHud && !ui.showBrightnessHud) {
+        val textOutline = Shadow(
+            color = Color.Black.copy(alpha = 0.85f),
+            offset = Offset(0f, 1.5f),
+            blurRadius = 6f
+        )
+        Column(
+            modifier = Modifier.align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 28.dp, vertical = 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(
-                    imageVector = if (ui.seekPreviewDeltaMs >= 0) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
-                    contentDescription = null,
-                    tint = playerSheetAccent(),
-                    modifier = Modifier.size(36.dp)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "${if (ui.seekPreviewDeltaMs >= 0) "+" else ""}${ui.seekPreviewDeltaMs / 1000}s",
-                    style = MaterialTheme.typography.headlineSmall,
+            Text(
+                text = formatDuration(ui.seekPreviewTargetMs),
+                style = TextStyle(
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    shadow = textOutline
+                ),
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                text = "[ ${if (ui.seekPreviewDeltaMs >= 0) "+" else ""}${ui.seekPreviewDeltaMs / 1000}s ]",
+                style = TextStyle(
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "${formatDuration(ui.seekPreviewTargetMs)} / ${formatDuration(durationMs)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.8f)
-                )
-            }
+                    color = playerSheetAccent(),
+                    shadow = textOutline
+                ),
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 
-    // Gesture 4 HUD: Double-Tap Circular Arc Seek Ripple or Compact Skip Pill
-    if (ui.doubleTapRippleSide != null) {
+    // Gesture 4 HUD: Double-Tap Circular Arc Seek Ripple or Compact Skip Pill (Classic HUD only; Glass HUD draws its own single overlay)
+    if (!isGlassHudActive && ui.doubleTapRippleSide != null) {
         if (showSeekRipple) {
             DoubleTapSeekArcOverlay(
                 side = ui.doubleTapRippleSide!!,
@@ -1207,7 +1292,7 @@ internal fun BoxScope.VideoPlayerGestureAndFeedbackLayer(
     ) {
         GlowingCircularBufferIndicator(
             accentColor = playerSheetAccent(),
-            text = "BUFFERING..."
+            text = "Buffering"
         )
     }
 

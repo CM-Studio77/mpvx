@@ -606,11 +606,21 @@ internal fun AboutAndSystemDetailScreen(
         }
 
         item {
+            val devicePairs = remember(sysInfo) {
+                sysInfo.filter { (k, _) ->
+                    k.contains("Device", true) || k.contains("Model", true) ||
+                        k.contains("Manufacturer", true) || k.contains("Board", true) ||
+                        k.contains("ABI", true) || k.contains("Hardware", true)
+                }
+            }
+            val systemPairs = remember(sysInfo) {
+                sysInfo.filterNot { it in devicePairs }
+            }
             SettingsCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.DeveloperBoard, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text("System Specifications", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("Device Info & System Info", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     }
                     IconButton(onClick = {
                         val diag = buildString {
@@ -618,12 +628,18 @@ internal fun AboutAndSystemDetailScreen(
                             sysInfo.forEach { (k, v) -> appendLine("$k: $v") }
                         }
                         copyTextToClipboard(context, "MPVX System Specs", diag)
-                        Toast.makeText(context, "System diagnostics copied", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Device & System diagnostics copied", Toast.LENGTH_SHORT).show()
                     }) {
                         Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Specs", modifier = Modifier.size(18.dp))
                     }
                 }
-                sysInfo.forEach { (label, valText) ->
+                if (devicePairs.isNotEmpty()) {
+                    Text("Device Info", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                    devicePairs.forEach { (label, valText) -> SpecInfoRow(label, valText) }
+                    HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                }
+                Text("System Info", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                systemPairs.forEach { (label, valText) ->
                     SpecInfoRow(label, valText)
                 }
             }

@@ -121,6 +121,7 @@ import com.cmstudio.player.engine.ExoVideoFilterEffects
 import com.cmstudio.player.engine.MpvBackendOptions
 import com.cmstudio.player.engine.MpvEngineController
 import com.cmstudio.player.engine.MpvPlayerMedia3Adapter
+import com.cmstudio.player.engine.MpvLiveStatsSnapshot
 import com.cmstudio.player.engine.MpvRuntimeSnapshot
 import com.cmstudio.player.engine.BufferingDebouncePolicy
 import com.cmstudio.player.engine.NativeRecoveryDecision
@@ -242,6 +243,8 @@ class ModernPlayerActivity : ComponentActivity() {
     private var activeDecoderNameState by mutableStateOf("")
     private var detectedFpsState by mutableFloatStateOf(24f)
     private var droppedFramesTotalState by mutableIntStateOf(0)
+    private var detectedBitDepthState by mutableIntStateOf(0)
+    private var liveStatsState by mutableStateOf(MpvLiveStatsSnapshot())
     private var hdrFormatTextState by mutableStateOf("SDR")
     private var bitrateTextState by mutableStateOf("")
     private var codecNameState by mutableStateOf("Media3")
@@ -257,9 +260,11 @@ class ModernPlayerActivity : ComponentActivity() {
     private var panOffsetXState by mutableFloatStateOf(0f)
     private var panOffsetYState by mutableFloatStateOf(0f)
     private var currentAspectRatioMode by mutableStateOf("Fit")
+    private var autoCropActiveState by mutableStateOf(false)
     private var isMirroredState by mutableStateOf(false)
     private var isFlippedVerticalState by mutableStateOf(false)
     private var ambientColorArgbState by mutableLongStateOf(0L)
+    private var brightnessBoostAlphaState by mutableFloatStateOf(0f)
 
     private var abLoopStartMsState by mutableLongStateOf(-1L)
     private var abLoopEndMsState by mutableLongStateOf(-1L)
@@ -267,6 +272,7 @@ class ModernPlayerActivity : ComponentActivity() {
 
     private var videoTrackOptionsState by mutableStateOf<List<PlayerTrackOption>>(emptyList())
     private var audioTrackOptionsState by mutableStateOf<List<PlayerTrackOption>>(emptyList())
+    private var liveExoTracksState by mutableStateOf<Tracks?>(null)
     private var subtitleTrackOptionsState by mutableStateOf<List<PlayerTrackOption>>(emptyList())
     private var subtitlesDisabledState by mutableStateOf(true)
     private var addedSubtitles by mutableStateOf<List<MediaItem.SubtitleConfiguration>>(emptyList())
@@ -443,6 +449,7 @@ class ModernPlayerActivity : ComponentActivity() {
         audioChannelModeAtomic.set(AppSettings.audioChannelMode.value)
         currentSpeedState = AppSettings.defaultSpeed.value.coerceIn(0.25f, 4.0f)
         currentAspectRatioMode = AppSettings.defaultAspectRatio.value
+        zoomScaleState = if (AppSettings.rememberPinchZoom.value) AppSettings.savedPinchZoomScale.value.coerceIn(0.5f, 4.0f) else 1.0f
 
         parseAndLoadIntent(intent, rebuildPlayer = false)
         mpvMedia3Adapter = MpvPlayerMedia3Adapter(
@@ -466,9 +473,10 @@ class ModernPlayerActivity : ComponentActivity() {
             AppSettings.audioBoost.value.toFloat()
         }
         val initialBright = if (AppSettings.rememberBrightness.value) {
-            AppSettings.savedPlayerBrightness.value.coerceIn(0.01f, 1.0f).also { b ->
+            AppSettings.savedPlayerBrightness.value.coerceIn(0.01f, 2.0f).also { b ->
+                brightnessBoostAlphaState = if (b > 1.0f) ((b - 1.0f) * 0.20f).coerceIn(0f, 0.20f) else 0f
                 val lp = window.attributes
-                lp.screenBrightness = b
+                lp.screenBrightness = b.coerceIn(0.01f, 1.0f)
                 window.attributes = lp
             }
         } else {
@@ -496,6 +504,7 @@ class ModernPlayerActivity : ComponentActivity() {
             val videoSurfaceType by AppSettings.videoSurfaceType.collectAsState()
             val keepScreenOn by AppSettings.keepScreenOn.collectAsState()
             val smoothMotionEnabled by AppSettings.smoothMotion120fps.collectAsState()
+            val autoHdrBrightnessBoost by AppSettings.autoHdrBrightnessBoost.collectAsState()
             val targetFps by AppSettings.targetFps.collectAsState()
             val repeatModeSetting by AppSettings.playerRepeatMode.collectAsState()
             val defaultEngineSetting by AppSettings.defaultEngine.collectAsState()
@@ -922,9 +931,14 @@ class ModernPlayerActivity : ComponentActivity() {
                         resolutionTextState = "${dispW}x${dispH}"
                     }
                     codecNameState = mpvSnap.codecName.ifBlank { "MPV" }
-                    activeDecoderNameState = mpvSnap.hwdecCurrent.ifBlank { mpvSnap.voName }
+                    activeDecoderNameState = mpvSnap.hwdecCurrent.trim().let { if (it.isBlank() || it.equals("no", ignoreCase = true)) "Software (${mpvSnap.voName.ifBlank { "gpu" }})" else it }
                     isHwDecoderState = mpvSnap.hwdecCurrent.isNotBlank() && !mpvSnap.hwdecCurrent.equals("no", ignoreCase = true)
+                    if (mpvSnap.detectedFps > 1f && kotlin.math.abs(detectedFpsState - mpvSnap.detectedFps) > 0.05f) {
+                        applyRefreshRateHint(mpvSnap.detectedFps, smoothMotionEnabled)
+                    }
                     detectedFpsState = mpvSnap.detectedFps
+                    detectedBitDepthState = mpvSnap.stats.bitDepth
+                    liveStatsState = mpvSnap.stats
                     hdrFormatTextState = mpvSnap.hdrLabel
                     bitrateTextState = if (mpvSnap.bitrateBps > 0L) {
                         String.format(Locale.US, "%.1f Mbps", mpvSnap.bitrateBps / 1_000_000f)
@@ -948,6 +962,88 @@ class ModernPlayerActivity : ComponentActivity() {
                     }
                     updateSecondarySubAndAbLoop(mpvSnap.positionMs)
                     mpvMedia3Adapter?.notifyStateChanged()
+                }
+            }
+
+            val activeStatsPageSetting by AppSettings.statsOverlayPage.collectAsState()
+            LaunchedEffect(activeEngineMode, exoPlayer, activeStatsPageSetting) {
+                val statsActive = activeStatsPageSetting in 1..5
+                if (activeEngineMode == PlaybackEngineMode.MPV) {
+                    MpvEngineController.setStatsCollectionEnabled(statsActive)
+                    return@LaunchedEffect
+                }
+                MpvEngineController.setStatsCollectionEnabled(false)
+                while (activeEngineMode == PlaybackEngineMode.NATIVE && statsActive) {
+                    val p = exoPlayer
+                    if (p != null) {
+                        val counters = p.videoDecoderCounters
+                        val vfFps = p.videoFormat?.frameRate?.takeIf { it > 1f } ?: detectedFpsState
+                        val dispHz = runCatching {
+                            @Suppress("DEPRECATION")
+                            windowManager.defaultDisplay?.refreshRate
+                        }.getOrNull()?.takeIf { it > 1f } ?: 60f
+                        val avgFrameUs = counters?.let { c ->
+                            val cnt = c.videoFrameProcessingOffsetCount
+                            if (cnt > 0) c.totalVideoFrameProcessingOffsetUs / cnt else 0L
+                        } ?: 0L
+                        val cacheSec = ((p.totalBufferedDuration).coerceAtLeast(0L) / 1000f)
+                        val sr = p.audioFormat?.sampleRate?.takeIf { it > 0 } ?: 0
+                        liveStatsState = MpvLiveStatsSnapshot(
+                            displayFps = dispHz,
+                            estimatedVfFps = vfFps,
+                            voDroppedFrames = droppedFramesTotalState.toLong(),
+                            decoderDroppedFrames = counters?.droppedBufferCount?.toLong() ?: 0L,
+                            freshPassAvgUs = avgFrameUs,
+                            freshPassPeakUs = avgFrameUs,
+                            cacheSeconds = cacheSec,
+                            bitDepth = detectedBitDepthState,
+                            aoName = "AudioTrack",
+                            audioSampleRateHz = sr
+                        )
+                    }
+                    delay(1000L)
+                }
+            }
+
+            var preHdrBrightness by remember { mutableStateOf<Float?>(null) }
+            LaunchedEffect(autoHdrBrightnessBoost, hdrFormatTextState) {
+                val isHdr = hdrFormatTextState != "SDR" && hdrFormatTextState.isNotBlank()
+                if (autoHdrBrightnessBoost && isHdr) {
+                    val lp = window.attributes
+                    if (preHdrBrightness == null) {
+                        preHdrBrightness = if (lp.screenBrightness in 0.01f..1.0f) lp.screenBrightness else 0.7f
+                    }
+                    val lifted = kotlin.math.max(lp.screenBrightness.takeIf { it > 0f } ?: 0.7f, 0.92f)
+                    if (kotlin.math.abs(lp.screenBrightness - lifted) > 0.02f) {
+                        lp.screenBrightness = lifted
+                        window.attributes = lp
+                    }
+                } else {
+                    val restore = preHdrBrightness
+                    if (restore != null) {
+                        val lp = window.attributes
+                        lp.screenBrightness = restore.coerceIn(0.01f, 1.0f)
+                        window.attributes = lp
+                        preHdrBrightness = null
+                    }
+                }
+            }
+
+            LaunchedEffect(currentUriState, isPlayingState) {
+                val uriStr = currentUriState?.toString().orEmpty()
+                if (!uriStr.startsWith("http://", true) && !uriStr.startsWith("https://", true)) {
+                    return@LaunchedEffect
+                }
+                while (true) {
+                    com.cmstudio.player.ui.servers.MediaServerPlaybackSync.syncProgressIfApplicable(
+                        uriString = uriStr,
+                        positionMs = currentPositionMsState,
+                        durationMs = durationMsState,
+                        isPaused = !isPlayingState,
+                        finished = false
+                    )
+                    if (!isPlayingState) break
+                    delay(15_000L)
                 }
             }
 
@@ -1273,6 +1369,7 @@ class ModernPlayerActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize()
                     )
 
+                    if (brightnessBoostAlphaState > 0.005f) { Box(modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.White.copy(alpha = brightnessBoostAlphaState))) }
                     val rawStreamBuffering = if (activeEngineMode == PlaybackEngineMode.MPV) {
                         val remoteLoading = !mpvSnap.isFileLoaded &&
                             activePlaybackError == null &&
@@ -1298,9 +1395,11 @@ class ModernPlayerActivity : ComponentActivity() {
                         isBuffering = isSwitchingEngineState ||
                             resolvingYtdlpForUri != null ||
                             debouncedStreamBuffering,
-                        currentPositionMs = currentPositionMsState,
+
+                        currentPositionMs = 0L,
                         durationMs = durationMsState,
-                        bufferedPositionMs = bufferedPositionMsState,
+
+                        bufferedPositionMs = 0L,
                         progressState = playerProgressState,
                         isHwDecoder = isHwDecoderState,
                         decoderPriority = decoderPriority,
@@ -1325,6 +1424,8 @@ class ModernPlayerActivity : ComponentActivity() {
                         targetFps = targetFps,
                         detectedFps = detectedFpsState,
                         droppedFrames = droppedFramesTotalState,
+                        detectedBitDepth = detectedBitDepthState,
+                        liveStats = liveStatsState,
                         hdrFormatText = hdrFormatTextState,
                         bitrateText = bitrateTextState,
                         initialSheet = initialSheetArg,
@@ -1360,6 +1461,7 @@ class ModernPlayerActivity : ComponentActivity() {
                         },
                         videoTrackOptions = videoTrackOptionsState,
                         audioTrackOptions = audioTrackOptionsState,
+                        liveExoTracks = liveExoTracksState,
                         subtitleTrackOptions = subtitleTrackOptionsState,
                         subtitlesDisabled = subtitlesDisabledState,
                         chapters = chaptersState,
@@ -1578,20 +1680,26 @@ class ModernPlayerActivity : ComponentActivity() {
                         },
                         onAspectRatioChange = { mode ->
                             currentAspectRatioMode = mode
+                    
                             zoomScaleState = 1.0f
+                            if (AppSettings.rememberPinchZoom.value) AppSettings.setSavedPinchZoomScale(1.0f)
+
                             panOffsetXState = 0f
                             panOffsetYState = 0f
                             currentUriState?.let { u -> AppSettings.setVideoAspectOverride(u.toString(), mode) }
                         },
                         onZoomPanChange = { scale, panX, panY ->
-                            zoomScaleState = scale.coerceIn(0.5f, 4.0f)
+
+                            val clampedZoom = scale.coerceIn(0.5f, 4.0f)
+                            zoomScaleState = clampedZoom
+                            if (AppSettings.rememberPinchZoom.value) AppSettings.setSavedPinchZoomScale(clampedZoom)
                             panOffsetXState = panX
                             panOffsetYState = panY
                         },
                         onBrightnessChange = { brightness ->
-                            val clamped = brightness.coerceIn(0.01f, 1.0f)
+                            val clamped = brightness.coerceIn(0.01f, 2.0f)
                             val params = window.attributes
-                            params.screenBrightness = clamped
+                            params.screenBrightness = clamped.coerceIn(0.01f, 1.0f); brightnessBoostAlphaState = if (clamped > 1.0f) ((clamped - 1.0f) * 0.20f).coerceIn(0f, 0.20f) else 0f
                             window.attributes = params
                             if (AppSettings.rememberBrightness.value) {
                                 AppSettings.setSavedPlayerBrightness(clamped)
@@ -1602,6 +1710,15 @@ class ModernPlayerActivity : ComponentActivity() {
                         onDownloadStream = { triggerCurrentStreamDownload() },
                         onRetryPlayback = { rebuildAndPrepareAtCurrentPos() },
                         onSwitchToSoftwareAndRetry = { switchDecoderPriorityAndRebuild("SW_PREFER") },
+                        autoCropActive = autoCropActiveState,
+                        onAutoCropClick = { toggleAutoCrop() },
+                        onRunCustomButton = { btn ->
+                            if (activeEngineMode == PlaybackEngineMode.MPV) {
+                                MpvEngineController.executeCustomButtonCommand(btn.title, btn.commandText)
+                            } else {
+                                Toast.makeText(this@ModernPlayerActivity, "${btn.title}: MPV command active in libmpv mode", Toast.LENGTH_SHORT).show()
+                            }
+                        },
                         onPipClick = { enterPiPMode() },
                         onBackClick = {
                             if (AppSettings.videoMiniPlayerEnabled.value &&
@@ -1783,7 +1900,8 @@ class ModernPlayerActivity : ComponentActivity() {
         abLoopActiveState = false
         abLoopStartMsState = -1L
         abLoopEndMsState = -1L
-        zoomScaleState = 1.0f
+
+        zoomScaleState = if (AppSettings.rememberPinchZoom.value) AppSettings.savedPinchZoomScale.value.coerceIn(0.5f, 4.0f) else 1.0f
         panOffsetXState = 0f
         panOffsetYState = 0f
         droppedFramesTotalState = 0
@@ -1992,6 +2110,7 @@ class ModernPlayerActivity : ComponentActivity() {
         } else {
             perVideoEngineOverride = requested
             if (!uriStr.isNullOrBlank()) AppSettings.setVideoEngineOverride(uriStr, requested)
+            AppSettings.setDefaultEngine(requested.id)
         }
         val effective = resolveEffectiveEngineForCurrentMedia()
         if (effective == activeEngineMode && activePlaybackError == null) {
@@ -2129,7 +2248,8 @@ class ModernPlayerActivity : ComponentActivity() {
             // SurfaceHolder callback. MpvEngineController.loadMedia() safely defers the
             // native `loadfile` until the surface is attached, so this guarantees playback
             // even when the surface arrives late (slow layout, engine switch, rotation).
-            if (!loadedMpvInitial) {
+
+            if (!loadedMpvInitial && !resolvingIntentMedia) {
                 loadedMpvInitial = true
                 loadCurrentMediaIntoMpv(
                     ctx = container.context,
@@ -2199,6 +2319,7 @@ class ModernPlayerActivity : ComponentActivity() {
 
     private fun loadCurrentMediaIntoMpv(ctx: Context, resumePosMs: Long, autoPlay: Boolean) {
         if (resolvingIntentMedia) return
+        loadedMpvInitial = true
         val targetUri = currentUriState ?: return
         activePlaybackError = null
         activePlaybackErrorDetails = null
@@ -2344,7 +2465,13 @@ class ModernPlayerActivity : ComponentActivity() {
         )
         // HDR / Dolby Vision streams can reject the GL effect pipeline on some
         // devices; fall back to an unfiltered picture instead of breaking playback.
-        runCatching { target.setVideoEffects(effects) }
+
+        runCatching {
+            target.setVideoEffects(effects)
+            if (!target.isPlaying && target.playbackState == Player.STATE_READY) {
+                target.seekTo(target.currentPosition)
+            }
+        }
             .onFailure { error ->
                 PlaybackDiagnosticsLog.warn(
                     engine = "EXO",
@@ -2552,6 +2679,18 @@ class ModernPlayerActivity : ComponentActivity() {
             override fun onPlayerError(error: PlaybackException) {
                 isNativeBufferingState = false
                 if (activeEngineMode != PlaybackEngineMode.NATIVE || isDestroyed) return
+                if (error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED) {
+                    PlaybackDiagnosticsLog.warn(
+                        engine = "EXO",
+                        category = "VIDEO_FILTERS",
+                        message = "VideoFrameProcessingException (${error.localizedMessage}); clearing effects and retrying"
+                    )
+                    runCatching { player.setVideoEffects(emptyList()) }
+                    AppSettings.resetVideoFilters()
+                    val pos = player.currentPosition.coerceAtLeast(0L)
+                    prepareCurrentMediaOnPlayer(player, pos, autoPlay = player.playWhenReady)
+                    return
+                }
                 val failedUriStr = currentUriState?.toString().orEmpty()
                 val causeNames = PlaybackEngineRecoveryPolicy.collectCauseChainNames(error)
                 val decision = PlaybackEngineRecoveryPolicy.classifyNativeError(
@@ -2705,6 +2844,7 @@ class ModernPlayerActivity : ComponentActivity() {
                 val audioList = collectTrackOptions(tracks, C.TRACK_TYPE_AUDIO)
                 val subList = collectTrackOptions(tracks, C.TRACK_TYPE_TEXT)
                 audioTrackOptionsState = audioList
+                liveExoTracksState = tracks
                 subtitleTrackOptionsState = subList
                 subtitlesDisabledState = subList.none { it.selected }
                 if (subtitlesDisabledState) activePrimaryCueTextState = ""
@@ -2805,6 +2945,17 @@ class ModernPlayerActivity : ComponentActivity() {
                 bitrateTextState = if (format.bitrate > 0) {
                     String.format(Locale.US, "%.1f Mbps", format.bitrate / 1_000_000f)
                 } else ""
+                val fmtLumaBits = format.colorInfo?.lumaBitdepth ?: Format.NO_VALUE
+                val codecsLower = format.codecs?.lowercase(Locale.US).orEmpty()
+                detectedBitDepthState = when {
+                    fmtLumaBits > 0 && fmtLumaBits != Format.NO_VALUE -> fmtLumaBits
+                    "hvc1.2" in codecsLower || "hev1.2" in codecsLower || "main10" in codecsLower ||
+                        "av01.0.08" in codecsLower || "av01.0.09" in codecsLower ||
+                        "vp09.02" in codecsLower || "vp9.2" in codecsLower -> 10
+                    format.colorInfo?.colorTransfer == C.COLOR_TRANSFER_ST2084 ||
+                        format.colorInfo?.colorTransfer == C.COLOR_TRANSFER_HLG -> 10
+                    else -> 8
+                }
             }
 
             override fun onAudioInputFormatChanged(
@@ -3025,6 +3176,9 @@ class ModernPlayerActivity : ComponentActivity() {
             currentSpeedState = queueFolderProf.speed
         }
         currentAspectRatioMode = AppSettings.getVideoAspectOverride(nextUri.toString()) ?: AppSettings.defaultAspectRatio.value
+        zoomScaleState = if (AppSettings.rememberPinchZoom.value) AppSettings.savedPinchZoomScale.value.coerceIn(0.5f, 4.0f) else 1.0f
+        panOffsetXState = 0f
+        panOffsetYState = 0f
 
         intentIoJob?.cancel()
         val prepGen = ++mediaPrepGeneration
@@ -3819,6 +3973,72 @@ class ModernPlayerActivity : ComponentActivity() {
         }
     }
 
+    private fun toggleAutoCrop() {
+        if (autoCropActiveState) {
+            autoCropActiveState = false
+            MpvEngineController.setVideoCrop("")
+            zoomScaleState = 1.0f
+            panOffsetXState = 0f
+            panOffsetYState = 0f
+            Toast.makeText(this, "Auto-Crop cleared", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val uri = currentUriState ?: return
+        lifecycleScope.launch {
+            val detected = withContext(Dispatchers.IO) {
+                val samples = mutableListOf<com.cmstudio.player.player.AutoCropEdges>()
+                val mpvBmp = if (activeEngineMode == PlaybackEngineMode.MPV) {
+                    runCatching { MpvEngineController.grabFrameBitmap() }.getOrNull()
+                } else null
+                if (mpvBmp != null) {
+                    com.cmstudio.player.player.AutoCropAnalyzer.analyzeFrame(mpvBmp)?.let { samples += it }
+                    mpvBmp.recycle()
+                }
+                if (samples.isEmpty()) {
+                    val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
+                    if (scheme != "http" && scheme != "https" && scheme != "rtsp" && scheme != "rtmp") {
+                        val retriever = MediaMetadataRetriever()
+                        try {
+                            retriever.setDataSource(applicationContext, uri)
+                            val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                            val probeFracs = listOf(0.18f, 0.45f, 0.72f)
+                            probeFracs.forEach { frac ->
+                                val timeUs = ((durMs * frac).toLong() * 1000L).coerceAtLeast(0L)
+                                val frame = runCatching {
+                                    retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                }.getOrNull()
+                                if (frame != null) {
+                                    com.cmstudio.player.player.AutoCropAnalyzer.analyzeFrame(frame)?.let { samples += it }
+                                    frame.recycle()
+                                }
+                            }
+                        } catch (_: Throwable) {
+                        } finally {
+                            runCatching { retriever.release() }
+                        }
+                    }
+                }
+                if (samples.size >= 3) {
+                    com.cmstudio.player.player.AutoCropAnalyzer.combine(samples)
+                } else {
+                    samples.firstOrNull { it.hasCrop }
+                }
+            }
+            if (detected == null || !detected.hasCrop) {
+                Toast.makeText(this@ModernPlayerActivity, "No black bars detected on current video", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            autoCropActiveState = true
+            if (activeEngineMode == PlaybackEngineMode.MPV && videoWidthPx > 0 && videoHeightPx > 0) {
+                val spec = com.cmstudio.player.player.AutoCropAnalyzer.formatMpvVideoCrop(detected, videoWidthPx, videoHeightPx)
+                if (spec.isNotBlank()) MpvEngineController.setVideoCrop(spec)
+            } else {
+                zoomScaleState = com.cmstudio.player.player.AutoCropAnalyzer.computeNormalizedZoom(detected)
+            }
+            Toast.makeText(this@ModernPlayerActivity, "Auto-Crop: ${detected.toDisplaySummary()}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun captureLosslessScreenshot() {
         val includeSubs = AppSettings.includeSubtitlesInScreenshot.value
         val captureMpvGrabAsync: () -> Unit = {
@@ -4429,4 +4649,5 @@ private fun MpvRuntimeSnapshot.uiDiffersFrom(previous: MpvRuntimeSnapshot): Bool
         activeSecondarySid != previous.activeSecondarySid ||
         videoAspect != previous.videoAspect ||
         mediaTitle != previous.mediaTitle ||
-        lastError != previous.lastError
+        lastError != previous.lastError ||
+        stats != previous.stats

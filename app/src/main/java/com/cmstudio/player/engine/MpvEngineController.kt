@@ -28,12 +28,57 @@ import java.io.FileOutputStream
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+
+data class MpvAudioTrackMeta(
+    val id: Int,
+    val title: String = "",
+    val language: String = "",
+    val codec: String = "",
+    val channelCount: Int = 0,
+    val channelLayout: String = "",
+    val sampleRateHz: Int = 0,
+    val bitrateBps: Long = 0L,
+    val isDefault: Boolean = false,
+    val isSelected: Boolean = false
+)
+
+data class MpvLiveStatsSnapshot(
+    val displayFps: Float = 0f,
+    val estimatedVfFps: Float = 0f,
+    val avSyncMs: Float = 0f,
+    val voDroppedFrames: Long = 0L,
+    val decoderDroppedFrames: Long = 0L,
+    val mistimedFrames: Long = 0L,
+    val delayedFrames: Long = 0L,
+    val vsyncJitter: Double = 0.0,
+    val freshPassAvgUs: Long = 0L,
+    val freshPassPeakUs: Long = 0L,
+    val redrawPassAvgUs: Long = 0L,
+    val redrawPassPeakUs: Long = 0L,
+    val passNames: List<String> = emptyList(),
+    val cacheBytes: Long = 0L,
+    val cacheSeconds: Float = 0f,
+    val pixelFormat: String = "",
+    val bitDepth: Int = 0,
+    val aoName: String = "",
+    val audioSampleRateHz: Int = 0,
+    val audioFormatName: String = ""
+)
+
+data class VoPassesParseResult(
+    val freshAvgUs: Long = 0L,
+    val freshPeakUs: Long = 0L,
+    val redrawAvgUs: Long = 0L,
+    val redrawPeakUs: Long = 0L,
+    val passNames: List<String> = emptyList()
+)
 
 data class MpvRuntimeSnapshot(
     val initialized: Boolean = false,
@@ -63,7 +108,9 @@ data class MpvRuntimeSnapshot(
     val activeSecondarySid: Int = 0,
     val videoAspect: Double = 0.0,
     val mediaTitle: String = "",
-    val lastError: String? = null
+    val lastError: String? = null,
+    val audioTrackDetails: List<MpvAudioTrackMeta> = emptyList(),
+    val stats: MpvLiveStatsSnapshot = MpvLiveStatsSnapshot()
 )
 
 /**
@@ -71,7 +118,7 @@ data class MpvRuntimeSnapshot(
  * Manages native initialization, Vulkan -> OpenGL fallback, surface attach/detach without tearing down
  * playback on rotation, FD URI resolution (`fd://`), track selection, dual subtitles, shaders, and audio DSP.
  */
-object MpvEngineController : MPVLib.EventObserver {
+object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
 
     private const val TAG = "MpvEngineController"
     private val nativeLock = ReentrantLock(true)
@@ -113,7 +160,13 @@ object MpvEngineController : MPVLib.EventObserver {
     @Volatile
     private var observerRegistered = false
     @Volatile
+    private var logObserverRegistered = false
+    @Volatile
     private var activeSurface: Surface? = null
+    @Volatile
+    private var nativeSurfaceAttached = false
+    @Volatile
+    private var lastNativeLogError: String? = null
     @Volatile
     private var suspendedVideoTrackId: Int = -1
     @Volatile
@@ -136,6 +189,10 @@ object MpvEngineController : MPVLib.EventObserver {
     private var endCallback: (() -> Unit)? = null
     @Volatile
     private var currentMediaIsRemote: Boolean = false
+    @Volatile
+    private var statsCollectionEnabled: Boolean = false
+    @Volatile
+    private var statsPollingFuture: ScheduledFuture<*>? = null
 
     private data class PreparedInitEnv(
         val configDir: File,
@@ -156,7 +213,13 @@ object MpvEngineController : MPVLib.EventObserver {
             codecPreference = AppSettings.ytdlCodecPreference.value,
             cookiesPath = AppSettings.ytdlCookiesPath.value,
             userAgent = AppSettings.ytdlCustomUserAgent.value,
-            referer = AppSettings.ytdlCustomReferer.value
+            referer = AppSettings.ytdlCustomReferer.value,
+            preferHdr = AppSettings.ytdlPreferHdr.value,
+            writeSubs = AppSettings.ytdlWriteSubs.value,
+            writeAutoSubs = AppSettings.ytdlWriteAutoSubs.value,
+            geoBypass = AppSettings.ytdlGeoBypass.value,
+            allowPlaylist = AppSettings.ytdlAllowPlaylist.value,
+            proxyUrl = AppSettings.ytdlProxyUrl.value
         )
         return PreparedInitEnv(configDir, cacheDir, shaderDir, ytdlOpts)
     }
@@ -182,7 +245,13 @@ object MpvEngineController : MPVLib.EventObserver {
 
     private fun initLocked(ctx: Context, config: EngineRenderConfig, env: PreparedInitEnv): Boolean {
         val (configDir, cacheDir, shaderDir, ytdlOpts) = env
-        val (vo, gpuApi, gpuContext) = MpvBackendOptions.resolveVideoBackend(config)
+        val deviceVulkanOk = VulkanCapabilities.isDeviceSupported(ctx)
+        val effectiveConfig = if (config.useVulkan && !deviceVulkanOk) {
+            config.copy(useVulkan = false, forceOpenGlFallback = true)
+        } else {
+            config
+        }
+        val (vo, gpuApi, gpuContext) = MpvBackendOptions.resolveVideoBackend(effectiveConfig)
         activeVoInUse = vo
 
         return try {
@@ -249,13 +318,25 @@ object MpvEngineController : MPVLib.EventObserver {
             MPVLib.setOptionString("idle", "yes")
 
             if (AppSettings.mpvConfEnabled.value) {
+                val paused = AppSettings.mpvConfPausedGroups.value
                 val parsed = MpvConfManager.validateAndParse(AppSettings.mpvConfText.value)
-                parsed.validEntries.forEach { entry ->
-                    runCatching { MPVLib.setOptionString(entry.key, entry.value) }
-                }
+                parsed.validEntries
+                    .filter { MpvConfManager.isEntryAllowed(it.key, paused) }
+                    .forEach { entry ->
+                        runCatching { MPVLib.setOptionString(entry.key, entry.value) }
+                    }
             }
 
             MPVLib.init()
+
+            val stagedScripts = MpvLuaScriptManager.syncEnabledScripts(
+                ctx,
+                scriptsEnabled = AppSettings.enableLuaScripts.value,
+                enabledSet = AppSettings.enabledLuaScripts.value
+            )
+            stagedScripts.forEach { scriptPath ->
+                runCatching { MPVLib.command("load-script", scriptPath) }
+            }
 
             MPVLib.setOptionString(
                 "msg-level",
@@ -266,6 +347,10 @@ object MpvEngineController : MPVLib.EventObserver {
             if (!observerRegistered) {
                 MPVLib.addObserver(this)
                 observerRegistered = true
+            }
+            if (!logObserverRegistered) {
+                MPVLib.addLogObserver(this)
+                logObserverRegistered = true
             }
             observeCoreProperties()
             isInitialized = true
@@ -292,6 +377,10 @@ object MpvEngineController : MPVLib.EventObserver {
                 runCatching { MPVLib.removeObserver(this) }
                 observerRegistered = false
             }
+            if (logObserverRegistered) {
+                runCatching { MPVLib.removeLogObserver(this) }
+                logObserverRegistered = false
+            }
             runCatching { MPVLib.destroy() }
             isInitialized = false
             // Automatic Safe OpenGL & HWDEC fallback if MPV init fails
@@ -317,7 +406,7 @@ object MpvEngineController : MPVLib.EventObserver {
         val boolProps = listOf("pause", "paused-for-cache", "core-idle", "seeking", "eof-reached")
         val longProps = listOf("video-params/w", "video-params/h", "video-params/rotate", "chapter", "aid", "sid", "secondary-sid")
         val doubleProps = listOf("time-pos", "duration", "demuxer-cache-duration", "container-fps", "video-bitrate", "video-params/aspect")
-        val strProps = listOf("video-codec", "hwdec-current", "video-params/gamma", "video-params/primaries", "sub-text", "media-title")
+        val strProps = listOf("video-codec", "hwdec-current", "video-params/gamma", "video-params/primaries", "video-params/pixelformat", "sub-text", "media-title")
         val nodeProps = listOf("track-list", "chapter-list")
 
         boolProps.forEach { MPVLib.observeProperty(it, MPVLib.MpvFormat.MPV_FORMAT_FLAG) }
@@ -402,6 +491,7 @@ object MpvEngineController : MPVLib.EventObserver {
         if (isMainThread()) {
             if (!isInitialized || !nativeLock.tryLock()) {
                 activeSurface = surface
+                nativeSurfaceAttached = false
                 val appCtx = context?.applicationContext
                 engineExecutor.execute {
                     if (activeSurface === surface && surface.isValid) {
@@ -414,11 +504,14 @@ object MpvEngineController : MPVLib.EventObserver {
             nativeLock.lock()
         }
         try {
-            if (activeSurface != null && activeSurface !== surface) {
+            if (activeSurface != null && activeSurface !== surface && nativeSurfaceAttached) {
                 detachSurface()
             }
             activeSurface = surface
-            if (!surface.isValid) return
+            if (!surface.isValid) {
+                nativeSurfaceAttached = false
+                return
+            }
             if (!isInitialized) {
                 val ctx = (context ?: appContext)?.applicationContext
                 if (ctx != null) {
@@ -428,6 +521,7 @@ object MpvEngineController : MPVLib.EventObserver {
                 if (!isInitialized) return
             }
             MPVLib.attachSurface(surface)
+            nativeSurfaceAttached = true
             if (width > 0 && height > 0) {
                 MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
             }
@@ -459,7 +553,7 @@ object MpvEngineController : MPVLib.EventObserver {
         }
     }
 
-    fun isSurfaceAttached(): Boolean = activeSurface?.isValid == true
+    fun isSurfaceAttached(): Boolean = nativeSurfaceAttached && activeSurface?.isValid == true
     fun getActiveSurface(): Surface? = activeSurface
 
     fun resizeSurface(width: Int, height: Int) {
@@ -488,6 +582,7 @@ object MpvEngineController : MPVLib.EventObserver {
                     MPVLib.detachSurface()
                 }
             }
+            nativeSurfaceAttached = false
             activeSurface = null
         }
     }
@@ -535,7 +630,13 @@ object MpvEngineController : MPVLib.EventObserver {
             codecPreference = AppSettings.ytdlCodecPreference.value,
             cookiesPath = AppSettings.ytdlCookiesPath.value,
             userAgent = AppSettings.ytdlCustomUserAgent.value,
-            referer = AppSettings.ytdlCustomReferer.value
+            referer = AppSettings.ytdlCustomReferer.value,
+            preferHdr = AppSettings.ytdlPreferHdr.value,
+            writeSubs = AppSettings.ytdlWriteSubs.value,
+            writeAutoSubs = AppSettings.ytdlWriteAutoSubs.value,
+            geoBypass = AppSettings.ytdlGeoBypass.value,
+            allowPlaylist = AppSettings.ytdlAllowPlaylist.value,
+            proxyUrl = AppSettings.ytdlProxyUrl.value
         )
         nativeLock.withLock {
             if (!isInitialized) {
@@ -586,6 +687,7 @@ object MpvEngineController : MPVLib.EventObserver {
             pendingInitialSubtitles = resolvedSubs
             pendingInitialAudioUris = resolvedAudio
 
+            lastNativeLogError = null
             _snapshot.update { it.copy(
                 isFileLoaded = false,
                 isBuffering = isRemoteLoad && autoPlay,
@@ -607,18 +709,18 @@ object MpvEngineController : MPVLib.EventObserver {
                     MPVLib.setPropertyString("vid", "auto")
                     MPVLib.setPropertyString("vo", activeVoInUse)
                     MPVLib.setPropertyString("force-window", "yes")
-                    val pauseOpt = if (autoPlay) "no" else "yes"
-                    MPVLib.command("loadfile", playable, "replace", "-1", "pause=$pauseOpt,vid=auto")
+                    MPVLib.setPropertyBoolean("pause", !autoPlay)
+                    MPVLib.command("loadfile", playable, "replace")
                 } catch (t: Throwable) {
                     Utils.closeDetachedFdIfNeeded(playable)
                     Log.w(TAG, "MPV loadfile failed: ${t.message}")
                 }
             }
             val surf = activeSurface
-            if (surf != null && surf.isValid) {
+            if (nativeSurfaceAttached && surf != null && surf.isValid) {
                 executeLoad.run()
             } else {
-                // Surface not ready yet; defer loadfile until attachSurface is called
+                // Surface not attached yet; defer loadfile until attachSurface finishes
                 pendingMediaLoad = executeLoad
             }
         }
@@ -988,6 +1090,13 @@ object MpvEngineController : MPVLib.EventObserver {
         }
     }
 
+    fun setVideoCrop(cropSpec: String) {
+        runEngineLockedOrEnqueue {
+            if (!isInitialized) return@runEngineLockedOrEnqueue
+            runCatching { MPVLib.setPropertyString("video-crop", cropSpec) }
+        }
+    }
+
     fun setVideoFilter(property: String, value: Int) {
         runEngineLockedOrEnqueue {
             if (!isInitialized) return@runEngineLockedOrEnqueue
@@ -1208,7 +1317,8 @@ object MpvEngineController : MPVLib.EventObserver {
             quality = config.anime4kQuality,
             darken = config.anime4kDarken,
             thin = config.anime4kThin,
-            deblur = config.anime4kDeblur
+            deblur = config.anime4kDeblur,
+            in4k = config.anime4kIn4k
         ).mapNotNull { name ->
             val file = File(shaderDir, name)
             if (file.isFile) file.absolutePath else null
@@ -1243,20 +1353,23 @@ object MpvEngineController : MPVLib.EventObserver {
         }
 
         if (AppSettings.mpvConfEnabled.value) {
+            val paused = AppSettings.mpvConfPausedGroups.value
             val parsed = MpvConfManager.validateAndParse(AppSettings.mpvConfText.value)
             var appliedCount = 0
-            parsed.validEntries.forEach { entry ->
-                runCatching {
-                    MPVLib.setPropertyString(entry.key, entry.value)
-                    appliedCount++
-                }.onFailure { err ->
-                    PlaybackDiagnosticsLog.warn(
-                        engine = "MPV",
-                        category = "MPV_CONF",
-                        message = "Skipped runtime mpv.conf option '${entry.key}=${entry.value}': ${err.localizedMessage ?: "unsupported"}"
-                    )
+            parsed.validEntries
+                .filter { MpvConfManager.isEntryAllowed(it.key, paused) }
+                .forEach { entry ->
+                    runCatching {
+                        MPVLib.setPropertyString(entry.key, entry.value)
+                        appliedCount++
+                    }.onFailure { err ->
+                        PlaybackDiagnosticsLog.warn(
+                            engine = "MPV",
+                            category = "MPV_CONF",
+                            message = "Skipped runtime mpv.conf option '${entry.key}=${entry.value}': ${err.localizedMessage ?: "unsupported"}"
+                        )
+                    }
                 }
-            }
             if (appliedCount > 0) {
                 PlaybackDiagnosticsLog.info(
                     engine = "MPV",
@@ -1267,7 +1380,29 @@ object MpvEngineController : MPVLib.EventObserver {
         }
     }
 
+    fun executeCustomButtonCommand(title: String, commandText: String): Boolean {
+        var executed = false
+        runEngineLockedOrEnqueue {
+            if (!isInitialized) return@runEngineLockedOrEnqueue
+            commandText.lines().forEach { line ->
+                val args = com.cmstudio.player.ui.player.CustomPlayerButtonCatalog.parseCommandArgs(line)
+                if (!args.isNullOrEmpty()) {
+                    runCatching {
+                        MPVLib.command(*args.toTypedArray())
+                        executed = true
+                    }
+                }
+            }
+            if (executed) {
+                runCatching { MPVLib.command("show-text", title, "1500") }
+            }
+        }
+        return executed
+    }
+
     fun releaseEngine() {
+        statsPollingFuture?.cancel(false)
+        statsPollingFuture = null
         nativeLock.withLock {
             closePendingFdsLocked()
             if (!isInitialized) return
@@ -1279,9 +1414,14 @@ object MpvEngineController : MPVLib.EventObserver {
                     MPVLib.removeObserver(this)
                     observerRegistered = false
                 }
+                if (logObserverRegistered) {
+                    MPVLib.removeLogObserver(this)
+                    logObserverRegistered = false
+                }
                 MPVLib.destroy()
             }
             isInitialized = false
+            nativeSurfaceAttached = false
             activeSurface = null
             suspendedVideoTrackId = -1
             _snapshot.update { MpvRuntimeSnapshot(initialized = false) }
@@ -1290,6 +1430,135 @@ object MpvEngineController : MPVLib.EventObserver {
     }
 
     suspend fun releaseEngineAsync() = withContext(Dispatchers.IO) { releaseEngine() }
+
+    fun setStatsCollectionEnabled(enabled: Boolean) {
+        statsCollectionEnabled = enabled
+        if (!enabled) {
+            statsPollingFuture?.cancel(false)
+            statsPollingFuture = null
+            return
+        }
+        ensureStatsPollingRunning()
+    }
+
+    private fun ensureStatsPollingRunning() {
+        if (!statsCollectionEnabled) return
+        val existing = statsPollingFuture
+        if (existing != null && !existing.isCancelled && !existing.isDone) return
+        statsPollingFuture = scheduler.scheduleWithFixedDelay(
+            {
+                if (!statsCollectionEnabled || !isInitialized) return@scheduleWithFixedDelay
+                engineExecutor.execute {
+                    refreshLiveStatsLocked()
+                }
+            },
+            0L,
+            1000L,
+            TimeUnit.MILLISECONDS
+        )
+    }
+
+    internal fun inferBitDepthFromPixelFormat(pixFmt: String): Int {
+        val low = pixFmt.trim().lowercase(Locale.ROOT)
+        if (low.isEmpty()) return 0
+        return when {
+            "p016" in low || "16le" in low || "16be" in low -> 16
+            "p012" in low || "12le" in low || "12be" in low || "p12" in low -> 12
+            "p010" in low || "10le" in low || "10be" in low || "p10" in low -> 10
+            else -> 8
+        }
+    }
+
+    internal fun parseVoPassesNode(node: MPVNode?): VoPassesParseResult {
+        if (node == null) return VoPassesParseResult()
+        var freshAvgNs = 0L
+        var freshPeakNs = 0L
+        var redrawAvgNs = 0L
+        var redrawPeakNs = 0L
+        val names = mutableListOf<String>()
+
+        fun accumulateGroup(groupNode: MPVNode?, isFresh: Boolean) {
+            val arr = groupNode?.asArray() ?: return
+            for (pass in arr) {
+                val avg = pass.get("avg")?.asInt()?.toLong()
+                    ?: pass.get("last")?.asInt()?.toLong()
+                    ?: 0L
+                val peak = pass.get("peak")?.asInt()?.toLong() ?: avg
+                if (isFresh) {
+                    freshAvgNs += avg.coerceAtLeast(0L)
+                    freshPeakNs += peak.coerceAtLeast(0L)
+                } else {
+                    redrawAvgNs += avg.coerceAtLeast(0L)
+                    redrawPeakNs += peak.coerceAtLeast(0L)
+                }
+                val desc = pass.get("desc")?.asString()?.trim().orEmpty()
+                if (desc.isNotEmpty() && names.size < 6) {
+                    val us = avg.coerceAtLeast(0L) / 1000L
+                    names += "$desc (${String.format(Locale.US, "%.2f", us / 1000.0)}ms)"
+                }
+            }
+        }
+
+        accumulateGroup(node.get("fresh"), isFresh = true)
+        accumulateGroup(node.get("redraw"), isFresh = false)
+
+        return VoPassesParseResult(
+            freshAvgUs = freshAvgNs / 1000L,
+            freshPeakUs = freshPeakNs / 1000L,
+            redrawAvgUs = redrawAvgNs / 1000L,
+            redrawPeakUs = redrawPeakNs / 1000L,
+            passNames = names
+        )
+    }
+
+    private fun refreshLiveStatsLocked() {
+        nativeLock.withLock {
+            if (!isInitialized || !_snapshot.value.isFileLoaded) return
+            val displayFps = runCatching { MPVLib.getPropertyDouble("display-fps")?.toFloat() }.getOrNull()?.takeIf { it > 1f } ?: 0f
+            val vfFps = runCatching { MPVLib.getPropertyDouble("estimated-vf-fps")?.toFloat() }.getOrNull()?.takeIf { it > 0f } ?: 0f
+            val avsyncMs = ((runCatching { MPVLib.getPropertyDouble("avsync") }.getOrNull() ?: 0.0) * 1000.0).toFloat()
+            val voDrops = runCatching { MPVLib.getPropertyInt("frame-drop-count")?.toLong() }.getOrNull()?.coerceAtLeast(0L) ?: 0L
+            val decDrops = runCatching { MPVLib.getPropertyInt("decoder-frame-drop-count")?.toLong() }.getOrNull()?.coerceAtLeast(0L) ?: 0L
+            val mistimed = runCatching { MPVLib.getPropertyInt("mistimed-frame-count")?.toLong() }.getOrNull()?.coerceAtLeast(0L) ?: 0L
+            val delayed = runCatching { MPVLib.getPropertyInt("vo-delayed-frame-count")?.toLong() }.getOrNull()?.coerceAtLeast(0L) ?: 0L
+            val jitter = runCatching { MPVLib.getPropertyDouble("vsync-jitter") }.getOrNull() ?: 0.0
+            val voPasses = parseVoPassesNode(runCatching { MPVLib.getPropertyNode("vo-passes") }.getOrNull())
+            val cacheSec = runCatching { MPVLib.getPropertyDouble("demuxer-cache-duration")?.toFloat() }.getOrNull()?.coerceAtLeast(0f) ?: 0f
+            val cacheState = runCatching { MPVLib.getPropertyNode("demuxer-cache-state") }.getOrNull()
+            val fwBytes = cacheState?.get("fw-bytes")?.asInt()?.toLong()
+                ?: cacheState?.get("total-bytes")?.asInt()?.toLong()
+                ?: 0L
+            val pixFmt = runCatching { MPVLib.getPropertyString("video-params/pixelformat") }.getOrNull()?.trim().orEmpty()
+            val bitDepth = inferBitDepthFromPixelFormat(pixFmt)
+            val aoName = runCatching { MPVLib.getPropertyString("ao-current") }.getOrNull()?.trim().orEmpty()
+            val srHz = runCatching { MPVLib.getPropertyInt("audio-params/samplerate") }.getOrNull()?.coerceAtLeast(0) ?: 0
+            val aFmt = runCatching { MPVLib.getPropertyString("audio-params/format") }.getOrNull()?.trim().orEmpty()
+
+            val nextStats = MpvLiveStatsSnapshot(
+                displayFps = displayFps,
+                estimatedVfFps = vfFps,
+                avSyncMs = avsyncMs,
+                voDroppedFrames = voDrops,
+                decoderDroppedFrames = decDrops,
+                mistimedFrames = mistimed,
+                delayedFrames = delayed,
+                vsyncJitter = jitter,
+                freshPassAvgUs = voPasses.freshAvgUs,
+                freshPassPeakUs = voPasses.freshPeakUs,
+                redrawPassAvgUs = voPasses.redrawAvgUs,
+                redrawPassPeakUs = voPasses.redrawPeakUs,
+                passNames = voPasses.passNames,
+                cacheBytes = fwBytes.coerceAtLeast(0L),
+                cacheSeconds = cacheSec,
+                pixelFormat = pixFmt,
+                bitDepth = bitDepth,
+                aoName = aoName,
+                audioSampleRateHz = srHz,
+                audioFormatName = aFmt
+            )
+            _snapshot.update { it.copy(stats = nextStats) }
+        }
+    }
 
     fun refreshTrackLists() {
         nativeLock.withLock {
@@ -1303,6 +1572,7 @@ object MpvEngineController : MPVLib.EventObserver {
         val arr = node.asArray() ?: return
         val vList = mutableListOf<PlayerTrackOption>()
         val aList = mutableListOf<PlayerTrackOption>()
+        val aMetaList = mutableListOf<MpvAudioTrackMeta>()
         val sList = mutableListOf<PlayerTrackOption>()
         val activeSecSid = _snapshot.value.activeSecondarySid
         var selectedChannelLayout: String? = null
@@ -1315,16 +1585,20 @@ object MpvEngineController : MPVLib.EventObserver {
             val isSecSub = type == "sub" && ((activeSecSid > 0 && id == activeSecSid) || mainSel == 1)
             val isPrimarySelected = if (type == "sub" && isSecSub && mainSel != 0) false else rawSelected
             val isExternal = entry.get("external")?.asBoolean() ?: false
+            val isDefaultTrack = entry.get("default")?.asBoolean() ?: false
             val title = entry.get("title")?.asString()?.takeIf { it.isNotBlank() }
             val lang = entry.get("lang")?.asString()?.takeIf { it.isNotBlank() }
             val codec = entry.get("codec")?.asString()?.uppercase(Locale.US)
             val ch = if (type == "audio") entry.get("demux-channel-count")?.asInt()?.toInt() ?: 0 else 0
+            val demuxChannels = if (type == "audio") entry.get("demux-channels")?.asString()?.takeIf { it.isNotBlank() } else null
+            val sampleRateHz = if (type == "audio") entry.get("demux-samplerate")?.asInt()?.toInt() ?: 0 else 0
+            val trackBitrateBps = if (type == "audio") (entry.get("demux-bitrate")?.asInt()?.toLong() ?: 0L).coerceAtLeast(0L) else 0L
             val chLabel = when (ch) {
                 1 -> "Mono"
                 2 -> "Stereo"
                 6 -> "5.1"
                 8 -> "7.1"
-                else -> if (ch > 0) "${ch}ch" else null
+                else -> if (ch > 0) "${ch}ch" else demuxChannels
             }
             val labelParts = listOfNotNull(
                 title ?: lang?.let {
@@ -1347,8 +1621,20 @@ object MpvEngineController : MPVLib.EventObserver {
                 "video" -> vList += option
                 "audio" -> {
                     aList += option
+                    aMetaList += MpvAudioTrackMeta(
+                        id = id,
+                        title = title.orEmpty(),
+                        language = lang.orEmpty(),
+                        codec = codec.orEmpty(),
+                        channelCount = ch,
+                        channelLayout = chLabel.orEmpty(),
+                        sampleRateHz = sampleRateHz,
+                        bitrateBps = trackBitrateBps,
+                        isDefault = isDefaultTrack,
+                        isSelected = isPrimarySelected
+                    )
                     if (isPrimarySelected) {
-                        selectedChannelLayout = chLabel ?: "Stereo"
+                        selectedChannelLayout = chLabel ?: snapFallbackChannelLayout(ch)
                     }
                 }
                 "sub" -> sList += option
@@ -1358,10 +1644,19 @@ object MpvEngineController : MPVLib.EventObserver {
             snap.copy(
                 videoTracks = vList,
                 audioTracks = aList,
+                audioTrackDetails = aMetaList,
                 subtitleTracks = sList,
                 channelLayout = selectedChannelLayout ?: snap.channelLayout
             )
         }
+    }
+
+    private fun snapFallbackChannelLayout(ch: Int): String = when (ch) {
+        1 -> "Mono"
+        2 -> "Stereo"
+        6 -> "5.1"
+        8 -> "7.1"
+        else -> if (ch > 0) "${ch}ch" else "Stereo"
     }
 
     private fun parseChaptersNode(node: MPVNode) {
@@ -1378,6 +1673,18 @@ object MpvEngineController : MPVLib.EventObserver {
             VideoChapterItem(title = title, startMs = startMs, endMs = endMs.coerceAtLeast(startMs))
         }
         _snapshot.update { it.copy(chapters = mapped) }
+    }
+
+    override fun logMessage(prefix: String, level: Int, text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        // MPV log levels: 10=fatal, 20=error, 30=warn
+        if (level <= 20) {
+            lastNativeLogError = "[$prefix] $clean"
+            PlaybackDiagnosticsLog.error("MPV", prefix.uppercase(Locale.US), clean)
+        } else if (PlaybackDiagnosticsLog.verboseEnabled && level <= 30) {
+            PlaybackDiagnosticsLog.warn("MPV", prefix.uppercase(Locale.US), clean)
+        }
     }
 
     override fun eventProperty(property: String) {}
@@ -1431,6 +1738,13 @@ object MpvEngineController : MPVLib.EventObserver {
                         else -> if (snap.hdrLabel == "SDR") "SDR" else snap.hdrLabel
                     }
                     snap.copy(hdrLabel = hdr)
+                }
+            }
+            "video-params/pixelformat" -> {
+                val trimmed = value.trim()
+                val bd = inferBitDepthFromPixelFormat(trimmed)
+                _snapshot.update { snap ->
+                    snap.copy(stats = snap.stats.copy(pixelFormat = trimmed, bitDepth = bd))
                 }
             }
         }
@@ -1495,16 +1809,19 @@ object MpvEngineController : MPVLib.EventObserver {
                         }
                     }
                     refreshTrackLists()
+                    refreshLiveStatsLocked()
+                    ensureStatsPollingRunning()
                 }
             }
             MPVLib.MpvEvent.MPV_EVENT_END_FILE -> {
                 val reason = runCatching { data.get("reason")?.asInt()?.toInt() }.getOrNull()
                 if (reason == 4 /* error */) {
-                    PlaybackDiagnosticsLog.error("MPV", "ERROR", "MPV could not decode or open this media source (reason=$reason)")
+                    val detail = lastNativeLogError?.takeIf { it.isNotBlank() }
+                    PlaybackDiagnosticsLog.error("MPV", "ERROR", "MPV could not decode or open this media source (reason=$reason${if (detail != null) ", $detail" else ""})")
                     _snapshot.update { it.copy(
                         isPlaying = false,
                         isBuffering = false,
-                        lastError = "MPV could not decode or open this media source."
+                        lastError = if (detail != null) "MPV could not decode or open this media source: $detail" else "MPV could not decode or open this media source."
                     ) }
                     engineExecutor.execute {
                         nativeLock.withLock { closePendingFdsLocked() }
@@ -1544,6 +1861,7 @@ object MpvEngineController : MPVLib.EventObserver {
                             MPVLib.attachSurface(holder.surface)
                             activeSurface = holder.surface
                         }
+                        nativeSurfaceAttached = true
                         MPVLib.setPropertyString("android-surface-size", "${w}x${h}")
                         MPVLib.setPropertyString("vo", activeVoInUse)
                         MPVLib.setPropertyString("force-window", "yes")

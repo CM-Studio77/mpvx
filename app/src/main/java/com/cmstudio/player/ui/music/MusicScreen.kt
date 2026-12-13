@@ -795,14 +795,27 @@ fun RealAudioTrackCard(
             Spacer(modifier = Modifier.width(14.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (isCurrent) {
+                        MiniAudioVisualizer(
+                            isPlaying = isPlaying,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(width = 14.dp, height = 14.dp)
+                        )
+                    }
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
                 Text(
                     text = "${track.artist} \u2022 ${track.durationText}",
                     style = MaterialTheme.typography.bodySmall,
@@ -1183,70 +1196,12 @@ fun FullNowPlayingContent(
         Spacer(modifier = Modifier.height(14.dp))
 
         if (visualizerStyle != "OFF") {
-            val primaryColor = MaterialTheme.colorScheme.primary
-            val secondaryColor = MaterialTheme.colorScheme.secondary
-            val liveEnergy = if (spectrumBands.any { it > 0.02f }) spectrumBands.average().toFloat() else 0f
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(42.dp)
-            ) {
-                val w = size.width
-                val h = size.height
-                val cy = h / 2f
-                when (visualizerStyle) {
-                    "BARS" -> {
-                        val bars = 24
-                        val step = w / bars
-                        val hasLiveFft = spectrumBands.any { it > 0.02f }
-                        for (i in 0 until bars) {
-                            val amp = if (isPlaying) {
-                                val sim = 0.22f + 0.65f * kotlin.math.abs(
-                                    kotlin.math.sin(wavePhase + i * 0.45f) * 0.7f +
-                                        kotlin.math.cos(wavePhase * 1.3f - i * 0.28f) * 0.3f
-                                )
-                                val band = if (hasLiveFft) spectrumBands[i] else sim
-                                (0.18f + 0.80f * band).coerceIn(0.14f, 0.98f)
-                            } else 0.14f
-                            val barH = h * amp
-                            drawRoundRect(
-                                brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                                    listOf(primaryColor, secondaryColor)
-                                ),
-                                topLeft = androidx.compose.ui.geometry.Offset(i * step + step * 0.2f, cy - barH / 2f),
-                                size = androidx.compose.ui.geometry.Size(step * 0.56f, barH),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f, 6f)
-                            )
-                        }
-                    }
-                    "RING" -> {
-                        val pulseBoost = if (liveEnergy > 0.01f) liveEnergy * 7f else 3f
-                        for (r in 1..4) {
-                            val rad = (10f + r * 5f) + if (isPlaying) pulseBoost * kotlin.math.sin(wavePhase + r) else 0f
-                            drawCircle(
-                                color = primaryColor.copy(alpha = (0.7f - r * 0.12f).coerceIn(0.15f, 0.85f)),
-                                radius = rad.coerceAtLeast(4f),
-                                center = androidx.compose.ui.geometry.Offset(w / 2f, cy),
-                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.6f)
-                            )
-                        }
-                    }
-                    else -> {
-                        val path = androidx.compose.ui.graphics.Path()
-                        val pts = 48
-                        val gain = if (liveEnergy > 0.01f) (0.35f + liveEnergy * 0.45f).coerceAtMost(0.48f) else 0.40f
-                        for (i in 0..pts) {
-                            val x = (i / pts.toFloat()) * w
-                            val env = kotlin.math.sin((i / pts.toFloat()) * Math.PI).toFloat()
-                            val fftMod = spectrumBands[(i / 2).coerceIn(0, 23)]
-                            val ampScale = if (fftMod > 0.02f) (0.5f + fftMod) else 1.0f
-                            val y = cy + (if (isPlaying) kotlin.math.sin(wavePhase * 1.5f + i * 0.35f) * (h * gain) * env * ampScale else 0f)
-                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                        }
-                        drawPath(path, color = primaryColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.2f))
-                    }
-                }
-            }
+            MusicAudioVisualizerCanvas(
+                style = visualizerStyle,
+                isPlaying = isPlaying,
+                wavePhase = wavePhase,
+                spectrumBands = spectrumBands
+            )
             Spacer(modifier = Modifier.height(8.dp))
         }
 

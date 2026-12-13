@@ -185,6 +185,7 @@ fun CinematicGlassHud(
     brightnessLevel: Float = 0.7f,
     doubleTapRippleSide: String? = null,
     accumulatedDoubleTapSec: Int = 10,
+    showSeekRipple: Boolean = true,
     actionFeedbackText: String? = null,
     // Actions
     onBackClick: () -> Unit,
@@ -1033,90 +1034,107 @@ fun CinematicGlassHud(
                 )
             }
 
-            // Double Tap Seek Ripple feedback
+            // Double Tap Seek Ripple feedback (or clean ripple-off skip badge: 10+, 20+, etc.)
             AnimatedVisibility(
                 visible = doubleTapRippleSide != null,
-                enter = fadeIn() + scaleIn(initialScale = 0.85f),
-                exit = fadeOut() + scaleOut(targetScale = 0.85f),
+                enter = if (showSeekRipple) fadeIn() + scaleIn(initialScale = 0.85f) else fadeIn(),
+                exit = if (showSeekRipple) fadeOut() + scaleOut(targetScale = 0.85f) else fadeOut(),
                 modifier = Modifier
                     .align(if (doubleTapRippleSide == "LEFT") Alignment.CenterStart else Alignment.CenterEnd)
-                    .padding(horizontal = 36.dp)
+                    .padding(horizontal = if (showSeekRipple) 36.dp else 28.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = CinematicGlassColors.FrostedSurfaceStrong
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                if (showSeekRipple) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = CinematicGlassColors.FrostedSurfaceStrong
                     ) {
-                        Icon(
-                            imageVector = if (doubleTapRippleSide == "LEFT") Icons.Rounded.FastRewind else Icons.Rounded.FastForward,
-                            contentDescription = null,
-                            tint = activeFrostedTint,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (doubleTapRippleSide == "LEFT") Icons.Rounded.FastRewind else Icons.Rounded.FastForward,
+                                contentDescription = null,
+                                tint = activeFrostedTint,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "${if (doubleTapRippleSide == "LEFT") "-" else "+"}${accumulatedDoubleTapSec}s",
+                                color = darkInk,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color.Black.copy(alpha = 0.62f)
+                    ) {
                         Text(
-                            text = "${if (doubleTapRippleSide == "LEFT") "-" else "+"}${accumulatedDoubleTapSec}s",
-                            color = darkInk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
+                            text = if (doubleTapRippleSide == "LEFT") "${accumulatedDoubleTapSec}-" else "${accumulatedDoubleTapSec}+",
+                            color = Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     }
                 }
             }
 
             // Volume Gesture Indicator (one side only, NEVER shown when horizontal seek preview is active)
-            AnimatedVisibility(
-                visible = showVolumeHud && !showSeekPreviewHud,
-                enter = fadeIn() + slideInHorizontally { if (volumeOnRight) it / 2 else -it / 2 },
-                exit = fadeOut() + slideOutHorizontally { if (volumeOnRight) it / 2 else -it / 2 },
-                modifier = Modifier
-                    .align(if (volumeOnRight) Alignment.CenterEnd else Alignment.CenterStart)
-                    .padding(horizontal = 28.dp)
-            ) {
-                val safeVol = volumeLevel.coerceAtLeast(0f)
-                val normalFrac = (safeVol.coerceIn(0f, 100f) / 100f)
-                val maxBoost = (volumeBoostCap - 100).coerceAtLeast(1).toFloat()
-                val boostFrac = if (safeVol > 100f) ((safeVol - 100f) / maxBoost).coerceIn(0f, 1f) else 0f
-                val volIcon = when {
-                    safeVol <= 0.5f -> Icons.AutoMirrored.Rounded.VolumeOff
-                    safeVol > 100f -> Icons.Rounded.Bolt
-                    safeVol <= 30f -> Icons.AutoMirrored.Rounded.VolumeMute
-                    safeVol <= 60f -> Icons.AutoMirrored.Rounded.VolumeDown
-                    else -> Icons.AutoMirrored.Rounded.VolumeUp
+            if (showVolumeHud && !showSeekPreviewHud) {
+                Box(
+                    modifier = Modifier
+                        .align(if (volumeOnRight) Alignment.CenterEnd else Alignment.CenterStart)
+                        .padding(horizontal = 28.dp)
+                ) {
+                    val safeVol = volumeLevel.coerceAtLeast(0f)
+                    val normalFrac = (safeVol.coerceIn(0f, 100f) / 100f)
+                    val maxBoost = (volumeBoostCap - 100).coerceAtLeast(1).toFloat()
+                    val boostFrac = if (safeVol > 100f) ((safeVol - 100f) / maxBoost).coerceIn(0f, 1f) else 0f
+                    val volIcon = when {
+                        safeVol <= 0.5f -> Icons.AutoMirrored.Rounded.VolumeOff
+                        safeVol > 100f -> Icons.Rounded.Bolt
+                        safeVol <= 30f -> Icons.AutoMirrored.Rounded.VolumeMute
+                        safeVol <= 60f -> Icons.AutoMirrored.Rounded.VolumeDown
+                        else -> Icons.AutoMirrored.Rounded.VolumeUp
+                    }
+                    FrostedVerticalSliderOverlay(
+                        percentageText = "${safeVol.roundToInt()}%",
+                        fillFraction = normalFrac,
+                        overflowFraction = boostFrac,
+                        icon = volIcon,
+                        accentColor = activeFrostedTint
+                    )
                 }
-                FrostedVerticalSliderOverlay(
-                    percentageText = "${safeVol.roundToInt()}%",
-                    fillFraction = normalFrac,
-                    overflowFraction = boostFrac,
-                    icon = volIcon,
-                    accentColor = activeFrostedTint
-                )
             }
 
             // Brightness Gesture Indicator (opposite side, NEVER shown when horizontal seek preview is active)
-            AnimatedVisibility(
-                visible = showBrightnessHud && !showSeekPreviewHud,
-                enter = fadeIn() + slideInHorizontally { if (volumeOnRight) -it / 2 else it / 2 },
-                exit = fadeOut() + slideOutHorizontally { if (volumeOnRight) -it / 2 else it / 2 },
-                modifier = Modifier
-                    .align(if (volumeOnRight) Alignment.CenterStart else Alignment.CenterEnd)
-                    .padding(horizontal = 28.dp)
-            ) {
-                val safeBright = brightnessLevel.coerceIn(0f, 1f)
-                val brightIcon = when {
-                    safeBright <= 0.3f -> Icons.Rounded.BrightnessLow
-                    safeBright <= 0.65f -> Icons.Rounded.BrightnessMedium
-                    else -> Icons.Rounded.BrightnessHigh
+            if (showBrightnessHud && !showSeekPreviewHud) {
+                Box(
+                    modifier = Modifier
+                        .align(if (volumeOnRight) Alignment.CenterStart else Alignment.CenterEnd)
+                        .padding(horizontal = 28.dp)
+                ) {
+                    val safeBright = brightnessLevel.coerceIn(0f, 2f)
+                    val normalBright = safeBright.coerceIn(0f, 1f)
+                    val brightBoost = if (safeBright > 1f) (safeBright - 1f).coerceIn(0f, 1f) else 0f
+                    val brightIcon = when {
+                        safeBright <= 0.3f -> Icons.Rounded.BrightnessLow
+                        safeBright <= 0.65f -> Icons.Rounded.BrightnessMedium
+                        else -> Icons.Rounded.BrightnessHigh
+                    }
+                    FrostedVerticalSliderOverlay(
+                        percentageText = "${(safeBright * 100f).roundToInt()}%",
+                        fillFraction = normalBright,
+                        overflowFraction = brightBoost,
+                        overflowColor = Color(0xFFFBBF24),
+                        icon = brightIcon,
+                        accentColor = activeFrostedTint
+                    )
                 }
-                FrostedVerticalSliderOverlay(
-                    percentageText = "${(safeBright * 100f).roundToInt()}%",
-                    fillFraction = safeBright,
-                    icon = brightIcon,
-                    accentColor = activeFrostedTint
-                )
             }
 
             // Action Feedback Toast Overlay

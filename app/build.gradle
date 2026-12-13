@@ -296,7 +296,7 @@ def licenseAssets = tasks.register('licenseAssets', Sync) {
                 'Apache-2.0.txt'             : 'Apache License 2.0 (Media3, Compose, Coil, OkHttp, Reorderable, ass-media)',
                 'LGPL-2.1.txt'               : 'GNU LGPL v2.1 (FFmpeg & libmpv)',
                 'GPL-2.0.txt'                : 'GNU GPL v2 (FFmpeg & libmpv, where enabled)',
-                'MIT-Anime4K.txt'            : 'MIT (Anime4K Shaders — bloc97)',
+                'MIT-Anime4K.txt'            : 'MIT (Anime4K Shaders)',
                 'MIT-MpvAndroid.txt'         : 'MIT (mpv-android JNI bindings)',
                 'ISC-Libass.txt'             : 'ISC (libass Subtitle Renderer)',
                 'BSD-3-Clause.txt'           : 'BSD 3-Clause (JSch SFTP & NanoHTTPD Local Bridge)',

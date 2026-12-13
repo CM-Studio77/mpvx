@@ -251,8 +251,32 @@ object MpvConfManager {
         "hwdec", "hwdec-codecs", "profile", "vo", "gpu-api", "gpu-context" -> "Decoder & Engine"
         "deband", "deband-iterations", "deband-threshold", "deband-range", "deband-grain" -> "Debanding Filter"
         "tone-mapping", "tone-mapping-param", "hdr-compute-peak", "target-peak", "gamut-mapping-mode" -> "HDR Tone Mapping"
-        "audio-channels", "audio-pitch-correction", "volume-max", "audio-normalize-downmix" -> "Audio"
+        "audio-channels", "audio-pitch-correction", "volume-max", "audio-normalize-downmix", "af" -> "Audio"
         "sub-auto", "sub-ass-override", "sub-scale-by-window", "sub-scale", "sub-font-size", "sub-margin-y", "sub-bold", "sub-italic" -> "Subtitles"
+        "ytdl", "ytdl-format", "ytdl-raw-options" -> "yt-dlp Streaming"
         else -> "MPV Rendering / Cache"
     }
+
+    val allOwnershipGroups: List<Pair<String, String>> = listOf(
+        "DECODER" to "Decoder & Engine",
+        "DEBAND" to "Debanding Filter",
+        "HDR" to "HDR Tone Mapping",
+        "AUDIO" to "Audio",
+        "SUBTITLES" to "Subtitles",
+        "YTDL" to "yt-dlp Streaming",
+        "RENDERING" to "MPV Rendering / Cache"
+    )
+
+    fun ownershipCategoryIdForKey(key: String): String = when (key.lowercase(Locale.ROOT)) {
+        "hwdec", "hwdec-codecs", "profile", "vo", "gpu-api", "gpu-context" -> "DECODER"
+        "deband", "deband-iterations", "deband-threshold", "deband-range", "deband-grain" -> "DEBAND"
+        "tone-mapping", "tone-mapping-param", "hdr-compute-peak", "target-peak", "gamut-mapping-mode" -> "HDR"
+        "audio-channels", "audio-pitch-correction", "volume-max", "audio-normalize-downmix", "af" -> "AUDIO"
+        "sub-auto", "sub-ass-override", "sub-scale-by-window", "sub-scale", "sub-font-size", "sub-margin-y", "sub-bold", "sub-italic" -> "SUBTITLES"
+        "ytdl", "ytdl-format", "ytdl-raw-options" -> "YTDL"
+        else -> "RENDERING"
+    }
+
+    fun isEntryAllowed(key: String, pausedGroups: Set<String>): Boolean =
+        ownershipCategoryIdForKey(key) !in pausedGroups
 }

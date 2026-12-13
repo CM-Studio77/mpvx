@@ -116,6 +116,7 @@ fun buildVideoThumbnailRequest(
     uri: Uri?,
     durationMs: Long = 0L
 ): ImageRequest? {
+    if (!AppSettings.showVideoThumbnails.value) return null
     uri ?: return null
     val resolvedModel = com.cmstudio.player.net.StreamThumbnailStore.resolveThumbnailModel(context, uri)
         ?: return null
@@ -124,16 +125,31 @@ fun buildVideoThumbnailRequest(
     if ((resolvedScheme == "http" || resolvedScheme == "https") && !AppSettings.networkThumbnailsEnabled.value) {
         return null
     }
-    val frameMs = when {
-        durationMs in 1L..2500L -> (durationMs / 3L).coerceAtLeast(80L)
-        durationMs in 2501L..15_000L -> (durationMs / 5L).coerceAtLeast(600L)
-        else -> 1500L
+    val frameMs = when (AppSettings.thumbnailMode.value.uppercase(Locale.ROOT)) {
+        "FIRST_FRAME" -> 0L
+        "PERCENT" -> {
+            val pct = AppSettings.thumbnailPositionPct.value.coerceIn(5, 90)
+            if (durationMs > 0L) ((durationMs * pct) / 100L).coerceAtLeast(150L) else 2500L
+        }
+        "EMBEDDED" -> if (AppSettings.smartEmbedThumbnails.value) 1500L else -1L
+        else -> when {
+            durationMs in 1L..2500L -> (durationMs / 3L).coerceAtLeast(80L)
+            durationMs in 2501L..15_000L -> (durationMs / 5L).coerceAtLeast(600L)
+            else -> 1500L
+        }
     }
-    return ImageRequest.Builder(context)
+    val builder = ImageRequest.Builder(context)
         .data(resolvedModel)
-        .videoFrameMillis(frameMs)
         .crossfade(true)
-        .build()
+    if (frameMs >= 0L) {
+        builder.videoFrameMillis(frameMs)
+    }
+    when (AppSettings.thumbnailQuality.value.uppercase(Locale.ROOT)) {
+        "LOW" -> builder.size(240, 135)
+        "HIGH" -> builder.size(720, 405)
+        else -> builder.size(480, 270)
+    }
+    return builder.build()
 }
 
 data class TreeDirectoryEntry(
@@ -167,15 +183,26 @@ object MediaTreeResolver {
             .filter { it.isNotEmpty() && !it.startsWith("/storage", ignoreCase = true) }
     }
 
+    fun flattenSegments(rawSegs: List<String>, flattenDepth: Int): List<String> {
+        val safeFlatten = flattenDepth.coerceIn(0, 3)
+        return if (safeFlatten > 0 && rawSegs.size > safeFlatten) {
+            rawSegs.drop(safeFlatten)
+        } else {
+            rawSegs
+        }
+    }
+
+    @JvmOverloads
     fun resolveDirectoryLevel(
         videos: List<MediaVideoItem>,
-        currentSegments: List<String>
+        currentSegments: List<String>,
+        flattenDepth: Int = 0
     ): MediaTreeLevel {
         val childGroups = linkedMapOf<String, MutableList<MediaVideoItem>>()
         val directFiles = mutableListOf<MediaVideoItem>()
 
         videos.forEach { video ->
-            val segs = splitPathSegments(video.relativePath, video.folderName)
+            val segs = flattenSegments(splitPathSegments(video.relativePath, video.folderName), flattenDepth)
             val prefixMatches = segs.size >= currentSegments.size &&
                 currentSegments.indices.all { idx -> segs[idx].equals(currentSegments[idx], ignoreCase = true) }
             if (!prefixMatches) return@forEach
@@ -696,7 +723,8 @@ fun StorageSectionRibbon(
     onOpenSortSheet: () -> Unit,
     onCycleViewMode: () -> Unit,
     onToggleLayout: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showCountBadge: Boolean = false
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -718,17 +746,19 @@ fun StorageSectionRibbon(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        text = countBadge.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
+                if (showCountBadge) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = countBadge.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
 

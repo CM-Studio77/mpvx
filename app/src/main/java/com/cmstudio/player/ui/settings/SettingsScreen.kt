@@ -54,6 +54,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AspectRatio
@@ -63,6 +64,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -144,6 +146,7 @@ import com.cmstudio.player.ui.MainNavDestination
 import com.cmstudio.player.ui.NavTabRegistry
 import com.cmstudio.player.ui.theme.CustomThemeWallpaperSection
 import com.cmstudio.player.ui.theme.DarkModeSegmentedRow
+import com.cmstudio.player.ui.theme.StaticThemePhonePreviewCard
 import com.cmstudio.player.ui.theme.ThemePreset
 import com.cmstudio.player.ui.theme.ThemePreviewCarousel
 import com.cmstudio.player.ui.theme.extendedColors
@@ -169,11 +172,14 @@ enum class SettingsDestinationPage {
     SCREEN_ORIENTATION,
     BACKGROUND_PLAYBACK,
     NETWORK_STREAMING,
+    YTDLP_STREAMING,
     CASTING,
     MEDIA_LIBRARY,
     EXTRA_FEATURES,
     SUPPORTED_CODECS,
     ADVANCED,
+    LUA_SCRIPTS,
+    CUSTOM_BUTTONS,
     ABOUT,
     OPEN_SOURCE_LICENSES
 }
@@ -294,7 +300,7 @@ private fun SettingsDetailRouter(
         SettingsDestinationPage.DASHBOARD, SettingsDestinationPage.GENERAL -> GeneralDetailScreen(onBack)
         SettingsDestinationPage.APPEARANCE -> AppearanceDetailScreen(onBack)
         SettingsDestinationPage.NAVIGATION -> NavigationDetailScreen(onBack)
-        SettingsDestinationPage.VIDEO_PLAYER -> VideoPlayerDetailScreen(onBack)
+        SettingsDestinationPage.VIDEO_PLAYER -> VideoPlayerDetailScreen(onBack = onBack, onNavigate = onNavigate)
         SettingsDestinationPage.PLAYBACK -> PlaybackDetailScreen(onBack)
         SettingsDestinationPage.VIDEO_RENDERING -> VideoRenderingDetailScreen(onBack)
         SettingsDestinationPage.DECODER_ENGINE -> DecoderEngineDetailScreen(onBack)
@@ -303,12 +309,15 @@ private fun SettingsDetailRouter(
         SettingsDestinationPage.GESTURES -> GesturesDetailScreen(onBack)
         SettingsDestinationPage.SCREEN_ORIENTATION -> ScreenOrientationDetailScreen(onBack)
         SettingsDestinationPage.BACKGROUND_PLAYBACK -> BackgroundPlaybackDetailScreen(onBack)
-        SettingsDestinationPage.NETWORK_STREAMING -> NetworkStreamingDetailScreen(onBack)
+        SettingsDestinationPage.NETWORK_STREAMING -> NetworkStreamingDetailScreen(onBack = onBack, onNavigate = onNavigate)
+        SettingsDestinationPage.YTDLP_STREAMING -> YtdlpStreamingDetailScreen(onBack)
         SettingsDestinationPage.CASTING -> CastingDetailScreen(onBack)
         SettingsDestinationPage.MEDIA_LIBRARY -> MediaLibraryDetailScreen(onBack)
         SettingsDestinationPage.EXTRA_FEATURES -> ExtraFeaturesDetailScreen(onBack)
         SettingsDestinationPage.SUPPORTED_CODECS -> SupportedCodecsDetailScreen(onBack)
-        SettingsDestinationPage.ADVANCED -> AdvancedDetailScreen(onBack)
+        SettingsDestinationPage.ADVANCED -> AdvancedDetailScreen(onBack = onBack, onNavigate = onNavigate)
+        SettingsDestinationPage.LUA_SCRIPTS -> LuaScriptsManagerScreen(onBack)
+        SettingsDestinationPage.CUSTOM_BUTTONS -> CustomPlayerButtonsScreen(onBack)
         SettingsDestinationPage.ABOUT -> AboutAndSystemDetailScreen(
             onOpenLicenses = { onNavigate(SettingsDestinationPage.OPEN_SOURCE_LICENSES) },
             onBack = onBack
@@ -459,118 +468,82 @@ private fun SettingsDashboardScreen(
                 }
             }
         } else {
-            // Core
-            item { SettingsSectionLabel("APP & APPEARANCE") }
+            // 1. General & Appearance
+            item { SettingsSectionLabel("GENERAL & APPEARANCE") }
             item {
                 PreferenceGroupCard {
-                    CategoryNavigationRow("General", "Resume behavior and library startup", Icons.Rounded.Tune, Color(0xFF3B82F6)) {
+                    CategoryNavigationRow("General", "Default folder, resume playback & library startup", Icons.Rounded.Tune, Color(0xFF3B82F6)) {
                         onNavigate(SettingsDestinationPage.GENERAL)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Appearance", "Themes, AMOLED black, Glass Effect (OFF by default)", Icons.Rounded.Palette, Color(0xFFEC4899)) {
+                    CategoryNavigationRow("Appearance", "Theme palette, AMOLED black, liquid glass & animations", Icons.Rounded.Palette, Color(0xFFEC4899)) {
                         onNavigate(SettingsDestinationPage.APPEARANCE)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Navigation", "Show, hide, and reorder bottom navigation tabs", Icons.Rounded.Menu, Color(0xFF8B5CF6)) {
+                    CategoryNavigationRow("Navigation", "Bottom bar tabs, Home library, servers & quick FAB", Icons.Rounded.Menu, Color(0xFF8B5CF6)) {
                         onNavigate(SettingsDestinationPage.NAVIGATION)
                     }
                 }
             }
 
-            // Video & Playback
-            item { SettingsSectionLabel("PLAYER & PLAYBACK") }
+            // 2. Player & Rendering Categories
+            item { SettingsSectionLabel("PLAYER") }
             item {
                 PreferenceGroupCard {
-                    CategoryNavigationRow("Video Player", "HUD buttons, control size, seekbar style & telemetry", Icons.Rounded.Tv, Color(0xFF10B981)) {
+                    CategoryNavigationRow("Player & Layout", "Controls layout, seekbar style, default stats page (1-5) & overlays", Icons.Rounded.Tv, Color(0xFF10B981)) {
                         onNavigate(SettingsDestinationPage.VIDEO_PLAYER)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Playback", "Speed, pitch correction, repeat, auto-next, seek precision", Icons.Rounded.PlayCircle, Color(0xFF06B6D4)) {
+                    CategoryNavigationRow("Playback", "Speed, pitch correction, seek precision, auto-next & SponsorBlock", Icons.Rounded.PlayCircle, Color(0xFF06B6D4)) {
                         onNavigate(SettingsDestinationPage.PLAYBACK)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Video Rendering", "SurfaceView/TextureView, aspect ratio, 120Hz frame pacing", Icons.Rounded.AspectRatio, Color(0xFFF59E0B)) {
-                        onNavigate(SettingsDestinationPage.VIDEO_RENDERING)
+                    CategoryNavigationRow("Gestures", "Brightness/volume 0-200% swipes, double-tap & pinch zoom", Icons.Rounded.Gesture, Color(0xFFF43F5E)) {
+                        onNavigate(SettingsDestinationPage.GESTURES)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Decoder & Engine", "Dual Engine (MPV + ExoPlayer), Anime4K, Vulkan & codecs", Icons.Rounded.DeveloperBoard, Color(0xFF0EA5E9)) {
+                    CategoryNavigationRow("Decoder & Engine", "MPV / ExoPlayer, Vulkan, gpu-next, Anime4K & HDR-Toys", Icons.Rounded.DeveloperBoard, Color(0xFF0EA5E9)) {
                         onNavigate(SettingsDestinationPage.DECODER_ENGINE)
                     }
-                }
-            }
-
-            // Audio & Subtitles
-            item { SettingsSectionLabel("AUDIO & SUBTITLES") }
-            item {
-                PreferenceGroupCard {
-                    CategoryNavigationRow("Audio", "Boost, equalizer, night compressor & audio sync delay", Icons.AutoMirrored.Rounded.VolumeUp, Color(0xFF22C55E)) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                    CategoryNavigationRow("Audio", "Volume boost, 5-band EQ, channels, night mode & delay", Icons.AutoMirrored.Rounded.VolumeUp, Color(0xFF22C55E)) {
                         onNavigate(SettingsDestinationPage.AUDIO)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Subtitles", "Font size, edge style, background opacity & sync delay", Icons.Rounded.Subtitles, Color(0xFFEAB308)) {
+                    CategoryNavigationRow("Subtitles", "ASS styling, dual subtitles, fonts & timer sync", Icons.Rounded.Subtitles, Color(0xFFEAB308)) {
                         onNavigate(SettingsDestinationPage.SUBTITLES)
                     }
                 }
             }
 
-            // Interaction & Display
-            item { SettingsSectionLabel("CONTROLS & SYSTEM") }
+            // 3. Libraries & Network
+            item { SettingsSectionLabel("LIBRARIES & NETWORK") }
             item {
                 PreferenceGroupCard {
-                    CategoryNavigationRow("Gestures", "Brightness/volume swipes, double-tap, pinch zoom, haptics", Icons.Rounded.Gesture, Color(0xFFF43F5E)) {
-                        onNavigate(SettingsDestinationPage.GESTURES)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Screen & Orientation", "Rotation lock, Match Video orientation & Keep Screen On", Icons.Rounded.ScreenRotation, Color(0xFF6366F1)) {
-                        onNavigate(SettingsDestinationPage.SCREEN_ORIENTATION)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Background Playback", "Audio continuation & Auto Picture-in-Picture", Icons.Rounded.PictureInPictureAlt, Color(0xFF14B8A6)) {
-                        onNavigate(SettingsDestinationPage.BACKGROUND_PLAYBACK)
-                    }
-                }
-            }
-
-            // Network, Casting & Library
-            item { SettingsSectionLabel("NETWORK & LIBRARY") }
-            item {
-                PreferenceGroupCard {
-                    CategoryNavigationRow("Network & Streaming", "Wi-Fi only policy, timeouts & WebDAV/HTTP settings", Icons.Rounded.Language, Color(0xFF0284C7)) {
-                        onNavigate(SettingsDestinationPage.NETWORK_STREAMING)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Casting", "External display and Android system cast options", Icons.Rounded.Cast, Color(0xFF78716C)) {
-                        onNavigate(SettingsDestinationPage.CASTING)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Media Library", "Tree/Grid display, metadata badges & excluded folders", Icons.Rounded.Folder, Color(0xFFA855F7)) {
+                    CategoryNavigationRow("Media Library", "Folders, metadata badges, excluded folders & grid view", Icons.Rounded.Folder, Color(0xFFA855F7)) {
                         onNavigate(SettingsDestinationPage.MEDIA_LIBRARY)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Extra Features", "Smart collections, watch stats & library health", Icons.Rounded.AutoAwesome, Color(0xFFEC4899)) {
-                        onNavigate(SettingsDestinationPage.EXTRA_FEATURES)
+                    CategoryNavigationRow("Network & Casting", "WebDAV, Jellyfin, Wi-Fi policy & external cast", Icons.Rounded.Language, Color(0xFF0284C7)) {
+                        onNavigate(SettingsDestinationPage.NETWORK_STREAMING)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Supported Codecs", "Hardware/Software HEVC, AV1, HDR decoders & search", Icons.Rounded.Memory, Color(0xFF06B6D4)) {
+                    CategoryNavigationRow("Supported Codecs", "Hardware/software HEVC, AV1 & HDR decoder matrix", Icons.Rounded.Memory, Color(0xFF06B6D4)) {
                         onNavigate(SettingsDestinationPage.SUPPORTED_CODECS)
                     }
                 }
             }
 
-            // Advanced, About & Licenses
-            item { SettingsSectionLabel("ADVANCED & INFO") }
+            // 4. Advanced & About
+            item { SettingsSectionLabel("SYSTEM & INFO") }
             item {
                 PreferenceGroupCard {
-                    CategoryNavigationRow("Advanced", "Cache management, history clear & preference resets", Icons.Rounded.Build, Color(0xFF64748B)) {
+                    CategoryNavigationRow("Advanced", "mpv.conf, JSON backup, cache, logs & extra features", Icons.Rounded.Build, Color(0xFF64748B)) {
                         onNavigate(SettingsDestinationPage.ADVANCED)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("About & System", "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) • MPV + Media3 + Specs", Icons.Rounded.Info, Color(0xFF2563EB)) {
+                    CategoryNavigationRow("About", "Device Info, System Info, v${BuildConfig.VERSION_NAME} & Licenses", Icons.Rounded.Info, Color(0xFF2563EB)) {
                         onNavigate(SettingsDestinationPage.ABOUT)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Open-Source Licenses", "View GPL-3.0 and third-party dependency notices", Icons.Rounded.Description, Color(0xFF059669)) {
-                        onNavigate(SettingsDestinationPage.OPEN_SOURCE_LICENSES)
                     }
                 }
             }
@@ -581,13 +554,15 @@ private fun SettingsDashboardScreen(
 }
 
 // 1. General
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GeneralDetailScreen(onBack: () -> Unit) {
     val rememberPos by AppSettings.rememberPosition.collectAsState()
     val autoNext by AppSettings.autoPlayNext.collectAsState()
     val repeatMode by AppSettings.playerRepeatMode.collectAsState()
+    val appLanguage by AppSettings.appLanguageTag.collectAsState()
 
-    SettingsSubScreen(title = "General", subtitle = "Startup and playback continuity", onBack = onBack) {
+    SettingsSubScreen(title = "General", subtitle = "Startup, language and playback continuity", onBack = onBack) {
         item {
             SettingsCard {
                 SwitchPreferenceRow(
@@ -611,6 +586,38 @@ private fun GeneralDetailScreen(onBack: () -> Unit) {
                             selected = repeatMode == k,
                             onClick = { AppSettings.setPlayerRepeatMode(k) },
                             label = { Text(label) }
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            SettingsCard {
+                Text("App Language", fontWeight = FontWeight.Bold)
+                Text(
+                    "Override system UI language without affecting track audio/subtitle preferences",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "" to "System Default",
+                        "en" to "English",
+                        "hi" to "हिन्दी",
+                        "ja" to "日本語",
+                        "es" to "Español",
+                        "fr" to "Français",
+                        "de" to "Deutsch",
+                        "ar" to "العربية",
+                        "in" to "Indonesia",
+                        "pt" to "Português",
+                        "ko" to "한국어",
+                        "zh-CN" to "中文"
+                    ).forEach { (tag, lbl) ->
+                        FilterChip(
+                            selected = appLanguage == tag,
+                            onClick = { AppSettings.setAppLanguageTag(tag) },
+                            label = { Text(lbl) }
                         )
                     }
                 }
@@ -643,10 +650,32 @@ private fun AppearanceDetailScreen(onBack: () -> Unit) {
     val manualCols by AppSettings.manualGridColumnsEnabled.collectAsState()
     val separateLayout by AppSettings.separateFolderVideoLayout.collectAsState()
     val showFolderThumb by AppSettings.showFolderThumbnails.collectAsState()
+    val showVideoThumbs by AppSettings.showVideoThumbnails.collectAsState()
+    val smartEmbedThumbs by AppSettings.smartEmbedThumbnails.collectAsState()
+    val thumbQuality by AppSettings.thumbnailQuality.collectAsState()
+    val thumbMode by AppSettings.thumbnailMode.collectAsState()
+    val thumbPositionPct by AppSettings.thumbnailPositionPct.collectAsState()
+    val autoScrollLast by AppSettings.autoScrollToLastPlayed.collectAsState()
+    val tapThumbSelect by AppSettings.tapThumbnailToSelect.collectAsState()
     val netThumbs by AppSettings.networkThumbnailsEnabled.collectAsState()
     val thumbCacheMb by AppSettings.thumbnailCacheSizeMb.collectAsState()
+    val controlAnimStyle by AppSettings.controlAnimationStyle.collectAsState()
+    val videoOpenAnim by AppSettings.videoOpeningAnimation.collectAsState()
 
-    SettingsSubScreen(title = "Appearance", subtitle = "Themes, Wallpapers, Browser UI & Thumbnails", onBack = onBack) {
+    SettingsSubScreen(title = "Appearance", subtitle = "Themes, Phone Preview, Animations, Browser UI & Thumbnails", onBack = onBack) {
+        // Card 0: Interactive Phone Mockup + Accent Color Overview
+        item {
+            SettingsCard {
+                StaticThemePhonePreviewCard(
+                    currentPreset = currentPreset,
+                    darkMode = darkMode,
+                    isAmoled = isAmoled,
+                    glassEffect = glassEffect,
+                    useSystemFont = useSystemFont
+                )
+            }
+        }
+
         // Card 1: Theme & Dark Mode + Carousel + Custom Wallpaper
         item {
             SettingsCard {
@@ -714,8 +743,51 @@ private fun AppearanceDetailScreen(onBack: () -> Unit) {
         item {
             SettingsCard {
                 Text("Animations", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text("Controls Animation Style", fontWeight = FontWeight.Medium)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "DEFAULT" to "Default",
+                        "CINEMATIC_SCALE" to "Cinematic Scale",
+                        "FLUID" to "Fluid",
+                        "EXPAND" to "Expand",
+                        "GENTLE" to "Gentle",
+                        "BOUNCE" to "Bounce",
+                        "MINIMAL" to "Minimal",
+                        "FADE_IN" to "Fade In"
+                    ).forEach { (id, lbl) ->
+                        FilterChip(
+                            selected = controlAnimStyle == id,
+                            onClick = { AppSettings.setControlAnimationStyle(id) },
+                            label = { Text(lbl) }
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                Text("Video Opening Animation", fontWeight = FontWeight.Medium)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "DEFAULT" to "Default",
+                        "ZOOM_FADE" to "Zoom Fade",
+                        "SLIDE_UP" to "Slide Up",
+                        "CINEMATIC" to "Cinematic",
+                        "NONE" to "Instant"
+                    ).forEach { (id, lbl) ->
+                        FilterChip(
+                            selected = videoOpenAnim == id,
+                            onClick = { AppSettings.setVideoOpeningAnimation(id) },
+                            label = { Text(lbl) }
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("UI Transition Speed", fontWeight = FontWeight.Medium)
+                    Text("Animation Speed", fontWeight = FontWeight.Medium)
                     Text(if (uiAnimScale <= 0.05f) "Reduced" else "${String.format(Locale.US, "%.1fx", uiAnimScale)}", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 }
                 Slider(value = uiAnimScale.coerceIn(0f, 1.5f), onValueChange = { AppSettings.setUiAnimationScale(it) }, valueRange = 0f..1.5f)
@@ -738,13 +810,15 @@ private fun AppearanceDetailScreen(onBack: () -> Unit) {
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 SwitchPreferenceRow("Center Grid Titles", "Center align video titles in grid cards", centerGridTitles) { AppSettings.setCenterGridTitles(it) }
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
-                SwitchPreferenceRow("Unlimited Title Lines", "Wrap long filenames instead of truncating to 2 lines", unlimitedLines) { AppSettings.setUnlimitedNameLines(it) }
+                SwitchPreferenceRow("Show Full Name (Unlimited Title Lines)", "Show full filename instead of truncating to 2 lines", unlimitedLines) { AppSettings.setUnlimitedNameLines(it) }
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 SwitchPreferenceRow("Show Total Videos Chip", "Show total video count badge in folder header", showTotalVideos) { AppSettings.setShowTotalVideosChip(it) }
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 SwitchPreferenceRow("Show Total Duration Chip", "Show cumulative playback time in folder header", showTotalDuration) { AppSettings.setShowTotalDurationChip(it) }
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
-                SwitchPreferenceRow("Show NEW Badge", "Highlight recently added files on Home & Folder screens", showNewBadge) { AppSettings.setShowNewBadge(it) }
+                SwitchPreferenceRow("Show Label for New Unplayed Videos", "Highlight newly added unplayed files with a NEW badge", showNewBadge) { AppSettings.setShowNewBadge(it) }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                SwitchPreferenceRow("Auto-Scroll to Last Played", "Automatically scroll folders and lists back to your last played item", autoScrollLast) { AppSettings.setAutoScrollToLastPlayed(it) }
             }
         }
 
@@ -752,6 +826,42 @@ private fun AppearanceDetailScreen(onBack: () -> Unit) {
         item {
             SettingsCard {
                 Text("Thumbnails", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                SwitchPreferenceRow("Show Video Thumbnails", "Display video frame thumbnails inside browser & folder cards", showVideoThumbs) { AppSettings.setShowVideoThumbnails(it) }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                SwitchPreferenceRow("Smart Embed Thumbnail Generator", "Extract cover frames automatically when files lack embedded artwork", smartEmbedThumbs) { AppSettings.setSmartEmbedThumbnails(it) }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                Text("Thumbnail Extraction Mode", fontWeight = FontWeight.Medium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "SMART" to "Smart Embed",
+                        "FIRST_FRAME" to "First Frame",
+                        "PERCENT" to "Frame at %",
+                        "EMBEDDED" to "Embedded Cover"
+                    ).forEach { (id, lbl) ->
+                        FilterChip(selected = thumbMode == id, onClick = { AppSettings.setThumbnailMode(id) }, label = { Text(lbl) })
+                    }
+                }
+                if (thumbMode == "PERCENT") {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Seek Frame Position", fontWeight = FontWeight.Medium)
+                        Text("$thumbPositionPct%", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    }
+                    Slider(
+                        value = thumbPositionPct.toFloat(),
+                        onValueChange = { AppSettings.setThumbnailPositionPct(it.roundToInt()) },
+                        valueRange = 5f..90f
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                Text("Thumbnail Quality", fontWeight = FontWeight.Medium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("LOW" to "Fast (Low)", "MEDIUM" to "Balanced", "HIGH" to "High HD").forEach { (id, lbl) ->
+                        FilterChip(selected = thumbQuality == id, onClick = { AppSettings.setThumbnailQuality(id) }, label = { Text(lbl) })
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                SwitchPreferenceRow("Tap Thumbnail to Select", "Tap any video thumbnail to select items instead of opening playback", tapThumbSelect) { AppSettings.setTapThumbnailToSelect(it) }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 SwitchPreferenceRow("Folder Collage Thumbnails", "Preview cover frames on folder cards", showFolderThumb) { AppSettings.setShowFolderThumbnails(it) }
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 SwitchPreferenceRow("Generate Network Stream Thumbnails", "Sample frames over HTTP/WebDAV (uses bandwidth)", netThumbs) { AppSettings.setNetworkThumbnailsEnabled(it) }
@@ -890,13 +1000,22 @@ private fun NavigationDetailScreen(onBack: () -> Unit) {
             SettingsCard {
                 val enabledServers by AppSettings.enabledServerTabs.collectAsState()
                 val configuredServers by AppSettings.mediaServers.collectAsState()
+                val autoShowServer by AppSettings.autoShowServerTabOnConnect.collectAsState()
                 Text("Optional Media Server Tabs", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(
                     "Shown in bottom navigation only when configured or explicitly enabled. Folders remain inside the Home browser.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                SwitchPreferenceRow(
+                    title = "Auto-Show Server Tab After Connecting",
+                    subtitle = "Automatically pin Jellyfin, Navidrome, or Audiobooks tab after connecting a server",
+                    checked = autoShowServer,
+                    onCheckedChange = { AppSettings.setAutoShowServerTabOnConnect(it) }
+                )
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 listOf(
+                    "TORRENT" to "Torrent (Setup, Hero Showcase & Magnet Streamer)",
                     "JELLYFIN" to "Jellyfin (Movies, Shows & Libraries)",
                     "NAVIDROME" to "Navidrome (Music & Playlists)",
                     "AUDIOBOOKS" to "Audiobookshelf (Books & Chapters)"
@@ -905,10 +1024,10 @@ private fun NavigationDetailScreen(onBack: () -> Unit) {
                         (srvId == "JELLYFIN" && it.kind == com.cmstudio.player.ui.servers.MediaServerKind.JELLYFIN) ||
                             (srvId == "NAVIDROME" && it.kind == com.cmstudio.player.ui.servers.MediaServerKind.NAVIDROME) ||
                             (srvId == "AUDIOBOOKS" && it.kind == com.cmstudio.player.ui.servers.MediaServerKind.AUDIOBOOKSHELF)
-                    }
+                    } || (srvId == "TORRENT" && AppSettings.torrentSetupCompleted.value)
                     SwitchPreferenceRow(
                         title = srvLabel,
-                        subtitle = if (hasProfile) "Server configured — toggle to show/hide tab" else "Enable to add & connect a server",
+                        subtitle = if (hasProfile) "Ready / configured — toggle to show or hide tab" else "Enable to set up & open tab",
                         checked = srvId in enabledServers,
                         onCheckedChange = { AppSettings.setServerTabEnabled(srvId, it) }
                     )
@@ -986,11 +1105,25 @@ private fun NavigationDetailScreen(onBack: () -> Unit) {
 }
 
 // 4. Player Layout & HUD (Visual Landscape/Portrait Summary, Drag Editor, Live Seekbar Previews, Overlays)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun VideoPlayerDetailScreen(onBack: () -> Unit) {
+private fun VideoPlayerDetailScreen(
+    onBack: () -> Unit,
+    onNavigate: (SettingsDestinationPage) -> Unit = {}
+) {
     var selectedSlot by remember { mutableStateOf(com.cmstudio.player.ui.player.PlayerControlCatalog.SLOT_TOP_RIGHT) }
 
-    SettingsSubScreen(title = "Player Layout", subtitle = "Controls layout, seekbar styles, overlays & screenshots", onBack = onBack) {
+    SettingsSubScreen(title = "Player & Layout", subtitle = "Controls layout, seekbar styles, stats overlay & display", onBack = onBack) {
+        item {
+            SettingsCard {
+                Text("Player Sub-Sections", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = false, onClick = { onNavigate(SettingsDestinationPage.VIDEO_RENDERING) }, label = { Text("Video Rendering") }, leadingIcon = { Icon(Icons.Rounded.AspectRatio, null, Modifier.size(16.dp)) })
+                    FilterChip(selected = false, onClick = { onNavigate(SettingsDestinationPage.SCREEN_ORIENTATION) }, label = { Text("Screen & Orientation") }, leadingIcon = { Icon(Icons.Rounded.ScreenRotation, null, Modifier.size(16.dp)) })
+                    FilterChip(selected = false, onClick = { onNavigate(SettingsDestinationPage.BACKGROUND_PLAYBACK) }, label = { Text("Background & PiP") }, leadingIcon = { Icon(Icons.Rounded.PictureInPictureAlt, null, Modifier.size(16.dp)) })
+                }
+            }
+        }
         item {
             PlayerControlsVisualSummaryCard(
                 activeSlot = selectedSlot,
@@ -1011,6 +1144,14 @@ private fun VideoPlayerDetailScreen(onBack: () -> Unit) {
         }
         item {
             OverlayAndScreenshotSettingsCards()
+        }
+        item {
+            SettingsCard {
+                Text("Custom Drawer Shortcut Buttons", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                CategoryNavigationRow("Manage Custom Player Buttons", "Create & toggle custom MPV command buttons in the player drawer", Icons.Rounded.AddCircleOutline, Color(0xFF0EA5E9)) {
+                    onNavigate(SettingsDestinationPage.CUSTOM_BUTTONS)
+                }
+            }
         }
         item {
             OutlinedButton(
@@ -1285,11 +1426,25 @@ private fun DecoderEngineDetailScreen(onBack: () -> Unit) {
     val debandRange by AppSettings.debandRange.collectAsState()
     val debandGrain by AppSettings.debandGrain.collectAsState()
     val animeMode by AppSettings.anime4kMode.collectAsState()
+    val hdrToysProfile by AppSettings.hdrToysProfile.collectAsState()
     val animeQuality by AppSettings.anime4kQuality.collectAsState()
+    val anime4kIn4k by AppSettings.anime4kIn4k.collectAsState()
+    val anime4kDarken by AppSettings.anime4kDarken.collectAsState()
+    val anime4kThin by AppSettings.anime4kThin.collectAsState()
+    val anime4kDeblur by AppSettings.anime4kDeblur.collectAsState()
+    val mpvConfEnabled by AppSettings.mpvConfEnabled.collectAsState()
+    val mpvConfText by AppSettings.mpvConfText.collectAsState()
     val minBuf by AppSettings.minBufferMs.collectAsState()
     val maxBuf by AppSettings.maxBufferMs.collectAsState()
     val bufPlay by AppSettings.bufferForPlaybackMs.collectAsState()
     var showBufferDialog by remember { mutableStateOf(false) }
+    var showGpuNextWarning by remember { mutableStateOf(false) }
+    val vulkanReport = remember(context) {
+        com.cmstudio.player.engine.VulkanCapabilities.inspect(context)
+    }
+    val ownedMpvKeys = remember(mpvConfEnabled, mpvConfText) {
+        AppSettings.getMpvConfOwnedOptions()
+    }
     val codecReport by produceState<CodecInspector.InspectionResult?>(initialValue = null, context) {
         value = withContext(Dispatchers.IO) { runCatching { CodecInspector.inspect(context.applicationContext) }.getOrNull() }
     }
@@ -1315,6 +1470,25 @@ private fun DecoderEngineDetailScreen(onBack: () -> Unit) {
         // Card 1: Engine Selection & Smart Routing
         item {
             SettingsCard {
+                Text("One-Tap Render Presets", fontWeight = FontWeight.Bold)
+                Text(
+                    "Instantly tune profile, shaders, tone mapping & decoder priority",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    com.cmstudio.player.engine.PlayerRenderPreset.entries.forEach { preset ->
+                        val active = mpvProfile == preset.mpvProfile &&
+                            animeMode == preset.anime4kMode &&
+                            hdrToysProfile == preset.hdrToysProfile
+                        FilterChip(
+                            selected = active,
+                            onClick = { AppSettings.applyRenderPreset(preset) },
+                            label = { Text(preset.label) }
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 Text("Default Playback Engine", fontWeight = FontWeight.Bold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
@@ -1340,15 +1514,86 @@ private fun DecoderEngineDetailScreen(onBack: () -> Unit) {
         item {
             SettingsCard {
                 Text("MPV Rendering & Backend", fontWeight = FontWeight.Bold)
+                if (ownedMpvKeys.isNotEmpty()) {
+                    val rendererOwned = ownedMpvKeys.intersect(setOf("profile", "vo", "gpu-api", "gpu-context", "hwdec", "vf", "deband", "glsl-shaders"))
+                    if (rendererOwned.isNotEmpty()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Managed by mpv.conf: ${rendererOwned.sorted().joinToString(", ")}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
                 Text("Quality Profile", fontWeight = FontWeight.SemiBold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("fast" to "Fast", "high-quality" to "High Quality", "gpu-hq" to "GPU-HQ").forEach { (id, lbl) ->
-                        FilterChip(selected = mpvProfile == id, onClick = { AppSettings.setMpvProfile(id) }, label = { Text(lbl) })
+                        FilterChip(
+                            selected = mpvProfile == id,
+                            enabled = "profile" !in ownedMpvKeys,
+                            onClick = { AppSettings.setMpvProfile(id) },
+                            label = { Text(lbl) }
+                        )
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
-                SwitchPreferenceRow("Use gpu-next Renderer", "Enable modern experimental libplacebo-based video output", useGpuNext) { AppSettings.setUseGpuNext(it) }
-                SwitchPreferenceRow("Vulkan GPU Backend (Opt-in)", "Use Vulkan androidvk context with automatic OpenGL fallback", useVulkan) { AppSettings.setUseVulkan(it) }
+                SwitchPreferenceRow(
+                    title = "Use gpu-next Renderer",
+                    subtitle = if (useVulkan) {
+                        "Experimental libplacebo output (active with Vulkan backend)"
+                    } else {
+                        "Experimental libplacebo video output (conflicts with OpenGL Anime4K)"
+                    },
+                    checked = useGpuNext
+                ) { enabled ->
+                    if (com.cmstudio.player.engine.RendererBackendPolicy.shouldWarnOnGpuNextEnable(enabled, useGpuNext, useVulkan && vulkanReport.supported)) {
+                        showGpuNextWarning = true
+                    } else {
+                        AppSettings.setUseGpuNext(enabled)
+                        if (enabled && !useVulkan) {
+                            AppSettings.setAnime4kMode("OFF")
+                            AppSettings.setAnime4k(false)
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Vulkan GPU Backend (Opt-in)", fontWeight = FontWeight.Medium)
+                        Text(
+                            text = vulkanReport.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (vulkanReport.supported) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            }
+                        )
+                    }
+                    Switch(
+                        checked = useVulkan && vulkanReport.supported,
+                        enabled = vulkanReport.supported && "gpu-api" !in ownedMpvKeys && "gpu-context" !in ownedMpvKeys,
+                        onCheckedChange = { enabled ->
+                            if (vulkanReport.supported) {
+                                AppSettings.setUseVulkan(enabled)
+                                if (!enabled && useGpuNext && animeMode != "OFF") {
+                                    AppSettings.setUseGpuNext(false)
+                                }
+                            }
+                        }
+                    )
+                }
                 SwitchPreferenceRow("Force YUV420P Pixel Format", "Workaround green/washed frames on specific Mali GPUs", useYuv420p) { AppSettings.setUseYuv420p(it) }
                 SwitchPreferenceRow("HDR Tone Mapping (bt.2446a)", "Dynamic HDR-to-SDR mapping on standard displays", hdrTonemap) { AppSettings.setHdrTonemapping(it) }
 
@@ -1385,16 +1630,85 @@ private fun DecoderEngineDetailScreen(onBack: () -> Unit) {
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 Text("Anime4K GLSL Shaders (MIT)", fontWeight = FontWeight.SemiBold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("OFF" to "Off", "MODE_A" to "Mode A", "MODE_B" to "Mode B", "MODE_C" to "Mode C", "MODE_AA" to "Mode A+A").forEach { (id, lbl) ->
-                        FilterChip(selected = animeMode == id, onClick = { AppSettings.setAnime4kMode(id) }, label = { Text(lbl) })
+                    listOf("OFF" to "Off", "MODE_A" to "Mode A", "MODE_B" to "Mode B", "MODE_C" to "Mode C", "MODE_AA" to "Mode A+A", "MODE_BB" to "Mode B+B", "MODE_CA" to "Mode C+A").forEach { (id, lbl) ->
+                        FilterChip(
+                            selected = animeMode == id,
+                            enabled = "glsl-shaders" !in ownedMpvKeys,
+                            onClick = {
+                                AppSettings.setAnime4kMode(id)
+                                val active = id != "OFF"
+                                AppSettings.setAnime4k(active)
+                                if (active && !(useVulkan && vulkanReport.supported)) {
+                                    AppSettings.setUseGpuNext(false)
+                                }
+                            },
+                            label = { Text(lbl) }
+                        )
                     }
                 }
                 if (animeMode != "OFF") {
+                    Text("Shader Quality", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("FAST" to "Fast (S)", "BALANCED" to "Balanced (M)", "HQ" to "High Quality (L)").forEach { (q, lbl) ->
                             FilterChip(selected = animeQuality == q, onClick = { AppSettings.setAnime4kQuality(q) }, label = { Text(lbl) })
                         }
                     }
+                    SwitchPreferenceRow(
+                        title = "Use Anime4K in 4K",
+                        subtitle = "Enable higher-resolution CNN upscale shaders on mid/high GPUs",
+                        checked = anime4kIn4k
+                    ) { AppSettings.setAnime4kIn4k(it) }
+                    SwitchPreferenceRow(
+                        title = "Darken Lines",
+                        subtitle = "Enhance dark animation linework contrast after upscaling",
+                        checked = anime4kDarken
+                    ) { AppSettings.setAnime4kDarken(it) }
+                    SwitchPreferenceRow(
+                        title = "Thin Lines",
+                        subtitle = "Refine blurry or overly thick animation outlines",
+                        checked = anime4kThin
+                    ) { AppSettings.setAnime4kThin(it) }
+                    SwitchPreferenceRow(
+                        title = "Deblur (DoG)",
+                        subtitle = "Sharpen soft edges before neural upscaling",
+                        checked = anime4kDeblur
+                    ) { AppSettings.setAnime4kDeblur(it) }
+                }
+                if (showGpuNextWarning) {
+                    AlertDialog(
+                        onDismissRequest = { showGpuNextWarning = false },
+                        title = { Text("Enable gpu-next Renderer?", fontWeight = FontWeight.Bold) },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "gpu-next uses experimental libplacebo rendering on OpenGL ES. Some Mali/Adreno GPUs may show a purple tint unless you add opengl-pbo=no in mpv.conf.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Surface(
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = "Anime4K GLSL shaders over OpenGL will be disabled automatically while gpu-next is active (unless Vulkan 1.3 is enabled).",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                AppSettings.setUseGpuNext(true)
+                                AppSettings.setAnime4kMode("OFF")
+                                AppSettings.setAnime4k(false)
+                                showGpuNextWarning = false
+                            }) { Text("Enable Anyway") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showGpuNextWarning = false }) { Text("Cancel") }
+                        }
+                    )
                 }
             }
         }
@@ -1573,8 +1887,8 @@ private fun AudioDetailScreen(onBack: () -> Unit) {
             SettingsCard {
                 Text("Music Player Behavior & Appearance", fontWeight = FontWeight.SemiBold)
                 Text("Visualizer Style", fontWeight = FontWeight.Medium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("WAVE" to "Wave", "BARS" to "Bars", "RING" to "Pulse Ring", "OFF" to "Off").forEach { (id, lbl) ->
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    com.cmstudio.player.ui.music.MusicVisualizerCatalog.styles.forEach { (id, lbl) ->
                         FilterChip(selected = vizStyle == id, onClick = { AppSettings.setMusicVisualizerStyle(id) }, label = { Text(lbl) })
                     }
                 }
@@ -1820,6 +2134,8 @@ private fun GesturesDetailScreen(onBack: () -> Unit) {
     val showVbHud by AppSettings.showGestureVolBrightOverlay.collectAsState()
     val swipeUpPl by AppSettings.swipeUpOpensPlaylist.collectAsState()
     val pinchZoom by AppSettings.pinchZoomEnabled.collectAsState()
+    val rememberPinchZoom by AppSettings.rememberPinchZoom.collectAsState()
+    val pinchZoomSubtitles by AppSettings.pinchZoomSubtitles.collectAsState()
     val haptics by AppSettings.hapticFeedback.collectAsState()
     val allowGesturesInPanels by AppSettings.allowGesturesInPanels.collectAsState()
     val dtLeftAction by AppSettings.doubleTapLeftAction.collectAsState()
@@ -1930,6 +2246,11 @@ private fun GesturesDetailScreen(onBack: () -> Unit) {
                 }
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 SwitchPreferenceRow("Two-Finger Pinch to Zoom", "Pinch & pan inside the video viewport", pinchZoom) { AppSettings.setPinchZoomEnabled(it) }
+                SwitchPreferenceRow("Remember Pinch-to-Zoom Level", "Persist zoom level across new videos", rememberPinchZoom) { AppSettings.setRememberPinchZoom(it) }
+                SwitchPreferenceRow("Pinch-to-Zoom Subtitles", "Scale subtitle viewport alongside two-finger video zoom", pinchZoomSubtitles) {
+                    AppSettings.setPinchZoomSubtitles(it)
+                    AppSettings.setSubScaleByWindow(it)
+                }
                 SwitchPreferenceRow("Show Seek Preview Card", "Display seek delta box when scrubbing", showSeekHud) { AppSettings.setShowGestureSeekOverlay(it) }
                 SwitchPreferenceRow("Show Volume/Brightness Bars", "Display side meters during vertical swipes", showVbHud) { AppSettings.setShowGestureVolBrightOverlay(it) }
                 SwitchPreferenceRow("Haptic Feedback", "Subtle tactile confirmation on seek and nav interactions", haptics) { AppSettings.setHapticFeedback(it) }
@@ -1950,6 +2271,7 @@ private fun ScreenOrientationDetailScreen(onBack: () -> Unit) {
     val orientation by AppSettings.screenOrientation.collectAsState()
     val keepOn by AppSettings.keepScreenOn.collectAsState()
     val keepOnPaused by AppSettings.keepScreenOnWhenPaused.collectAsState()
+    val autoHdrBright by AppSettings.autoHdrBrightnessBoost.collectAsState()
 
     SettingsSubScreen(title = "Screen & Orientation", subtitle = "Auto-matches vertical/horizontal videos & 8 locks", onBack = onBack) {
         item {
@@ -1966,6 +2288,14 @@ private fun ScreenOrientationDetailScreen(onBack: () -> Unit) {
                 }
                 SwitchPreferenceRow("Keep Screen On When Paused", "Prevent screen timeout even while playback is paused", keepOnPaused) {
                     AppSettings.setKeepScreenOnWhenPaused(it)
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                SwitchPreferenceRow(
+                    "Auto HDR Brightness Boost",
+                    "Automatically boost display brightness during HDR10, HLG, or Dolby Vision playback",
+                    autoHdrBright
+                ) {
+                    AppSettings.setAutoHdrBrightnessBoost(it)
                 }
             }
         }
@@ -2005,11 +2335,25 @@ private fun BackgroundPlaybackDetailScreen(onBack: () -> Unit) {
 
 // 13. Network & Streaming
 @Composable
-private fun NetworkStreamingDetailScreen(onBack: () -> Unit) {
+private fun NetworkStreamingDetailScreen(
+    onBack: () -> Unit,
+    onNavigate: (SettingsDestinationPage) -> Unit = {}
+) {
     val wifiOnly by AppSettings.wifiOnlyNetwork.collectAsState()
     val timeoutSec by AppSettings.networkTimeoutSec.collectAsState()
 
-    SettingsSubScreen(title = "Network & Streaming", subtitle = "HTTP/WebDAV timeouts & data controls", onBack = onBack) {
+    SettingsSubScreen(title = "Network & Casting", subtitle = "yt-dlp streaming, HTTP/WebDAV timeouts & system cast", onBack = onBack) {
+        item {
+            SettingsCard {
+                CategoryNavigationRow("yt-dlp Stream Extractor & Cookies", "Quality cap, AV1/VP9 codec, HDR, geo-bypass, proxy & headers", Icons.Rounded.Download, Color(0xFFEA580C)) {
+                    onNavigate(SettingsDestinationPage.YTDLP_STREAMING)
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                CategoryNavigationRow("Casting & External Display", "Configure Android system Cast & wireless display output", Icons.Rounded.Cast, Color(0xFF78716C)) {
+                    onNavigate(SettingsDestinationPage.CASTING)
+                }
+            }
+        }
         item {
             SettingsCard {
                 SwitchPreferenceRow("Browse Network Shares on Wi-Fi Only", "Prevent metered mobile data usage inside Network File Browser", wifiOnly) {
@@ -2027,6 +2371,135 @@ private fun NetworkStreamingDetailScreen(onBack: () -> Unit) {
         item {
             OutlinedButton(onClick = { AppSettings.resetNetworkPreferences() }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                 Text("Reset Network Preferences")
+            }
+        }
+    }
+}
+
+// 13b. yt-dlp Stream Extractor & Cookies
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun YtdlpStreamingDetailScreen(onBack: () -> Unit) {
+    val maxHeight by AppSettings.ytdlMaxHeight.collectAsState()
+    val codecPref by AppSettings.ytdlCodecPreference.collectAsState()
+    val preferHdr by AppSettings.ytdlPreferHdr.collectAsState()
+    val writeSubs by AppSettings.ytdlWriteSubs.collectAsState()
+    val writeAutoSubs by AppSettings.ytdlWriteAutoSubs.collectAsState()
+    val geoBypass by AppSettings.ytdlGeoBypass.collectAsState()
+    val allowPlaylist by AppSettings.ytdlAllowPlaylist.collectAsState()
+    val proxyUrl by AppSettings.ytdlProxyUrl.collectAsState()
+    val cookiesPath by AppSettings.ytdlCookiesPath.collectAsState()
+    val customUa by AppSettings.ytdlCustomUserAgent.collectAsState()
+    val customRef by AppSettings.ytdlCustomReferer.collectAsState()
+    var showCookieWebView by remember { mutableStateOf(false) }
+    val cookieCtx = LocalContext.current
+
+    if (showCookieWebView) {
+        WebsiteCookieLoginDialog(
+            customUserAgent = customUa,
+            onDismiss = { showCookieWebView = false },
+            onCookiesSaved = { outFile ->
+                AppSettings.setYtdlCookiesPath(outFile.absolutePath)
+                Toast.makeText(cookieCtx, "Session cookies saved cleanly", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    SettingsSubScreen(title = "yt-dlp Streaming", subtitle = "Stream format selector, subtitles, proxy & auth headers", onBack = onBack) {
+        item {
+            SettingsCard {
+                Text("Maximum Stream Resolution", fontWeight = FontWeight.Bold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        -1 to "Best Available",
+                        2160 to "2160p (4K)",
+                        1440 to "1440p",
+                        1080 to "1080p",
+                        720 to "720p",
+                        480 to "480p",
+                        0 to "Audio Only"
+                    ).forEach { (h, lbl) ->
+                        FilterChip(selected = maxHeight == h, onClick = { AppSettings.setYtdlMaxHeight(h) }, label = { Text(lbl) })
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                Text("Preferred Video Codec", fontWeight = FontWeight.Bold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("AUTO" to "Auto", "AV1" to "AV1", "VP9" to "VP9", "AVC" to "H.264", "HEVC" to "HEVC").forEach { (id, lbl) ->
+                        FilterChip(selected = codecPref == id, onClick = { AppSettings.setYtdlCodecPreference(id) }, label = { Text(lbl) })
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                SwitchPreferenceRow("Prefer HDR Streams", "Prioritize HDR10 / HLG video streams when available", preferHdr) { AppSettings.setYtdlPreferHdr(it) }
+                SwitchPreferenceRow("Extract Subtitles", "Fetch sidecar captions for extracted web videos", writeSubs) { AppSettings.setYtdlWriteSubs(it) }
+                SwitchPreferenceRow("Include Auto-Generated Captions", "Include auto-translated / ASR subtitles if standard ones are missing", writeAutoSubs) { AppSettings.setYtdlWriteAutoSubs(it) }
+                SwitchPreferenceRow("Bypass Geo-Restrictions", "Send X-Forwarded-For geo-bypass headers when resolving URLs", geoBypass) { AppSettings.setYtdlGeoBypass(it) }
+                SwitchPreferenceRow("Allow Full Playlists", "Resolve playlist URLs rather than forcing single-video mode", allowPlaylist) { AppSettings.setYtdlAllowPlaylist(it) }
+            }
+        }
+        item {
+            SettingsCard {
+                Text("Network Proxy & Session Headers", fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = proxyUrl,
+                    onValueChange = { AppSettings.setYtdlProxyUrl(it) },
+                    label = { Text("HTTP / SOCKS5 Proxy URL") },
+                    placeholder = { Text("http://127.0.0.1:8080") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = customUa,
+                    onValueChange = { AppSettings.setYtdlCustomUserAgent(it) },
+                    label = { Text("Custom User-Agent (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = customRef,
+                    onValueChange = { AppSettings.setYtdlCustomReferer(it) },
+                    label = { Text("Custom Referer Header (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = cookiesPath,
+                    onValueChange = { AppSettings.setYtdlCookiesPath(it) },
+                    label = { Text("Netscape Cookies .txt Path (Optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { showCookieWebView = true },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Sign In (WebView Cookies)", maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        enabled = cookiesPath.isNotBlank(),
+                        onClick = {
+                            if (cookiesPath.isNotBlank()) {
+                                runCatching { File(cookiesPath).delete() }
+                            }
+                            AppSettings.setYtdlCookiesPath("")
+                            Toast.makeText(cookieCtx, "Cleared cookies", Toast.LENGTH_SHORT).show()
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Clear")
+                    }
+                }
+            }
+        }
+        item {
+            OutlinedButton(
+                onClick = { AppSettings.resetYtdlpPreferences() },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("Reset yt-dlp Preferences")
             }
         }
     }
@@ -2085,6 +2558,8 @@ private fun MediaLibraryDetailScreen(onBack: () -> Unit) {
     val includeAudio by AppSettings.includeAudioFilesInVideoLib.collectAsState()
     val minAudioDur by AppSettings.minAudioDurationSec.collectAsState()
     val albumPalette by AppSettings.albumPaletteBackground.collectAsState()
+    val treeFlattenDepth by AppSettings.treeFlattenDepth.collectAsState()
+    val deleteFolderAllContents by AppSettings.deleteFolderAllContents.collectAsState()
 
     val safFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
@@ -2102,6 +2577,14 @@ private fun MediaLibraryDetailScreen(onBack: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = folderMode == "FOLDER", onClick = { AppSettings.setFolderViewMode("FOLDER") }, label = { Text("Flat Folders") })
                     FilterChip(selected = folderMode == "TREE", onClick = { AppSettings.setFolderViewMode("TREE") }, label = { Text("Directory Tree") })
+                }
+                if (folderMode == "TREE") {
+                    Text("Directory Tree Flatten Depth", fontWeight = FontWeight.Medium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0 to "Off", 1 to "1 Level", 2 to "2 Levels", 3 to "3 Levels").forEach { (depth, lbl) ->
+                            FilterChip(selected = treeFlattenDepth == depth, onClick = { AppSettings.setTreeFlattenDepth(depth) }, label = { Text(lbl) })
+                        }
+                    }
                 }
                 Text("Video Display Layout", fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2133,6 +2616,9 @@ private fun MediaLibraryDetailScreen(onBack: () -> Unit) {
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 SwitchPreferenceRow("Show Hidden Media Folders", "Include dot-folders (e.g. .nomedia / .hidden) during scans", showHidden) {
                     AppSettings.setShowHiddenMediaFolders(it)
+                }
+                SwitchPreferenceRow("Delete All Folder Contents", "Also remove non-media sidecar files and subfolders when deleting a folder", deleteFolderAllContents) {
+                    AppSettings.setDeleteFolderAllContents(it)
                 }
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 Text("Excluded Folders (${excludedFolders.size})", fontWeight = FontWeight.Bold)
@@ -2183,8 +2669,12 @@ private fun MediaLibraryDetailScreen(onBack: () -> Unit) {
 }
 
 // 16. Advanced (Cache Clear + Confirmed History Clear + Non-destructive Preferences Reset)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AdvancedDetailScreen(onBack: () -> Unit) {
+private fun AdvancedDetailScreen(
+    onBack: () -> Unit,
+    onNavigate: (SettingsDestinationPage) -> Unit = {}
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var cacheBytes by remember { mutableStateOf(0L) }
@@ -2196,9 +2686,44 @@ private fun AdvancedDetailScreen(onBack: () -> Unit) {
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var showResetPrefsDialog by remember { mutableStateOf(false) }
 
-    SettingsSubScreen(title = "Advanced", subtitle = "mpv.conf, JSON backups, cache & logging", onBack = onBack) {
+    SettingsSubScreen(title = "Advanced", subtitle = "mpv.conf, JSON backups, cache, extra features & logs", onBack = onBack) {
+        item {
+            SettingsCard {
+                CategoryNavigationRow("Extra Features", "Smart collections, watch stats, library health & activity log", Icons.Rounded.AutoAwesome, Color(0xFFEC4899)) {
+                    onNavigate(SettingsDestinationPage.EXTRA_FEATURES)
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                CategoryNavigationRow("Lua & JS Scripts", "Author, toggle & edit MPV scripts inside mpv/scripts", Icons.Rounded.Code, Color(0xFF8B5CF6)) {
+                    onNavigate(SettingsDestinationPage.LUA_SCRIPTS)
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                CategoryNavigationRow("Custom Player Buttons", "Quick custom MPV command shortcuts in the player drawer", Icons.Rounded.AddCircleOutline, Color(0xFF0EA5E9)) {
+                    onNavigate(SettingsDestinationPage.CUSTOM_BUTTONS)
+                }
+            }
+        }
         item {
             SafeMpvConfCard()
+        }
+        item {
+            val mpvRoot = remember(context) { File(context.filesDir, "mpv") }
+            val scriptCount = remember(context) { File(mpvRoot, "scripts").listFiles()?.count { it.extension.lowercase() in setOf("lua", "js") } ?: 0 }
+            val shaderCount = remember(context) { File(mpvRoot, "shaders/anime4k").listFiles()?.count { it.extension.equals("glsl", true) } ?: 0 }
+            val fontCount = remember(context) { File(context.filesDir, "fonts").listFiles()?.size ?: 0 }
+            SettingsCard {
+                Text("Unified MPV Workspace Folders", fontWeight = FontWeight.Bold)
+                Text(
+                    "Root: ${mpvRoot.absolutePath}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    androidx.compose.material3.AssistChip(onClick = {}, label = { Text("scripts/: $scriptCount Lua/JS") })
+                    androidx.compose.material3.AssistChip(onClick = {}, label = { Text("shaders/: $shaderCount GLSL") })
+                    androidx.compose.material3.AssistChip(onClick = {}, label = { Text("fonts/: $fontCount Fonts") })
+                    androidx.compose.material3.AssistChip(onClick = {}, label = { Text("Subtitles/ Ready") })
+                }
+            }
         }
         item {
             JsonBackupAndRestoreCard()

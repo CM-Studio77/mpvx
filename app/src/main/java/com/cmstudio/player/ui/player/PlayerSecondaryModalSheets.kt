@@ -1,5 +1,6 @@
 package com.cmstudio.player.ui.player
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -27,10 +28,12 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,8 +59,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.cmstudio.player.player.LocalClipTrimmer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,6 +108,8 @@ internal fun FrostedEngineDecoderSheet(
             when {
                 defaultEnginePref.equals("MPV", ignoreCase = true) -> "MPV"
                 defaultEnginePref.equals("NATIVE", ignoreCase = true) -> "NATIVE"
+                defaultEnginePref.equals("AUTO", ignoreCase = true) -> "AUTO"
+                activeEngine.equals("MPV", ignoreCase = true) -> "MPV"
                 activeEngine.equals("Native", ignoreCase = true) -> "NATIVE"
                 else -> "AUTO"
             }
@@ -156,12 +164,11 @@ internal fun FrostedEngineDecoderSheet(
                             fontWeight = FontWeight.Bold,
                             color = frostedDarkText
                         )
+                        val cleanDecoder = if (activeDecoderName.isBlank() || activeDecoderName.equals("no", ignoreCase = true)) {
+                            if (isMpvActive) "Software (FFmpeg)" else "Media3"
+                        } else activeDecoderName
                         Text(
-                            text = if (activeDecoderName.isNotBlank()) {
-                                "${if (isMpvActive) "MPV" else "Native"} • $activeDecoderName"
-                            } else {
-                                if (isMpvActive) "MPV renderer (libmpv)" else "Media3 ExoPlayer"
-                            },
+                            text = "${if (isMpvActive) "MPV" else "Native"} • $cleanDecoder",
                             style = MaterialTheme.typography.bodySmall,
                             color = frostedMutedText
                         )
@@ -245,6 +252,52 @@ internal fun FrostedEngineDecoderSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
             Text(
+                text = "Quick Render Presets",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = frostedPrimary
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            val curMpvProfile by AppSettings.mpvProfile.collectAsState()
+            val curAnimeMode by AppSettings.anime4kMode.collectAsState()
+            val curHdrProfile by AppSettings.hdrToysProfile.collectAsState()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                com.cmstudio.player.engine.PlayerRenderPreset.entries.forEach { preset ->
+                    val presetActive = curMpvProfile == preset.mpvProfile &&
+                        curAnimeMode == preset.anime4kMode &&
+                        curHdrProfile == preset.hdrToysProfile
+                    Surface(
+                        onClick = {
+                            AppSettings.applyRenderPreset(preset)
+                            if (showActionFeedbackPills) {
+                                onActionFeedback("Preset: ${preset.label}")
+                            }
+                        },
+                        shape = CircleShape,
+                        color = if (presetActive) frostedPrimary else frostedSelectedBg,
+                        border = BorderStroke(
+                            1.dp,
+                            if (presetActive) frostedPrimary else frostedPrimary.copy(alpha = 0.25f)
+                        )
+                    ) {
+                        Text(
+                            text = preset.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (presetActive) Color.White else frostedDarkText,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
                 text = "Decoder",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
@@ -316,14 +369,14 @@ internal fun FrostedEngineDecoderSheet(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
-                        "OFF" to "Off",
-                        "MODE_A" to "A",
-                        "MODE_B" to "B",
-                        "MODE_C" to "C",
-                        "MODE_AA" to "A+",
-                        "MODE_BB" to "B+",
-                        "MODE_CA" to "C+"
-                    ).forEach { (k, lbl) ->
+                        Triple("OFF", "Off", "None"),
+                        Triple("MODE_A", "Mode A", "Restore"),
+                        Triple("MODE_B", "Mode B", "Deblur"),
+                        Triple("MODE_C", "Mode C", "Denoise"),
+                        Triple("MODE_AA", "Mode A+", "Restore+"),
+                        Triple("MODE_BB", "Mode B+", "Deblur+"),
+                        Triple("MODE_CA", "Mode C+", "Denoise+")
+                    ).forEach { (k, lbl, sub) ->
                         val sel = animeMode == k
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -333,13 +386,22 @@ internal fun FrostedEngineDecoderSheet(
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { AppSettings.setAnime4kMode(k) }
                         ) {
-                            Text(
-                                text = lbl,
-                                color = if (sel) Color(0xFF21005D) else frostedDarkText,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 14.dp)
-                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(vertical = 6.dp, horizontal = 10.dp)
+                            ) {
+                                Text(
+                                    text = lbl,
+                                    color = if (sel) Color(0xFF21005D) else frostedDarkText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
+                                )
+                                Text(
+                                    text = sub,
+                                    color = if (sel) Color(0xFF6750A4) else frostedDarkText.copy(alpha = 0.6f),
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
                         }
                     }
                 }
@@ -562,6 +624,8 @@ internal fun VideoPlayerUtilitySheets(
     detectedFps: Float,
     currentPositionMs: Long,
     durationMs: Long,
+    mediaUri: Uri? = null,
+    videoTitle: String = "",
     onSeek: (Long) -> Unit,
     onFrameStep: (Int) -> Unit,
     onCaptureScreenshot: () -> Unit,
@@ -708,6 +772,26 @@ internal fun VideoPlayerUtilitySheets(
                         )
                     }
                 }
+            }
+
+            val rememberZoom by AppSettings.rememberPinchZoom.collectAsState()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Remember Zoom Across Videos", style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                    Text("Keep this zoom level on next video", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.65f))
+                }
+                Switch(
+                    checked = rememberZoom,
+                    onCheckedChange = {
+                        AppSettings.setRememberPinchZoom(it)
+                        if (it) AppSettings.setSavedPinchZoomScale(zoomScale)
+                    },
+                    colors = SwitchDefaults.colors(checkedThumbColor = sheetAccent, checkedTrackColor = sheetAccent.copy(alpha = 0.5f))
+                )
             }
 
             Button(
@@ -1001,6 +1085,52 @@ internal fun VideoPlayerUtilitySheets(
                 ) {
                     Text(if (abLoopActive) "Disable Loop" else "Enable Loop")
                 }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            var isExportingClip by remember { mutableStateOf(false) }
+            var clipStatusMsg by remember { mutableStateOf<String?>(null) }
+            val clipScope = rememberCoroutineScope()
+            OutlinedButton(
+                onClick = {
+                    if (!isExportingClip) {
+                        isExportingClip = true
+                        clipStatusMsg = null
+                        clipScope.launch {
+                            val res = LocalClipTrimmer.exportAbClip(
+                                context = context,
+                                sourceUri = mediaUri,
+                                videoTitle = videoTitle,
+                                startMs = abLoopStartMs,
+                                endMs = abLoopEndMs
+                            )
+                            isExportingClip = false
+                            clipStatusMsg = res.message
+                            Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                },
+                enabled = isValidRange && !isExportingClip,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                if (isExportingClip) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = sheetAccent)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Saving A-B Clip...", color = Color.White)
+                } else {
+                    Icon(Icons.Rounded.ContentCut, contentDescription = null, modifier = Modifier.size(18.dp), tint = sheetAccent)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Save A-B Clip (MP4 to Downloads)", color = Color.White)
+                }
+            }
+            if (!clipStatusMsg.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = clipStatusMsg!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = sheetAccent
+                )
             }
             Spacer(modifier = Modifier.height(20.dp))
         }

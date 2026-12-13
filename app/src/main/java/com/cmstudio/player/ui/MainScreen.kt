@@ -75,7 +75,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DynamicFeed
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Folder
@@ -87,6 +89,7 @@ import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -103,12 +106,16 @@ import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
@@ -126,6 +133,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -169,6 +177,8 @@ import coil.request.ImageRequest
 import com.cmstudio.player.PlaybackHistoryEntry
 import com.cmstudio.player.net.StreamThumbnailStore
 import com.cmstudio.player.net.StreamTitleResolver
+import com.cmstudio.player.ui.AppSettings
+import com.cmstudio.player.ui.dashboard.DashboardMenuSheet
 import com.cmstudio.player.ui.library.CleanHomeScreen
 import com.cmstudio.player.ui.library.LibraryScreen
 import com.cmstudio.player.ui.model.MediaFolderItem
@@ -194,6 +204,8 @@ import com.cmstudio.player.ui.settings.ModernSettingsActivity
 import com.cmstudio.player.ui.streams.CatalogsIptvPane
 import com.cmstudio.player.ui.streams.DownloadsSheet
 import com.cmstudio.player.ui.streams.TorrentFilesSheet
+import com.cmstudio.player.ui.streams.TorrentGroupsSection
+import com.cmstudio.player.ui.streams.TorrentHubScreen
 import com.cmstudio.player.ui.streams.TorrentMagnetPane
 import com.cmstudio.player.ui.streams.YtdlpStreamResolverSheet
 import com.cmstudio.player.ytdlp.YtdlpManager
@@ -223,13 +235,14 @@ enum class MainNavDestination(
 ) {
     // Core tabs follow NavTabRegistry order; server tabs are appended last.
     HOME("Home", Icons.Rounded.Home, 96.dp),
-    LIBRARY("Library", Icons.Rounded.VideoLibrary, 104.dp),
+    MUSIC("Music", Icons.Rounded.MusicNote, 96.dp),
     RECENTS("Recents", Icons.Rounded.History, 108.dp),
     PLAYLISTS("Playlists", Icons.AutoMirrored.Rounded.QueueMusic, 112.dp),
-    MUSIC("Music", Icons.Rounded.MusicNote, 96.dp),
+    LIBRARY("Library", Icons.Rounded.VideoLibrary, 104.dp),
     STREAMS("Streams", Icons.Rounded.Podcasts, 108.dp),
     NETWORK("Network", Icons.Rounded.Lan, 108.dp),
     VAULT("Vault", Icons.Rounded.Lock, 96.dp),
+    TORRENT("Torrent", Icons.Rounded.DynamicFeed, 106.dp),
     JELLYFIN("Jellyfin", Icons.Rounded.Movie, 108.dp),
     NAVIDROME("Navidrome", Icons.Rounded.LibraryMusic, 116.dp),
     AUDIOBOOKS("Audiobooks", Icons.Rounded.Book, 120.dp)
@@ -275,6 +288,7 @@ fun MainScreen(
         val core = orderedTabIds.filter { it in enabledSet && !(vaultEntryHidden && it == "VAULT") }
             .mapNotNull { id -> MainNavDestination.entries.firstOrNull { it.name == id } }
         val serverDests = buildList {
+            if ("TORRENT" in enabledServerTabs) add(MainNavDestination.TORRENT)
             if ("JELLYFIN" in enabledServerTabs) add(MainNavDestination.JELLYFIN)
             if ("NAVIDROME" in enabledServerTabs) add(MainNavDestination.NAVIDROME)
             if ("AUDIOBOOKS" in enabledServerTabs) add(MainNavDestination.AUDIOBOOKS)
@@ -285,6 +299,8 @@ fun MainScreen(
     var selectedDestination by rememberSaveable { mutableStateOf(MainNavDestination.HOME) }
     var requestedNetworkSubTab by rememberSaveable { mutableStateOf(0) }
     var requestedNetworkServerKind by rememberSaveable { mutableStateOf(MediaServerKind.JELLYFIN) }
+    var requestedLibraryQuickFilter by rememberSaveable { mutableStateOf("NONE") }
+    var requestedLibraryQuickFilterSeq by rememberSaveable { mutableStateOf(0) }
     var isExpandedMusicPlayerOpen by rememberSaveable { mutableStateOf(false) }
     var isHomeSelectionMode by remember { mutableStateOf(false) }
     var isHomeFolderOpen by remember { mutableStateOf(false) }
@@ -294,6 +310,8 @@ fun MainScreen(
     var isNavidromeServerOpen by remember { mutableStateOf(false) }
     var isAudiobooksServerOpen by remember { mutableStateOf(false) }
     var showStealthVaultOverlay by rememberSaveable { mutableStateOf(false) }
+    var showDashboardMenuSheet by remember { mutableStateOf(false) }
+    val mainContext = LocalContext.current
     var isNavPillDragging by remember { mutableStateOf(false) }
     var tabNavigationJob by remember { mutableStateOf<Job?>(null) }
     val navTransitionStyle by AppSettings.navTransitionStyle.collectAsState()
@@ -354,10 +372,23 @@ fun MainScreen(
             return
         }
         val directMatch = destinations.firstOrNull { it.name == tabName }
+            ?: if (tabName == "LIBRARY") destinations.firstOrNull { it == MainNavDestination.HOME } else null
         if (directMatch != null) {
             if (directMatch == MainNavDestination.NETWORK && kindArg != null) {
                 requestedNetworkSubTab = 1
                 requestedNetworkServerKind = kindArg
+            } else if (directMatch == MainNavDestination.LIBRARY || directMatch == MainNavDestination.HOME) {
+                val rawArg = parts.getOrNull(1)?.uppercase()
+                val mappedFilter = when (rawArg) {
+                    "ALL_VIDEOS" -> "ALL_VIDEOS"
+                    "FAVORITES" -> "FAVORITES"
+                    "FOLDERS", "NONE" -> "NONE"
+                    else -> null
+                }
+                if (mappedFilter != null) {
+                    requestedLibraryQuickFilter = mappedFilter
+                    requestedLibraryQuickFilterSeq++
+                }
             }
             navigateToDestinationIndex(destinations.indexOf(directMatch))
         } else if (tabName == "STREAMS" || tabName in listOf("JELLYFIN", "NAVIDROME", "AUDIOBOOKS", "EMBY", "JELLYSEERR")) {
@@ -456,7 +487,7 @@ fun MainScreen(
             HorizontalPager(
                 state = pagerState,
                 userScrollEnabled = !isHomeSelectionMode && !showStealthVaultOverlay && !isInsideSubView && !isNavPillDragging,
-                beyondViewportPageCount = 1,
+                beyondViewportPageCount = 0,
                 flingBehavior = PagerDefaults.flingBehavior(
                     state = pagerState,
                     snapPositionalThreshold = 0.2f,
@@ -470,42 +501,31 @@ fun MainScreen(
                     .nestedScroll(pillCollapseNestedScroll)
             ) { pageIndex ->
                 val destination = destinations.getOrNull(pageIndex) ?: MainNavDestination.HOME
-                val pageOffset = ((pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction)
-                    .coerceIn(-1f, 1f)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val absOff = abs(pageOffset)
-                            when (navTransitionStyle) {
-                                "FADE" -> {
-                                    alpha = (1f - absOff * 0.55f).coerceIn(0f, 1f)
-                                    translationX = pageOffset * size.width * 0.2f
-                                }
-                                "DEPTH" -> {
-                                    val scale = 1f - absOff * 0.06f
-                                    scaleX = scale
-                                    scaleY = scale
-                                    alpha = (1f - absOff * 0.35f).coerceIn(0f, 1f)
+                            if (navTransitionStyle == "FADE" || navTransitionStyle == "DEPTH") {
+                                val pageOffset = ((pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction)
+                                    .coerceIn(-1f, 1f)
+                                val absOff = abs(pageOffset)
+                                when (navTransitionStyle) {
+                                    "FADE" -> {
+                                        alpha = (1f - absOff * 0.55f).coerceIn(0f, 1f)
+                                        translationX = pageOffset * size.width * 0.2f
+                                    }
+                                    "DEPTH" -> {
+                                        val scale = 1f - absOff * 0.06f
+                                        scaleX = scale
+                                        scaleY = scale
+                                        alpha = (1f - absOff * 0.35f).coerceIn(0f, 1f)
+                                    }
                                 }
                             }
                         }
                 ) {
                 when (destination) {
-                    MainNavDestination.HOME -> {
-                        CleanHomeScreen(
-                            continueWatchingVideos = continueWatchingVideos,
-                            recentlyAddedVideos = recentlyAddedVideos,
-                            allVideos = allVideos,
-                            onVideoClick = onVideoClick,
-                            onVideoQueuePlay = onVideoQueuePlay,
-                            onNavigateTab = ::navigateToTabTarget,
-                            isMiniPlayerActive = isMiniPlayerActive,
-                            hasFloatingNavBar = destinations.size > 1
-                        )
-                    }
-
-                    MainNavDestination.LIBRARY -> {
+                    MainNavDestination.HOME, MainNavDestination.LIBRARY -> {
                         LibraryScreen(
                             continueWatchingVideos = continueWatchingVideos,
                             recentlyAddedVideos = recentlyAddedVideos,
@@ -534,7 +554,9 @@ fun MainScreen(
                             },
                             onSelectionModeChange = { active -> isHomeSelectionMode = active },
                             onFolderOpenChanged = { open -> isHomeFolderOpen = open },
-                            onOpenSystemPickerFile = onOpenSystemPickerFile
+                            onOpenSystemPickerFile = onOpenSystemPickerFile,
+                            requestedQuickFilter = requestedLibraryQuickFilter,
+                            requestedQuickFilterSeq = requestedLibraryQuickFilterSeq
                         )
                     }
 
@@ -595,6 +617,22 @@ fun MainScreen(
                             onPlayResolvedQueue = onPlayResolvedQueue,
                             onPlayUriWithTitle = onPlayUriWithTitle,
                             onSubViewOpenChanged = { open -> isNetworkSubViewOpen = open }
+                        )
+                    }
+
+                    MainNavDestination.TORRENT -> {
+                        var activeTorrentSheetLink by remember { mutableStateOf<String?>(null) }
+                        TorrentHubScreen(
+                            onOpenTorrentLink = { link -> activeTorrentSheetLink = link },
+                            onPlayResolvedStream = onPlayResolvedStream
+                        )
+                        TorrentFilesSheet(
+                            targetLink = activeTorrentSheetLink,
+                            onDismiss = { activeTorrentSheetLink = null },
+                            onPlayFile = { streamUrl, fileTitle, _, headers ->
+                                activeTorrentSheetLink = null
+                                onPlayResolvedStream(streamUrl, fileTitle, null, headers)
+                            }
                         )
                     }
 
@@ -695,13 +733,10 @@ fun MainScreen(
                     enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(240)),
                     exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(180))
                 ) {
-                    val pageProgress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                        .coerceIn(0f, (destinations.size - 1).coerceAtLeast(0).toFloat())
-                    ExpressivePillNavigationBar(
+                    MainBottomNavBarIsolated(
                         destinations = destinations,
                         selectedDestination = selectedDestination,
-                        pageProgress = pageProgress,
-                        isPagerScrolling = pagerState.isScrollInProgress,
+                        pagerState = pagerState,
                         navDragEnabled = navPillDragEnabled,
                         labelVisibility = navLabelVisibility,
                         onDragStateChanged = { dragging ->
@@ -804,6 +839,79 @@ fun MainScreen(
             onDismiss = { showMiniSleepSheet = false }
         )
     }
+
+    if (showDashboardMenuSheet) {
+        val menuSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        DashboardMenuSheet(
+            sheetState = menuSheetState,
+            onDismiss = { showDashboardMenuSheet = false },
+            onOpenUrlStream = {
+                navigateToTabTarget("STREAMS")
+            },
+            onResumeLastVideo = {
+                val topResume = continueWatchingVideos.firstOrNull()
+                if (topResume != null) {
+                    onVideoClick(topResume)
+                } else {
+                    val lastHist = historyEntries.firstOrNull()
+                    if (lastHist != null) {
+                        onPlayUriWithTitle(lastHist.uri, lastHist.title, lastHist.positionMs)
+                    }
+                }
+            },
+            onOpenSecureFolder = {
+                val vaultIdx = destinations.indexOf(MainNavDestination.VAULT)
+                if (vaultIdx >= 0) {
+                    navigateToDestinationIndex(vaultIdx)
+                } else {
+                    showStealthVaultOverlay = true
+                }
+            },
+            onOpenMediaServers = {
+                navigateToTabTarget("NETWORK:JELLYFIN")
+            },
+            onOpenTorrentSetup = {
+                AppSettings.setServerTabEnabled("TORRENT", true)
+                AppSettings.setTorrentSetupCompleted(false)
+                navigateToTabTarget("TORRENT")
+            },
+            onOpenSettings = {
+                mainContext.startActivity(android.content.Intent(mainContext, ModernSettingsActivity::class.java))
+            },
+            onOpenAbout = {
+                mainContext.startActivity(
+                    android.content.Intent(mainContext, ModernSettingsActivity::class.java)
+                        .putExtra(ModernSettingsActivity.EXTRA_CATEGORY, "ABOUT")
+                )
+            }
+        )
+    }
+}
+
+@Composable
+private fun MainBottomNavBarIsolated(
+    destinations: List<MainNavDestination>,
+    selectedDestination: MainNavDestination,
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    navDragEnabled: Boolean,
+    labelVisibility: Float,
+    onDragStateChanged: (Boolean) -> Unit,
+    onDestinationSelected: (MainNavDestination) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val pageProgress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+        .coerceIn(0f, (destinations.size - 1).coerceAtLeast(0).toFloat())
+    ExpressivePillNavigationBar(
+        destinations = destinations,
+        selectedDestination = selectedDestination,
+        pageProgress = pageProgress,
+        isPagerScrolling = pagerState.isScrollInProgress,
+        navDragEnabled = navDragEnabled,
+        labelVisibility = labelVisibility,
+        onDragStateChanged = onDragStateChanged,
+        onDestinationSelected = onDestinationSelected,
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -2133,10 +2241,15 @@ fun WebStreamsModule(
 
     fun validateUrl(raw: String): String? {
         val clean = raw.trim()
+        val normalizedTorrent = TorrentMagnetParser.normalizeSource(clean)
+        if (normalizedTorrent != null) {
+            validationError = null
+            return normalizedTorrent
+        }
         val scheme = runCatching { Uri.parse(clean).scheme?.lowercase() }.getOrNull()
-        val isValid = clean.isNotBlank() && (scheme in listOf("http", "https", "rtsp", "rtmp") || TorrentMagnetParser.isTorrentOrMagnet(clean))
+        val isValid = clean.isNotBlank() && scheme in listOf("http", "https", "rtsp", "rtmp")
         return if (!isValid) {
-            validationError = "Enter a valid http://, https://, rtsp://, or magnet: link"
+            validationError = "Enter a valid http://, https://, rtsp://, magnet:, or hash link"
             null
         } else {
             validationError = null
@@ -2508,8 +2621,15 @@ fun NetworkHubModule(
 ) {
     val context = LocalContext.current
     val savedStreams by AppSettings.savedStreams.collectAsState()
+    val downloadQueue by StreamDownloadManager.downloads.collectAsState()
     var pendingTorrentLink by remember { mutableStateOf<String?>(null) }
+    var showNetworkDownloadsSheet by remember { mutableStateOf(false) }
+    var showNetworkMoreMenu by remember { mutableStateOf(false) }
     val syncplayState by SyncplayManager.state.collectAsState()
+
+    LaunchedEffect(Unit) {
+        StreamDownloadManager.ensureInitialized(context)
+    }
 
     var streamUrl by rememberSaveable { mutableStateOf("") }
     var urlError by remember { mutableStateOf<String?>(null) }
@@ -2532,15 +2652,19 @@ fun NetworkHubModule(
 
     fun launchStreamFromInput(raw: String) {
         val clean = raw.trim()
+        val normalizedTorrent = TorrentMagnetParser.normalizeSource(clean)
+        if (normalizedTorrent != null) {
+            urlError = null
+            pendingTorrentLink = normalizedTorrent
+            return
+        }
         val scheme = runCatching { Uri.parse(clean).scheme?.lowercase(Locale.ROOT) }.getOrNull()
-        if (clean.isBlank() || (scheme !in listOf("http", "https", "rtsp", "rtmp") && !TorrentMagnetParser.isTorrentOrMagnet(clean))) {
-            urlError = "Enter a valid http://, https://, rtsp://, or magnet: link"
+        if (clean.isBlank() || scheme !in listOf("http", "https", "rtsp", "rtmp")) {
+            urlError = "Enter a valid http://, https://, rtsp://, magnet:, or hash link"
             return
         }
         urlError = null
-        if (TorrentMagnetParser.isTorrentOrMagnet(clean)) {
-            pendingTorrentLink = clean
-        } else if (YtdlpManager.isYtdlCandidateUrl(clean)) {
+        if (YtdlpManager.isYtdlCandidateUrl(clean)) {
             ytdlpTargetUrl = clean
         } else {
             AppSettings.addSavedStream("", clean)
@@ -2570,18 +2694,93 @@ fun NetworkHubModule(
                             color = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.weight(1f)
                         )
+                        val activeNetDlCount = downloadQueue.count { it.isActive }
+                        IconButton(onClick = { showNetworkDownloadsSheet = true }) {
+                            BadgedBox(
+                                badge = {
+                                    if (activeNetDlCount > 0) {
+                                        Badge { Text("$activeNetDlCount") }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = "Downloads",
+                                    tint = MaterialTheme.colorScheme.onBackground
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = {
                                 context.startActivity(
                                     android.content.Intent(context, ModernSettingsActivity::class.java)
+                                        .putExtra(ModernSettingsActivity.EXTRA_CATEGORY, "NETWORK_STREAMING")
                                 )
                             }
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Settings",
+                                contentDescription = "Network Settings",
                                 tint = MaterialTheme.colorScheme.onBackground
                             )
+                        }
+                        Box {
+                            IconButton(onClick = { showNetworkMoreMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "More Network Options",
+                                    tint = MaterialTheme.colorScheme.onBackground
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showNetworkMoreMenu,
+                                onDismissRequest = { showNetworkMoreMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Active Downloads (${downloadQueue.size})") },
+                                    leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                                    onClick = {
+                                        showNetworkMoreMenu = false
+                                        showNetworkDownloadsSheet = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Add SMB / FTP / WebDAV Share") },
+                                    leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                                    onClick = {
+                                        showNetworkMoreMenu = false
+                                        onSelectSubTab(0)
+                                        addShareTrigger++
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Browse Media Servers") },
+                                    leadingIcon = { Icon(Icons.Rounded.Dns, contentDescription = null) },
+                                    onClick = {
+                                        showNetworkMoreMenu = false
+                                        onSelectSubTab(1)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Syncplay Watch Together") },
+                                    leadingIcon = { Icon(Icons.Rounded.Group, contentDescription = null) },
+                                    onClick = {
+                                        showNetworkMoreMenu = false
+                                        onSelectSubTab(2)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Network & Streaming Settings") },
+                                    leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
+                                    onClick = {
+                                        showNetworkMoreMenu = false
+                                        context.startActivity(
+                                            android.content.Intent(context, ModernSettingsActivity::class.java)
+                                                .putExtra(ModernSettingsActivity.EXTRA_CATEGORY, "NETWORK_STREAMING")
+                                        )
+                                    }
+                                )
+                            }
                         }
                     }
 
@@ -2792,6 +2991,7 @@ fun NetworkHubModule(
                             embeddedInHub = true,
                             externalAddTrigger = addShareTrigger,
                             onBrowsingStateChanged = { isBrowsingActiveShare = it },
+                            onOpenTorrentLink = { link -> pendingTorrentLink = link },
                             modifier = Modifier.weight(1f).fillMaxWidth()
                         )
                     }
@@ -2862,6 +3062,15 @@ fun NetworkHubModule(
             onPlayResolvedStream(streamUrl, title, null, headers)
         }
     )
+    if (showNetworkDownloadsSheet) {
+        DownloadsSheet(
+            onDismiss = { showNetworkDownloadsSheet = false },
+            onPlayDownloadedUri = { uri, title ->
+                showNetworkDownloadsSheet = false
+                onPlayResolvedStream(uri.toString(), title, null, emptyMap())
+            }
+        )
+    }
 }
 
 @Composable
@@ -2870,7 +3079,8 @@ fun NetworkSharesModule(
     modifier: Modifier = Modifier,
     embeddedInHub: Boolean = false,
     externalAddTrigger: Int = 0,
-    onBrowsingStateChanged: (Boolean) -> Unit = {}
+    onBrowsingStateChanged: (Boolean) -> Unit = {},
+    onOpenTorrentLink: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -3308,6 +3518,13 @@ fun NetworkSharesModule(
                             }
                         }
                     }
+                }
+                item {
+                    TorrentGroupsSection(
+                        onPlayGroupFile = { source, fileIndex ->
+                            onOpenTorrentLink("$source#mpvx_file_idx=$fileIndex")
+                        }
+                    )
                 }
                 item { Spacer(modifier = Modifier.height(80.dp)) }
             }

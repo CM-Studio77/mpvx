@@ -550,11 +550,14 @@ class PendingUpgradesVerificationTest {
     @Test
     fun t1_f7_06_musicScreenWiresLiveVisualizerWithBarsWaveAndRingModes() {
         val music = readJavaFile("ui/music/MusicScreen.kt")
+        val viz = readJavaFile("ui/music/MusicAudioVisualizers.kt")
         assertTrue(music.contains("android.media.audiofx.Visualizer"))
         assertTrue(music.contains("onFftDataCapture"))
-        assertTrue(music.contains("\"BARS\""))
-        assertTrue(music.contains("\"RING\""))
-        assertTrue(music.contains("when (visualizerStyle)"))
+        assertTrue(music.contains("MusicAudioVisualizerCanvas("))
+        assertTrue(viz.contains("\"BARS\""))
+        assertTrue(viz.contains("\"RING\""))
+        assertTrue(viz.contains("\"ONEUI_WAVE\""))
+        assertTrue(viz.contains("when (normStyle)"))
     }
 
     // ── F7 Tier 2 ────────────────────────────────────────────────────────────

@@ -68,7 +68,13 @@ object DeepSettingsSearchIndex {
 
     val entries: List<IndexedSettingEntry> = listOf(
         // GENERAL (1-5)
+        IndexedSettingEntry("lua_scripts", "Lua & JS MPV Scripts Manager", "Author, edit, share & toggle custom scripts inside mpv/scripts", listOf("lua", "javascript", "scripts", "plugin", "mpv"), SettingsDestinationPage.LUA_SCRIPTS, "Advanced"),
+        IndexedSettingEntry("custom_buttons", "Custom Player Command Buttons", "Create & reorder custom quick MPV command buttons in the drawer", listOf("custom button", "shortcut", "macro", "command", "drawer"), SettingsDestinationPage.CUSTOM_BUTTONS, "Video Player"),
         IndexedSettingEntry("remember_position", "Remember Playback Position", "Resume local videos and streams from saved timestamps", listOf("resume", "history", "progress", "timestamp"), SettingsDestinationPage.GENERAL, "General"),
+        IndexedSettingEntry("app_language", "App Language Override", "Change interface locale independently of Android system language", listOf("language", "locale", "hindi", "japanese", "english", "translation"), SettingsDestinationPage.GENERAL, "General"),
+        IndexedSettingEntry("ytdlp_streaming", "yt-dlp Stream Extractor & Cookies", "Max resolution cap, AV1/VP9 codec, HDR, geo-bypass, proxy & headers", listOf("ytdlp", "yt-dlp", "youtube", "quality", "codec", "cookies", "proxy", "hdr"), SettingsDestinationPage.YTDLP_STREAMING, "Network & Casting"),
+        IndexedSettingEntry("vulkan_backend", "Vulkan 1.3 & gpu-next Safety", "Check Vulkan hardware support, Anime4K 4K shaders & mpv.conf overrides", listOf("vulkan", "gpu-next", "libplacebo", "anime4k", "4k", "darken", "thin", "deblur"), SettingsDestinationPage.DECODER_ENGINE, "Decoder & Engine"),
+        IndexedSettingEntry("music_visualizers", "Audio Visualizers (OneUI, Galaxy, Blob, Cuboid...)", "Select live canvas audio visualizers for Now Playing music screen", listOf("visualizer", "oneui", "galaxy", "blob", "cuboid", "particles", "bars", "wave"), SettingsDestinationPage.AUDIO, "Audio"),
         IndexedSettingEntry("auto_play_next", "Auto-Play Next Item", "Advance automatically through folder or playlist queues", listOf("queue", "next", "playlist", "continuous"), SettingsDestinationPage.GENERAL, "General"),
         IndexedSettingEntry("default_repeat_mode", "Default Repeat Behavior", "Off, Repeat One, or Repeat All playback loop", listOf("loop", "repeat", "one", "all"), SettingsDestinationPage.GENERAL, "General"),
         IndexedSettingEntry("watched_threshold", "Watched Threshold (%)", "Mark video watched after crossing completion percentage", listOf("watched", "95%", "complete", "seen"), SettingsDestinationPage.MEDIA_LIBRARY, "Media Library"),
@@ -181,6 +187,9 @@ object DeepSettingsSearchIndex {
         // SCREEN ORIENTATION & BACKGROUND (94-99)
         IndexedSettingEntry("screen_orientation", "8 Screen Orientation Modes", "Auto, Landscape, Portrait, Reverse Landscape/Portrait, Sensor, Match Video", listOf("orientation", "rotate", "landscape", "portrait", "sensor", "match video"), SettingsDestinationPage.SCREEN_ORIENTATION, "Screen & Orientation"),
         IndexedSettingEntry("keep_screen_on", "Keep Screen On During Playback", "Prevent screen timeout while video plays", listOf("wake lock", "screen on", "sleep"), SettingsDestinationPage.SCREEN_ORIENTATION, "Screen & Orientation"),
+        IndexedSettingEntry("auto_hdr_brightness", "Auto HDR Brightness Boost", "Automatically raise screen brightness for HDR10/HLG/Dolby Vision video", listOf("hdr", "brightness", "dolby vision", "nits", "boost"), SettingsDestinationPage.SCREEN_ORIENTATION, "Screen & Orientation"),
+        IndexedSettingEntry("render_presets", "One-Tap Render Presets", "Switch Default Balanced, Anime Smooth, 4K HDR Cinema, Low Battery Eco presets", listOf("preset", "anime", "hdr", "eco", "profile"), SettingsDestinationPage.DECODER_ENGINE, "Decoder & Engine"),
+        IndexedSettingEntry("torrent_showcase_tab", "Torrent Showcase & Setup Tab", "Enable bottom navigation Torrent Hub with Hero & category shelves", listOf("torrent", "showcase", "hollywood", "bollywood", "setup"), SettingsDestinationPage.NAVIGATION, "Navigation"),
         IndexedSettingEntry("bg_playback", "Continue Video Audio in Background", "Keep playing audio via MediaPlaybackService notification when leaving app", listOf("background", "audio", "notification", "minimized"), SettingsDestinationPage.BACKGROUND_PLAYBACK, "Background Playback"),
         IndexedSettingEntry("auto_pip", "Auto Picture-in-Picture (PiP)", "Enter floating Android PiP window when pressing Home during playback", listOf("pip", "picture in picture", "floating", "home"), SettingsDestinationPage.BACKGROUND_PLAYBACK, "Background Playback"),
 

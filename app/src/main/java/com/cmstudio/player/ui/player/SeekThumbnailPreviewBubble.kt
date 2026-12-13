@@ -77,7 +77,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private object SeekFramePreviewCache {
-    private val cache = object : LruCache<String, Bitmap>(16) {}
+    private val cache = object : LruCache<String, Bitmap>(32) {}
     private val extractMutex = Mutex()
 
     fun key(uriString: String, bucketSec: Long): String = "$uriString#$bucketSec"
@@ -415,86 +415,71 @@ internal fun formatDurationPreview(ms: Long): String {
 }
 
 /**
- * Glowing sweep-ring circular buffering indicator.
+ * Casual, clean translucent pill buffering indicator with a smooth orbital arc.
  */
 @Composable
 fun GlowingCircularBufferIndicator(
     modifier: Modifier = Modifier,
     accentColor: Color = Color(0xFF38BDF8),
-    text: String = "BUFFERING..."
+    text: String = "Buffering"
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "buffer_infinite")
     val rotationAngle by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1050, easing = LinearEasing),
+            animation = tween(durationMillis = 900, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "buffer_rotation"
     )
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "buffer_pulse"
-    )
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = Color(0xD60D111A),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.5f)),
+        shape = CircleShape,
+        color = Color(0x880B0E14),
+        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.14f)),
         modifier = modifier
-            .shadow(16.dp, shape = RoundedCornerShape(22.dp), ambientColor = accentColor)
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 22.dp, vertical = 16.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(58.dp)
+                modifier = Modifier.size(22.dp)
             ) {
                 Canvas(
                     modifier = Modifier
-                        .size(54.dp)
+                        .size(20.dp)
                         .rotate(rotationAngle)
                 ) {
-                    val strokeWidth = 4.dp.toPx()
+                    val strokeWidth = 2.4.dp.toPx()
                     val sweepGradient = Brush.sweepGradient(
                         listOf(
-                            accentColor,
-                            Color(0xFF8B5CF6),
-                            Color(0xFFEC4899),
-                            accentColor.copy(alpha = 0.05f)
+                            Color.White.copy(alpha = 0.92f),
+                            accentColor.copy(alpha = 0.72f),
+                            Color.Transparent
                         )
                     )
                     drawArc(
                         brush = sweepGradient,
                         startAngle = 0f,
-                        sweepAngle = 285f,
+                        sweepAngle = 270f,
                         useCenter = false,
                         style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(accentColor.copy(alpha = pulseAlpha * 0.25f))
+            }
+            if (text.isNotBlank()) {
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White.copy(alpha = 0.92f),
+                    maxLines = 1
                 )
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
-                fontWeight = FontWeight.Bold,
-                color = Color.White.copy(alpha = 0.92f)
-            )
         }
     }
 }

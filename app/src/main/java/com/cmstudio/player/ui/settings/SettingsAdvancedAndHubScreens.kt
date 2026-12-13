@@ -438,6 +438,7 @@ internal fun SafeMpvConfCard() {
     var draftText by remember(storedText) { mutableStateOf(storedText.ifBlank { MpvConfManager.DEFAULT_TEMPLATE }) }
     val validation = remember(draftText) { MpvConfManager.validateAndParse(draftText) }
     val storagePath = remember(context) { MpvConfManager.configStoragePath(context) }
+    val pausedGroups by AppSettings.mpvConfPausedGroups.collectAsState()
 
     SettingsCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -525,6 +526,24 @@ internal fun SafeMpvConfCard() {
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                if (enabled) {
+                    Text(
+                        "Selective Override Groups (tap to pause mpv.conf override):",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        MpvConfManager.allOwnershipGroups.forEach { (groupId, label) ->
+                            val active = groupId !in pausedGroups
+                            FilterChip(
+                                selected = active,
+                                onClick = { AppSettings.toggleMpvConfPausedGroup(groupId) },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
                 }
                 validation.diagnostics.take(3).forEach { diag ->
                     Text(

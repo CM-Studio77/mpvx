@@ -182,10 +182,12 @@ class RealWorldScenariosVerificationTest {
     @Test
     fun t4_06_musicScreenVisualizerAndAudioSessionLifecycle() {
         val music = readJavaFile("ui/music/MusicScreen.kt")
+        val viz = readJavaFile("ui/music/MusicAudioVisualizers.kt")
         val mgr = readJavaFile("ui/music/AudioPlayerManager.kt")
         val lib = readJavaFile("ui/music/AudioLibrary.kt")
         assertTrue(mgr.contains("_audioSessionId") && mgr.contains("if (boundAudioSessionId != sid)"))
-        assertTrue(music.contains("android.media.audiofx.Visualizer") && music.contains("\"BARS\"") && music.contains("\"RING\"") && music.contains("when (visualizerStyle)"))
+        assertTrue(music.contains("android.media.audiofx.Visualizer") && music.contains("MusicAudioVisualizerCanvas("))
+        assertTrue(viz.contains("\"BARS\"") && viz.contains("\"RING\"") && viz.contains("when (normStyle)"))
         assertTrue(lib.contains("c.getColumnIndex(MediaStore.Audio.Media._ID)"))
     }
 

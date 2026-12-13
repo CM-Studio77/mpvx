@@ -7,12 +7,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,9 +32,11 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,6 +45,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cmstudio.player.player.IntroLookupResult
@@ -83,6 +88,8 @@ fun VideoPlayerScreen(
     targetFps: Int = 120,
     detectedFps: Float = 24f,
     droppedFrames: Int = 0,
+    detectedBitDepth: Int = 0,
+    liveStats: com.cmstudio.player.engine.MpvLiveStatsSnapshot = com.cmstudio.player.engine.MpvLiveStatsSnapshot(),
     hdrFormatText: String = "SDR",
     bitrateText: String = "",
     initialSheet: String = "",
@@ -112,6 +119,7 @@ fun VideoPlayerScreen(
     onSharePlaybackError: () -> Unit = {},
     onBuildPlaybackErrorQr: (Int) -> android.graphics.Bitmap? = { null },
     audioTrackOptions: List<PlayerTrackOption> = emptyList(),
+    liveExoTracks: androidx.media3.common.Tracks? = null,
     subtitleTrackOptions: List<PlayerTrackOption> = emptyList(),
     subtitlesDisabled: Boolean = true,
     onSelectAudioTrack: (Int, Int) -> Unit = { _, _ -> },
@@ -179,6 +187,9 @@ fun VideoPlayerScreen(
     onDownloadStream: () -> Unit = {},
     onRetryPlayback: () -> Unit = {},
     onSwitchToSoftwareAndRetry: () -> Unit = {},
+    autoCropActive: Boolean = false,
+    onAutoCropClick: () -> Unit = {},
+    onRunCustomButton: (CustomPlayerButton) -> Unit = {},
     onPipClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -341,9 +352,23 @@ fun VideoPlayerScreen(
         }
     }
     val introLookupResult = introLookupState.value
-    val activeIntroOutroSegment = remember(currentPositionMs, introLookupResult, introOutroEnabled) {
-        if (!introOutroEnabled) null
-        else introLookupResult.segments.firstOrNull { it.contains(currentPositionMs) }
+    val effectiveProgressState = progressState ?: remember {
+        PlayerProgressState(
+            initialPositionMs = currentPositionMs,
+            initialDurationMs = durationMs,
+            initialBufferedMs = bufferedPositionMs
+        )
+    }
+    LaunchedEffect(currentPositionMs, durationMs, bufferedPositionMs) {
+        if (progressState == null) {
+            effectiveProgressState.update(currentPositionMs, durationMs, bufferedPositionMs)
+        }
+    }
+    val activeIntroOutroSegment by remember(introLookupResult, introOutroEnabled, effectiveProgressState) {
+        derivedStateOf {
+            if (!introOutroEnabled || introLookupResult.segments.isEmpty()) null
+            else introLookupResult.segments.firstOrNull { it.contains(effectiveProgressState.positionMs) }
+        }
     }
 
     val hudGlassFill = when {
@@ -358,19 +383,6 @@ fun VideoPlayerScreen(
         hudTheme == "GLOSSY" -> Color.White.copy(alpha = 0.35f)
         hudTheme == "CLASSIC" -> Color.White.copy(alpha = 0.10f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-    }
-
-    val effectiveProgressState = progressState ?: remember {
-        PlayerProgressState(
-            initialPositionMs = currentPositionMs,
-            initialDurationMs = durationMs,
-            initialBufferedMs = bufferedPositionMs
-        )
-    }
-    LaunchedEffect(currentPositionMs, durationMs, bufferedPositionMs) {
-        if (progressState == null) {
-            effectiveProgressState.update(currentPositionMs, durationMs, bufferedPositionMs)
-        }
     }
 
     // Single shared visibility timer for the double-tap seek feedback. It is used
@@ -462,9 +474,10 @@ fun VideoPlayerScreen(
             currentSpeed = currentSpeed,
             audioDelayMs = audioDelayMs,
             subtitleDelayMs = subtitleDelayMs,
-            currentPositionMs = currentPositionMs,
-            bufferedPositionMs = bufferedPositionMs,
+            currentPositionMs = 0L,
+            bufferedPositionMs = 0L,
             durationMs = durationMs,
+            progressState = effectiveProgressState,
             aspectRatioMode = aspectRatioMode,
             orientationMode = orientationMode,
             audioTracksCount = audioTrackOptions.size,
@@ -474,6 +487,7 @@ fun VideoPlayerScreen(
             sleepTimerUntilEnd = sleepTimerUntilEnd,
             syncplayState = syncplayState,
             hudGlassFill = hudGlassFill,
+            liveStats = liveStats,
             onSpeedChange = onSpeedChange
         )
 
@@ -515,8 +529,9 @@ fun VideoPlayerScreen(
             showZoomFeedbackOverlay = showZoomFeedbackOverlay,
             showHoldSpeedOverlay = showHoldSpeedOverlay,
             showLoadingCircle = showLoadingCircle,
-            currentPositionMs = currentPositionMs,
+            currentPositionMs = 0L,
             durationMs = durationMs,
+            progressState = effectiveProgressState,
             zoomScale = zoomScale,
             panOffsetX = panOffsetX,
             panOffsetY = panOffsetY,
@@ -555,13 +570,14 @@ fun VideoPlayerScreen(
         }
         val hudDecoderBadge = "$engineShort · $decModeLabel"
 
-        // Compute spec badges from filename release tags + live player video/audio/sub telemetry
+        // Compute clean spec badges from live playback stream info + filename release tags
         val specBadges = remember(
             videoTitle,
             resolutionText,
             hdrFormatText,
             codecName,
             detectedFps,
+            detectedBitDepth,
             channelLayoutText,
             audioTrackOptions,
             subtitleTrackOptions
@@ -580,13 +596,21 @@ fun VideoPlayerScreen(
                         bitrateBps = 0L,
                         colorSpace = "BT.709",
                         hdrType = hdrFormatText.ifBlank { "SDR" },
-                        bitDepth = 8,
+                        bitDepth = detectedBitDepth.takeIf { it > 0 } ?: 8,
                         profile = "",
                         level = ""
                     )
                 )
             } else emptyList()
             val selectedAudio = audioTrackOptions.firstOrNull { it.selected } ?: audioTrackOptions.firstOrNull()
+            val knownAudioCodecs = setOf("AAC", "AC3", "EAC3", "EC3", "E-AC-3", "DD+", "DDP", "DTS", "DTS-HD", "DTS:X", "TRUEHD", "ATMOS", "FLAC", "OPUS", "VORBIS", "MP3", "PCM", "ALAC")
+            val extractedAudioCodec = selectedAudio?.label
+                ?.split("•", "|", ",")
+                ?.map { it.trim() }
+                ?.firstOrNull { token ->
+                    val up = token.uppercase(Locale.US)
+                    knownAudioCodecs.any { up.contains(it) }
+                }.orEmpty()
             val parsedChCount = when {
                 channelLayoutText.contains("7.1") -> 8
                 channelLayoutText.contains("5.1") -> 6
@@ -594,11 +618,11 @@ fun VideoPlayerScreen(
                 channelLayoutText.contains("Stereo", ignoreCase = true) || channelLayoutText.contains("2.0") -> 2
                 else -> 0
             }
-            val liveAudio = if (selectedAudio != null || channelLayoutText.isNotBlank()) {
+            val liveAudio = if (extractedAudioCodec.isNotBlank() || parsedChCount > 0) {
                 listOf(
                     com.cmstudio.player.mediainfo.AudioTrackInfo(
                         index = 0,
-                        codec = selectedAudio?.label.orEmpty(),
+                        codec = extractedAudioCodec,
                         language = "",
                         channelCount = parsedChCount,
                         sampleRateHz = 0,
@@ -610,16 +634,24 @@ fun VideoPlayerScreen(
                 )
             } else emptyList()
             val selectedSub = subtitleTrackOptions.firstOrNull { it.selected }
-            val liveSubs = if (selectedSub != null) {
+            val knownSubFormats = listOf("ASS", "SSA", "SRT", "SUBRIP", "VTT", "WEBVTT", "PGS", "HDMV", "DVDSUB", "TTML")
+            val extractedSubFormat = selectedSub?.label
+                ?.uppercase(Locale.US)
+                ?.let { up -> knownSubFormats.firstOrNull { up.contains(it) } }
+                ?.replace("SUBRIP", "SRT")
+                ?.replace("WEBVTT", "VTT")
+                ?.replace("HDMV", "PGS")
+                .orEmpty()
+            val liveSubs = if (extractedSubFormat.isNotBlank()) {
                 listOf(
                     com.cmstudio.player.mediainfo.SubtitleTrackInfo(
                         index = 0,
                         language = "",
-                        format = selectedSub.label,
+                        format = extractedSubFormat,
                         isDefault = true,
                         isForced = false,
-                        isHearingImpaired = false,
-                        title = selectedSub.label
+                        isHearingImpaired = selectedSub?.label?.contains("SDH", ignoreCase = true) == true,
+                        title = selectedSub?.label.orEmpty()
                     )
                 )
             } else emptyList()
@@ -717,6 +749,7 @@ fun VideoPlayerScreen(
                 brightnessLevel = ui.currentBrightness,
                 doubleTapRippleSide = ui.doubleTapRippleSide,
                 accumulatedDoubleTapSec = ui.accumulatedDoubleTapSec,
+                showSeekRipple = showSeekRipple,
                 actionFeedbackText = ui.actionFeedbackPillText,
                 onBackClick = onBackClick,
                 onCastClick = { ui.showCastDialog = true },
@@ -734,7 +767,8 @@ fun VideoPlayerScreen(
                 onSleepTimerClick = { ui.showSleepTimerSheet = true },
                 onCustomSkipClick = {
                     val deltaMs = customSkipSec.toLong() * 1000L
-                    val target = if (durationMs > 0L) (currentPositionMs + deltaMs).coerceAtMost(durationMs) else currentPositionMs + deltaMs
+                    val curPos = effectiveProgressState.positionMs
+                    val target = if (durationMs > 0L) (curPos + deltaMs).coerceAtMost(durationMs) else curPos + deltaMs
                     onSeek(target)
                     ui.actionFeedbackPillText = "Skipped +${customSkipSec}s"
                 },
@@ -863,8 +897,8 @@ fun VideoPlayerScreen(
                 hasNextTrack = hasNextTrack,
                 isPlaying = isPlaying,
                 seekIntervalSec = seekIntervalSec,
-                currentPositionMs = currentPositionMs,
-                bufferedPositionMs = bufferedPositionMs,
+                currentPositionMs = if (ui.controlsVisible) effectiveProgressState.positionMs else 0L,
+                bufferedPositionMs = if (ui.controlsVisible) effectiveProgressState.bufferedMs else 0L,
                 durationMs = durationMs,
                 seekbarStyle = seekbarStyle,
                 controlsDrawerEnabled = controlsDrawerEnabled,
@@ -910,6 +944,19 @@ fun VideoPlayerScreen(
                 onSeek = onSeek
             )
 
+            if (hasNextTrack && durationMs > 30_000L && currentQueueIndex + 1 in queueTitles.indices) {
+                UpNextCountdownOverlay(
+                    nextTitle = queueTitles[currentQueueIndex + 1],
+                    durationMs = durationMs,
+                    progressState = effectiveProgressState,
+                    onPlayNext = onNextTrack,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 18.dp, bottom = if (ui.controlsVisible) 132.dp else 32.dp)
+                )
+            }
+
             AnimatedVisibility(
                 visible = !ui.actionFeedbackPillText.isNullOrBlank(),
                 enter = fadeIn(),
@@ -942,6 +989,7 @@ fun VideoPlayerScreen(
         sheetState = sheetState,
         activeSheetColor = activeSheetColor,
         isLandscape = isLandscape,
+        mediaUri = mediaUri,
         videoTitle = videoTitle,
         activeEngine = activeEngine,
         isHwDecoder = isHwDecoder,
@@ -954,8 +1002,9 @@ fun VideoPlayerScreen(
         channelLayoutText = channelLayoutText,
         detectedFps = detectedFps,
         droppedFrames = droppedFrames,
-        currentPositionMs = currentPositionMs,
+        currentPositionMs = 0L,
         durationMs = durationMs,
+        progressState = effectiveProgressState,
         currentSpeed = currentSpeed,
         repeatMode = repeatMode,
         abLoopActive = abLoopActive,
@@ -1037,7 +1086,10 @@ fun VideoPlayerScreen(
         onVolumeChange = onVolumeChange,
         onCaptureScreenshot = onCaptureScreenshot,
         onDownloadStream = onDownloadStream,
-        onPipClick = onPipClick
+        onPipClick = onPipClick,
+        autoCropActive = autoCropActive,
+        onAutoCropClick = onAutoCropClick,
+        onRunCustomButton = onRunCustomButton
     )
 
     // ── Media Info Screen overlay ──────────────────────────────────────────
@@ -1066,6 +1118,7 @@ fun VideoPlayerScreen(
             displayName = videoTitle,
             durationMs = durationMs,
             liveSnapshot = effectiveLiveSnap,
+            liveExoTracks = liveExoTracks,
             playerChapters = chapters,
             playerAudioTracks = audioTrackOptions,
             playerSubtitleTracks = subtitleTrackOptions,
@@ -1166,6 +1219,74 @@ fun PlayerOverlayHud(
     onBackClick = onBackClick,
     modifier = modifier
 )
+
+@Composable
+private fun UpNextCountdownOverlay(
+    nextTitle: String,
+    durationMs: Long,
+    progressState: PlayerProgressState,
+    onPlayNext: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var dismissed by remember(nextTitle, durationMs) { mutableStateOf(false) }
+    val posMs = progressState.positionMs
+    val remainingSec = ((durationMs - posMs).coerceAtLeast(0L) / 1000L).toInt()
+    val shouldShow = !dismissed && durationMs > 30_000L && posMs in (durationMs - 15_000L)..(durationMs - 400L)
+    if (!shouldShow) return
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xD90E131D),
+        border = BorderStroke(1.dp, playerSheetAccent().copy(alpha = 0.65f)),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(modifier = Modifier.width(150.dp)) {
+                Text(
+                    text = "Up Next in ${remainingSec}s",
+                    color = playerSheetAccent(),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Text(
+                    text = nextTitle,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Surface(
+                onClick = onPlayNext,
+                shape = RoundedCornerShape(10.dp),
+                color = playerSheetAccent()
+            ) {
+                Text(
+                    text = "Play Now",
+                    color = playerOnAccentColor(playerSheetAccent()),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+            Text(
+                text = "×",
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clickable { dismissed = true }
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+        }
+    }
+}
 
 @Composable
 internal fun playerSheetAccent(): Color {

@@ -46,9 +46,11 @@
 -dontwarn org.apache.logging.log4j.**
 -dontwarn org.newsclub.net.unix.**
 
-# Preserve runtime metadata needed by reflection, Compose, OkHttp, ASS JNI, and Commons-Net
+# Preserve runtime metadata needed by reflection, Compose, OkHttp, ASS JNI, Media3 Effects, and Commons-Net
 -keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations
 -keep class com.cmstudio.player.BuildConfig { *; }
+-keep class androidx.media3.effect.** { *; }
+-keep class androidx.media3.exoplayer.video.PlaybackVideoGraphWrapper* { *; }
 -keep class io.github.peerless2012.ass.** { *; }
 -keep class org.apache.commons.net.** { *; }
 -keepclasseswithmembers class * {

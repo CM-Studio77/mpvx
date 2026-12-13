@@ -149,8 +149,8 @@ object MediaInfoAnalyzer {
                                     )
                                 }
                                 mime.startsWith("audio/") -> {
-                                    val chCount = runCatching { fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT) }.getOrDefault(2)
-                                    val sampleRate = runCatching { fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) }.getOrDefault(48000)
+                                    val chCount = runCatching { fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT) }.getOrDefault(0)
+                                    val sampleRate = runCatching { fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) }.getOrDefault(0)
                                     val br = runCatching { fmt.getInteger(MediaFormat.KEY_BIT_RATE).toLong() }
                                         .getOrElse { runCatching { fmt.getLong(MediaFormat.KEY_BIT_RATE) }.getOrDefault(0L) }
                                     val lang = runCatching { fmt.getString(MediaFormat.KEY_LANGUAGE) }.getOrNull().orEmpty()
@@ -304,7 +304,27 @@ object MediaInfoAnalyzer {
                     sizeBytes
                 )
             }
-            if (mergedAudio.isEmpty() && liveSnapshot.audioTracks.isNotEmpty()) {
+            if (mergedAudio.isEmpty() && liveSnapshot.audioTrackDetails.isNotEmpty()) {
+                liveSnapshot.audioTrackDetails.forEachIndexed { idx, meta ->
+                    val resolvedCodec = meta.codec.ifBlank { parsedTags.audioCodecTag ?: "Audio" }
+                    mergedAudio += enrichAudioTrack(
+                        AudioTrackInfo(
+                            index = idx,
+                            codec = resolvedCodec,
+                            language = normalizeLanguageDisplay(meta.language),
+                            channelCount = meta.channelCount,
+                            sampleRateHz = meta.sampleRateHz,
+                            bitrateBps = meta.bitrateBps,
+                            isDefault = meta.isDefault || meta.isSelected || idx == 0,
+                            title = meta.title,
+                            id = meta.id.takeIf { it > 0 }?.toString() ?: "${idx + 2}",
+                            channelLayout = meta.channelLayout
+                        ),
+                        effDuration,
+                        parsedTags
+                    )
+                }
+            } else if (mergedAudio.isEmpty() && liveSnapshot.audioTracks.isNotEmpty()) {
                 val layoutCh = channelLayoutToCount(liveSnapshot.channelLayout)
                 liveSnapshot.audioTracks.forEachIndexed { idx, a ->
                     val parts = a.label.split("•").map { it.trim() }
@@ -313,10 +333,10 @@ object MediaInfoAnalyzer {
                     mergedAudio += enrichAudioTrack(
                         AudioTrackInfo(
                             index = idx,
-                            codec = parsedTags.audioCodecTag ?: detailPart.ifBlank { "Audio" },
+                            codec = detailPart.ifBlank { parsedTags.audioCodecTag ?: "Audio" },
                             language = langPart,
                             channelCount = layoutCh,
-                            sampleRateHz = 48000,
+                            sampleRateHz = 0,
                             bitrateBps = 0L,
                             isDefault = a.selected || idx == 0,
                             title = a.label,
@@ -325,6 +345,22 @@ object MediaInfoAnalyzer {
                         effDuration,
                         parsedTags
                     )
+                }
+            } else if (mergedAudio.isNotEmpty() && liveSnapshot.audioTrackDetails.isNotEmpty()) {
+                for (i in mergedAudio.indices) {
+                    val existing = mergedAudio[i]
+                    val meta = liveSnapshot.audioTrackDetails.getOrNull(i) ?: continue
+                    val filledCh = if (existing.channelCount > 0) existing.channelCount else meta.channelCount
+                    val filledSr = if (existing.sampleRateHz > 0) existing.sampleRateHz else meta.sampleRateHz
+                    val filledBr = if (existing.bitrateBps > 0L) existing.bitrateBps else meta.bitrateBps
+                    if (filledCh != existing.channelCount || filledSr != existing.sampleRateHz || filledBr != existing.bitrateBps) {
+                        mergedAudio[i] = existing.copy(
+                            channelCount = filledCh,
+                            sampleRateHz = filledSr,
+                            bitrateBps = filledBr,
+                            channelLayout = existing.channelLayout.ifBlank { channelsToLayoutString(filledCh) }
+                        )
+                    }
                 }
             }
             if (mergedSubs.isEmpty() && liveSnapshot.subtitleTracks.isNotEmpty()) {
@@ -521,24 +557,28 @@ object MediaInfoAnalyzer {
         if (containerAudios.isNotEmpty()) {
             return containerAudios.mapIndexed { idx, ct ->
                 val mmr = mmrTracks.getOrNull(idx)
-                val exoFmt = exoAudioFormats.getOrNull(idx) ?: exoAudioFormats.firstOrNull { it.channelCount == ct.channels }
+                val exoFmt = exoAudioFormats.getOrNull(idx) ?: exoAudioFormats.firstOrNull {
+                    ct.channels > 0 && it.channelCount == ct.channels
+                }
                 val exoBr = (exoFmt?.bitrate?.takeIf { it > 0 } ?: exoFmt?.averageBitrate?.takeIf { it > 0 } ?: exoFmt?.peakBitrate?.takeIf { it > 0 })?.toLong() ?: 0L
-                val isAtmos = ct.codecId.contains("EAC3", true) &&
-                    (tags.audioCodecTags.any { it.contains("Atmos", true) } || ct.name.contains("Atmos", true))
+                val isAtmos = (ct.codecId.contains("EAC3", true) || ct.codecId.contains("TRUEHD", true) || ct.codecId.equals("ec-3", true)) &&
+                    (ct.name.contains("Atmos", true) || exoFmt?.codecs?.contains("ec+3", true) == true || exoFmt?.codecs?.contains("joc", true) == true)
                 val codecLabel = codecIdToAudioLabel(ct.codecId, isAtmos, tags.audioCodecTag)
                 val fmtShort = audioCodecIdToFormat(ct.codecId, isAtmos)
                 val fmtInfo = audioCodecIdToFormatInfo(ct.codecId, isAtmos)
                 val commName = audioCodecIdToCommercialName(ct.codecId, isAtmos)
-                val ch = ct.channels.takeIf { it > 0 } ?: (exoFmt?.channelCount?.takeIf { it > 0 } ?: (mmr?.channelCount ?: 2))
-                val sr = ct.sampleRate.takeIf { it > 0 } ?: (exoFmt?.sampleRate?.takeIf { it > 0 } ?: (mmr?.sampleRateHz ?: 48000))
-                val br = exoBr.takeIf { it > 0L } ?: (mmr?.bitrateBps?.takeIf { it > 0L } ?: estimateAudioBitrate(ct.codecId, ch))
+                val ch = ct.channels.takeIf { it > 0 } ?: (exoFmt?.channelCount?.takeIf { it > 0 } ?: (mmr?.channelCount ?: 0))
+                val sr = ct.sampleRate.takeIf { it > 0 } ?: (exoFmt?.sampleRate?.takeIf { it > 0 } ?: (mmr?.sampleRateHz ?: 0))
+                val br = ct.bitrateBps.takeIf { it > 0L } ?: exoBr.takeIf { it > 0L } ?: (mmr?.bitrateBps?.takeIf { it > 0L } ?: 0L)
                 val streamSize = if (br > 0L && durMs > 1000L) ((br * (durMs / 1000.0)) / 8.0).toLong() else 0L
-                val frameRate = when {
-                    ct.codecId.contains("EAC3", true) || ct.codecId.contains("AC3", true) -> sr / 1536f
-                    ct.codecId.contains("AAC", true) -> sr / 1024f
-                    ct.codecId.contains("OPUS", true) -> 50f
-                    else -> 0f
-                }
+                val frameRate = if (sr > 0) {
+                    when {
+                        ct.codecId.contains("EAC3", true) || ct.codecId.contains("AC3", true) || ct.codecId.equals("ac-3", true) || ct.codecId.equals("ec-3", true) -> sr / 1536f
+                        ct.codecId.contains("AAC", true) || ct.codecId.equals("mp4a", true) -> sr / 1024f
+                        ct.codecId.contains("OPUS", true) -> 50f
+                        else -> 0f
+                    }
+                } else 0f
                 AudioTrackInfo(
                     index = idx,
                     codec = codecLabel,
@@ -554,7 +594,7 @@ object MediaInfoAnalyzer {
                     commercialName = commName,
                     codecId = ct.codecId,
                     durationMs = durMs,
-                    bitrateMode = if (ct.codecId.contains("OPUS", true) || ct.codecId.contains("FLAC", true)) "Variable" else "Constant",
+                    bitrateMode = if (ct.codecId.contains("OPUS", true) || ct.codecId.contains("FLAC", true)) "Variable" else if (br > 0L) "Constant" else "",
                     channelLayout = channelsToLayoutString(ch),
                     frameRateFps = frameRate,
                     compressionMode = if (ct.codecId.contains("TRUEHD", true) || ct.codecId.contains("FLAC", true)) "Lossless" else "Lossy",
@@ -568,24 +608,31 @@ object MediaInfoAnalyzer {
             return mmrTracks.map { enrichAudioTrack(it, durMs, tags) }
         }
         val exoOut = mutableListOf<AudioTrackInfo>()
-        exoTracks?.groups?.forEachIndexed { gi, group ->
+        var exoTrackOrdinal = 0
+        exoTracks?.groups?.forEach { group ->
             if (group.type == C.TRACK_TYPE_AUDIO && group.length > 0) {
-                val fmt = group.getTrackFormat(0)
-                exoOut += enrichAudioTrack(
-                    AudioTrackInfo(
-                        index = gi,
-                        codec = mimeToAudioCodecLabel(fmt.sampleMimeType ?: fmt.codecs.orEmpty(), tags.audioCodecTag),
-                        language = normalizeLanguageDisplay(fmt.language.orEmpty()),
-                        channelCount = fmt.channelCount.coerceAtLeast(2),
-                        sampleRateHz = fmt.sampleRate.coerceAtLeast(48000),
-                        bitrateBps = fmt.bitrate.toLong().coerceAtLeast(0L),
-                        isDefault = group.isTrackSelected(0),
-                        title = fmt.label ?: "",
-                        id = "${gi + 2}"
-                    ),
-                    durMs,
-                    tags
-                )
+                for (ti in 0 until group.length) {
+                    val fmt = group.getTrackFormat(ti)
+                    val exoBr = (fmt.bitrate.takeIf { it > 0 } ?: fmt.averageBitrate.takeIf { it > 0 } ?: fmt.peakBitrate.takeIf { it > 0 })?.toLong() ?: 0L
+                    val trackCodecStr = fmt.codecs ?: fmt.sampleMimeType.orEmpty()
+                    exoOut += enrichAudioTrack(
+                        AudioTrackInfo(
+                            index = exoTrackOrdinal,
+                            codec = mimeToAudioCodecLabel(fmt.sampleMimeType ?: trackCodecStr, tags.audioCodecTag),
+                            language = normalizeLanguageDisplay(fmt.language.orEmpty()),
+                            channelCount = fmt.channelCount.coerceAtLeast(0),
+                            sampleRateHz = fmt.sampleRate.coerceAtLeast(0),
+                            bitrateBps = exoBr,
+                            isDefault = group.isTrackSelected(ti),
+                            title = fmt.label ?: "",
+                            id = "${exoTrackOrdinal + 2}",
+                            codecId = fmt.codecs.orEmpty()
+                        ),
+                        durMs,
+                        tags
+                    )
+                    exoTrackOrdinal++
+                }
             }
         }
         if (exoOut.isNotEmpty()) return exoOut
@@ -595,10 +642,10 @@ object MediaInfoAnalyzer {
             enrichAudioTrack(
                 AudioTrackInfo(
                     index = idx,
-                    codec = tags.audioCodecTag ?: parts.getOrNull(1).orEmpty().ifBlank { "Audio" },
+                    codec = parts.getOrNull(1).orEmpty().ifBlank { tags.audioCodecTag ?: "Audio" },
                     language = parts.firstOrNull().orEmpty(),
                     channelCount = channelLayoutToCount(opt.label),
-                    sampleRateHz = 48000,
+                    sampleRateHz = 0,
                     bitrateBps = 0L,
                     isDefault = opt.selected || idx == 0,
                     title = opt.label,
@@ -722,12 +769,17 @@ object MediaInfoAnalyzer {
         durMs: Long,
         tags: ReleaseTagParser.ParsedReleaseTags
     ): AudioTrackInfo {
-        val isAtmos = a.codec.contains("Atmos", true) || tags.audioCodecTags.any { it.contains("Atmos", true) }
+        val isAtmos = a.codec.contains("Atmos", true) ||
+            a.title.contains("Atmos", true) ||
+            a.codecId.contains("ec+3", true) ||
+            a.codecId.contains("joc", true) ||
+            a.format.contains("JOC", true)
         val fmtShort = a.format.ifBlank {
             when {
-                a.codec.contains("Digital+", true) || a.codec.contains("Atmos", true) -> if (isAtmos) "E-AC-3 JOC" else "E-AC-3"
+                a.codec.contains("Digital+", true) || a.codec.contains("EAC3", true) || a.codec.contains("Atmos", true) ->
+                    if (isAtmos) "E-AC-3 JOC" else "E-AC-3"
                 a.codec.contains("TrueHD", true) -> if (isAtmos) "MLP FBA 16-ch" else "MLP FBA"
-                a.codec == "DD" || a.codec.contains("AC-3", true) -> "AC-3"
+                a.codec == "DD" || a.codec.contains("AC-3", true) || a.codec.equals("AC3", true) -> "AC-3"
                 else -> a.codec
             }
         }
@@ -748,7 +800,7 @@ object MediaInfoAnalyzer {
                 else -> ""
             }
         }
-        val br = a.bitrateBps.takeIf { it > 0L } ?: estimateAudioBitrate(a.codecId.ifBlank { fmtShort }, a.channelCount)
+        val br = a.bitrateBps.coerceAtLeast(0L)
         val estSize = a.streamSizeBytes.takeIf { it > 0L } ?: if (br > 0L && durMs > 1000L) ((br * (durMs / 1000.0)) / 8.0).toLong() else 0L
         return a.copy(
             id = a.id.ifBlank { "${a.index + 2}" },
@@ -758,7 +810,7 @@ object MediaInfoAnalyzer {
             codecId = a.codecId.ifBlank { audioLabelToCodecId(fmtShort) },
             durationMs = a.durationMs.takeIf { it > 0L } ?: durMs,
             bitrateBps = br,
-            bitrateMode = a.bitrateMode.ifBlank { "Constant" },
+            bitrateMode = a.bitrateMode.ifBlank { if (br > 0L) "Constant" else "" },
             channelLayout = a.channelLayout.ifBlank { channelsToLayoutString(a.channelCount) },
             compressionMode = a.compressionMode.ifBlank { if (a.codec.contains("TrueHD", true) || a.codec.contains("FLAC", true)) "Lossless" else "Lossy" },
             streamSizeBytes = estSize
@@ -877,9 +929,9 @@ object MediaInfoAnalyzer {
             appendLine("Format                                   : ${a.format.ifBlank { a.codec }}")
             if (a.commercialName.isNotBlank()) appendLine("Commercial name                          : ${a.commercialName}")
             if (a.codecId.isNotBlank()) appendLine("Codec ID                                 : ${a.codecId}")
-            appendLine("Channel(s)                               : ${a.channelCount} channels")
+            if (a.channelCount > 0) appendLine("Channel(s)                               : ${a.channelCount} channels")
             if (a.channelLayout.isNotBlank()) appendLine("Channel layout                           : ${a.channelLayout}")
-            appendLine("Sampling rate                            : ${String.format(Locale.US, "%.1f kHz", a.sampleRateHz / 1000.0)}")
+            if (a.sampleRateHz > 0) appendLine("Sampling rate                            : ${String.format(Locale.US, "%.1f kHz", a.sampleRateHz / 1000.0)}")
             if (a.bitrateBps > 0L) appendLine("Bit rate                                 : ${formatBitrateForRaw(a.bitrateBps)}")
             if (a.language.isNotBlank()) appendLine("Language                                 : ${a.language}")
             if (a.title.isNotBlank()) appendLine("Title                                    : ${a.title}")
@@ -1088,17 +1140,19 @@ object MediaInfoAnalyzer {
     }
 
     private fun mimeToAudioCodecLabel(mime: String, tagAudio: String?): String {
-        if (!tagAudio.isNullOrBlank()) return tagAudio
+        val m = mime.lowercase(Locale.ROOT)
         return when {
-            mime.contains("eac3") || mime.contains("ec-3")       -> "Digital+"
-            mime.contains("ac3") || mime.contains("ac-3")        -> "DD"
-            mime.contains("truehd") || mime.contains("true-hd")  -> "TrueHD"
-            mime.contains("dts")                                  -> "DTS"
-            mime.contains("aac")                                  -> "AAC"
-            mime.contains("flac")                                 -> "FLAC"
-            mime.contains("opus")                                 -> "OPUS"
-            mime.contains("mp3") || mime.contains("mpeg")        -> "MP3"
-            else -> mime.substringAfterLast("/").uppercase(Locale.ROOT)
+            m.contains("eac3") || m.contains("ec-3") -> "Digital+"
+            m.contains("ac3") || m.contains("ac-3") -> "DD"
+            m.contains("truehd") || m.contains("true-hd") -> "TrueHD"
+            m.contains("dts") -> "DTS"
+            m.contains("aac") || m.contains("mp4a") -> "AAC"
+            m.contains("flac") -> "FLAC"
+            m.contains("opus") -> "OPUS"
+            m.contains("vorbis") -> "Vorbis"
+            m.contains("mp3") || m.contains("mpeg") -> "MP3"
+            !tagAudio.isNullOrBlank() -> tagAudio
+            else -> mime.substringAfterLast("/").uppercase(Locale.ROOT).ifBlank { "Audio" }
         }
     }
 

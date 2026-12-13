@@ -33,16 +33,22 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import com.cmstudio.player.ui.AppSettings
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,10 +78,14 @@ fun DashboardMenuSheet(
     onOpenMediaServers: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenTorrentSetup: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
+    val enabledServerTabs by AppSettings.enabledServerTabs.collectAsState()
+    val enabledNavTabs by AppSettings.enabledNavTabs.collectAsState()
+    val cleanHomeLayout by AppSettings.cleanHomeLayout.collectAsState()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -233,6 +243,67 @@ fun DashboardMenuSheet(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 0.8.dp)
             Spacer(modifier = Modifier.height(14.dp))
 
+            // Section Title: Bottom Bar & Hub Toggles (1-tap ON/OFF)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "NAVIGATION BAR & HUBS",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        letterSpacing = 1.sp
+                    )
+                )
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onOpenTorrentSetup()
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier.height(30.dp)
+                ) {
+                    Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Torrent Setup", fontSize = 11.sp)
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+
+            MenuBarSwitchRow(
+                title = "Torrent Hub Tab",
+                subtitle = "Hero showcase, categories & direct magnet streaming",
+                checked = "TORRENT" in enabledServerTabs,
+                onCheckedChange = { AppSettings.setServerTabEnabled("TORRENT", it) }
+            )
+            MenuBarSwitchRow(
+                title = "Jellyfin Tab",
+                subtitle = "Movies, shows, libraries & demo showcase",
+                checked = "JELLYFIN" in enabledServerTabs,
+                onCheckedChange = { AppSettings.setServerTabEnabled("JELLYFIN", it) }
+            )
+            MenuBarSwitchRow(
+                title = "Streams Tab",
+                subtitle = "Direct HLS, DASH & online streams in nav bar",
+                checked = "STREAMS" in enabledNavTabs,
+                onCheckedChange = { AppSettings.setNavTabEnabled("STREAMS", it) }
+            )
+            MenuBarSwitchRow(
+                title = "Clean Folders-Only Home",
+                subtitle = "Hide extra top quick tiles so Home shows pure folders",
+                checked = cleanHomeLayout,
+                onCheckedChange = { AppSettings.setCleanHomeLayout(it) }
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 0.8.dp)
+            Spacer(modifier = Modifier.height(14.dp))
+
             // Section Title: Preferences & About
             Text(
                 text = "PREFERENCES & SUPPORT",
@@ -349,6 +420,42 @@ private fun DashboardMenuItemRow(
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
             modifier = Modifier.size(13.dp)
         )
+    }
+}
+
+@Composable
+private fun MenuBarSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp
+                )
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

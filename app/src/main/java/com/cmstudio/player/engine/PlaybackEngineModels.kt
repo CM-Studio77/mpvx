@@ -4,6 +4,58 @@ import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.Locale
 
+enum class PlayerRenderPreset(
+    val id: String,
+    val label: String,
+    val description: String,
+    val mpvProfile: String,
+    val anime4kMode: String,
+    val hdrToysProfile: String,
+    val decoderPriority: String,
+    val smoothMotion: Boolean
+) {
+    DEFAULT(
+        id = "DEFAULT",
+        label = "Default Balanced",
+        description = "Balanced HW+ decoding, fast shader pipeline & adaptive refresh",
+        mpvProfile = "fast",
+        anime4kMode = "OFF",
+        hdrToysProfile = "OFF",
+        decoderPriority = "AUTO",
+        smoothMotion = true
+    ),
+    ANIME_CRISP(
+        id = "ANIME_CRISP",
+        label = "Anime Smooth",
+        description = "High-quality profile with Anime4K Mode A upscale & HW+ decode",
+        mpvProfile = "high-quality",
+        anime4kMode = "MODE_A",
+        hdrToysProfile = "OFF",
+        decoderPriority = "HW_ONLY",
+        smoothMotion = true
+    ),
+    CINEMA_HDR(
+        id = "CINEMA_HDR",
+        label = "4K HDR Cinema",
+        description = "High-quality BT.2100 PQ tone mapping, copy-back HW & smooth motion",
+        mpvProfile = "high-quality",
+        anime4kMode = "OFF",
+        hdrToysProfile = "BT_2100_PQ",
+        decoderPriority = "HW_COPY",
+        smoothMotion = true
+    ),
+    LOW_BATTERY_ECO(
+        id = "LOW_BATTERY_ECO",
+        label = "Low Battery Eco",
+        description = "Lightweight fast decode with shaders OFF and native refresh rate",
+        mpvProfile = "fast",
+        anime4kMode = "OFF",
+        hdrToysProfile = "OFF",
+        decoderPriority = "HW_ONLY",
+        smoothMotion = false
+    );
+}
+
 enum class NativeRecoveryDecision {
     LIVE_WINDOW_RECOVER,
     RETRY_WITHOUT_EXTERNAL_AUDIO,
@@ -46,8 +98,28 @@ data class EngineRenderConfig(
     val anime4kQuality: String = "FAST", // FAST, BALANCED, HQ
     val anime4kDarken: Boolean = false,
     val anime4kThin: Boolean = false,
-    val anime4kDeblur: Boolean = false
+    val anime4kDeblur: Boolean = false,
+    val anime4kIn4k: Boolean = true
 )
+
+object RendererBackendPolicy {
+    fun canUseVulkan(
+        deviceSupportsVulkan: Boolean,
+        userEnabledVulkan: Boolean,
+        forceOpenGlFallback: Boolean = false
+    ): Boolean = deviceSupportsVulkan && userEnabledVulkan && !forceOpenGlFallback
+
+    fun shouldWarnOnGpuNextEnable(
+        enablingGpuNext: Boolean,
+        currentlyEnabled: Boolean,
+        vulkanActive: Boolean
+    ): Boolean = enablingGpuNext && !currentlyEnabled && !vulkanActive
+
+    fun isAnime4kCompatibleWithGpuNext(
+        useGpuNext: Boolean,
+        vulkanActive: Boolean
+    ): Boolean = !useGpuNext || vulkanActive
+}
 
 object PlaybackEngineResolver {
     private val hdrTokens = listOf(
@@ -289,7 +361,8 @@ object MpvBackendOptions {
         quality: String,
         darken: Boolean = false,
         thin: Boolean = false,
-        deblur: Boolean = false
+        deblur: Boolean = false,
+        in4k: Boolean = true
     ): List<String> {
         if (!enabled) return emptyList()
         val normMode = mode.trim().uppercase(Locale.ROOT)
@@ -300,8 +373,9 @@ object MpvBackendOptions {
             "BALANCED" -> "M"
             else -> "S"
         }
-        val upscaleSuffix = when (normQuality) {
-            "HQ" -> "M"
+        val upscaleSuffix = when {
+            !in4k -> "S"
+            normQuality == "HQ" -> "M"
             else -> "S"
         }
         val core = when (normMode) {

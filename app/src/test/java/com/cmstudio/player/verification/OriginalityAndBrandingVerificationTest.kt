@@ -28,7 +28,15 @@ class OriginalityAndBrandingVerificationTest {
         Regex("""\bSubSense\b""", RegexOption.IGNORE_CASE),
         Regex("""\bmpvkt\b""", RegexOption.IGNORE_CASE),
         Regex("""\bnextplayer\b""", RegexOption.IGNORE_CASE),
-        Regex("""\bmxtech\b""", RegexOption.IGNORE_CASE)
+        Regex("""\bmxtech\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bmpvrx\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bmpvex\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bmpvInfinity\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bgyrolet\b""", RegexOption.IGNORE_CASE),
+        Regex("""infinity\.mpv""", RegexOption.IGNORE_CASE),
+        Regex("""Zain\s+Raza""", RegexOption.IGNORE_CASE),
+        Regex("""\bCodePen\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bbloc97\b""", RegexOption.IGNORE_CASE)
     )
 
     // ── F12 Tier 1 ───────────────────────────────────────────────────────────

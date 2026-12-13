@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
@@ -96,6 +97,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
+import com.cmstudio.player.Utils
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -234,6 +236,9 @@ fun LibraryScreen(
     onSelectionModeChange: (Boolean) -> Unit = {},
     onFolderOpenChanged: (Boolean) -> Unit = {},
     onOpenSystemPickerFile: (Uri) -> Unit = { uri -> onPlayNetworkStreamClick(uri.toString()) },
+    onOpenMenuClick: (() -> Unit)? = null,
+    requestedQuickFilter: String? = null,
+    requestedQuickFilterSeq: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -267,6 +272,9 @@ fun LibraryScreen(
     val showTotalVideosChip by AppSettings.showTotalVideosChip.collectAsState()
     val showTotalDurationChip by AppSettings.showTotalDurationChip.collectAsState()
     val showFolderThumbnails by AppSettings.showFolderThumbnails.collectAsState()
+    val showVideoThumbnails by AppSettings.showVideoThumbnails.collectAsState()
+    val thumbnailQuality by AppSettings.thumbnailQuality.collectAsState()
+    val tapThumbnailToSelect by AppSettings.tapThumbnailToSelect.collectAsState()
     val showNewBadge by AppSettings.showNewBadge.collectAsState()
     val showQuickPlayFab by AppSettings.showQuickPlayFab.collectAsState()
     val quickPlayFabDirect by AppSettings.quickPlayFabDirect.collectAsState()
@@ -277,10 +285,13 @@ fun LibraryScreen(
     val videoGridColsLandscape by AppSettings.videoGridColumnsLandscape.collectAsState()
     val mediaQualityFilter by AppSettings.mediaQualityFilter.collectAsState()
     val onlyShowFoldersInHome by AppSettings.onlyShowFoldersInHome.collectAsState()
+    val cleanHomeLayout by AppSettings.cleanHomeLayout.collectAsState()
     val homeCompactGrid by AppSettings.homeCompactGrid.collectAsState()
     val mediaServers by AppSettings.mediaServers.collectAsState()
     val safTreeUris by AppSettings.safMediaTreeUris.collectAsState()
     val showHiddenMediaFolders by AppSettings.showHiddenMediaFolders.collectAsState()
+    val treeFlattenDepth by AppSettings.treeFlattenDepth.collectAsState()
+    val autoScrollToLastPlayed by AppSettings.autoScrollToLastPlayed.collectAsState()
 
     var hasObservedFilterInit by remember { mutableStateOf(false) }
     LaunchedEffect(showHiddenMediaFolders, safTreeUris) {
@@ -291,13 +302,20 @@ fun LibraryScreen(
         }
     }
 
+    val isTablet = remember(context) { Utils.isTablet(context) }
     val activeFolderCols = run {
-        val base = if (isLandscape) folderGridColsLandscape else folderGridColsPortrait
-        if (homeCompactGrid && layoutMode == "GRID") (base + 1).coerceAtMost(if (isLandscape) 6 else 4) else base
+        var base = if (isLandscape) folderGridColsLandscape else folderGridColsPortrait
+        if (isTablet) {
+            base = if (isLandscape) Math.max(base, 4) else Math.max(base, 3)
+        }
+        if (homeCompactGrid && layoutMode == "GRID") (base + 1).coerceAtMost(if (isLandscape || isTablet) 8 else 4) else base
     }
     val activeVideoCols = run {
-        val base = if (isLandscape) videoGridColsLandscape else videoGridColsPortrait
-        if (homeCompactGrid && layoutMode == "GRID") (base + 1).coerceAtMost(if (isLandscape) 6 else 4) else base
+        var base = if (isLandscape) videoGridColsLandscape else videoGridColsPortrait
+        if (isTablet) {
+            base = if (isLandscape) Math.max(base, 4) else Math.max(base, 3)
+        }
+        if (homeCompactGrid && layoutMode == "GRID") (base + 1).coerceAtMost(if (isLandscape || isTablet) 8 else 4) else base
     }
     val activeQualityEnum = remember(mediaQualityFilter) {
         MediaQualityFilterType.entries.firstOrNull { it.id == mediaQualityFilter } ?: MediaQualityFilterType.ALL
@@ -329,6 +347,15 @@ fun LibraryScreen(
     var pendingTorrentLink by remember { mutableStateOf<String?>(null) }
     var isFabMenuExpanded by remember { mutableStateOf(false) }
     var treeSegments by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+
+    LaunchedEffect(requestedQuickFilterSeq) {
+        if (requestedQuickFilterSeq > 0 && !requestedQuickFilter.isNullOrBlank()) {
+            activeQuickFilter = requestedQuickFilter
+            if (requestedQuickFilter == "NONE") {
+                treeSegments = emptyList()
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -438,9 +465,9 @@ fun LibraryScreen(
         }
     }
 
-    val treeLevel = remember(sortedVideos, treeSegments, folderViewMode) {
+    val treeLevel = remember(sortedVideos, treeSegments, folderViewMode, treeFlattenDepth) {
         if (folderViewMode == "TREE") {
-            MediaTreeResolver.resolveDirectoryLevel(sortedVideos, treeSegments)
+            MediaTreeResolver.resolveDirectoryLevel(sortedVideos, treeSegments, flattenDepth = treeFlattenDepth)
         } else {
             MediaTreeLevel(emptyList(), emptyList(), emptyList())
         }
@@ -570,6 +597,16 @@ fun LibraryScreen(
         }
 
         val listState = rememberLazyListState()
+        LaunchedEffect(selectedFolder?.id, autoScrollToLastPlayed) {
+            val activeFolder = selectedFolder
+            if (autoScrollToLastPlayed && activeFolder != null && layoutMode == "LIST") {
+                val folderVideos = sortVideoList(allVideos.filter { it.folderId == activeFolder.id }, sortOption, sortAscending)
+                val lastIdx = folderVideos.indexOfFirst { it.progress > 0f && !it.isWatched }
+                if (lastIdx > 0) {
+                    runCatching { listState.scrollToItem(lastIdx) }
+                }
+            }
+        }
         var isFabVisible by remember { mutableStateOf(true) }
         LaunchedEffect(listState) {
             var prevIndex = 0
@@ -597,255 +634,260 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                LazyColumn(
-                    state = listState,
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Pinned Sticky Top Header + Expandable Search Bar (never scrolls away with folders)
+                Column(
                     modifier = Modifier
-                        .then(if (isTabletDualPane) Modifier.weight(0.42f) else Modifier.fillMaxSize())
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 8.dp,
-                        bottom = dockClearanceDp + 16.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // 1. Top Header OR Multi-Selection Top Bar
-                    item(key = "home_top_header") {
-                        if (inSelectionMode) {
-                            val chosenTop = currentSelectableVideos.filter { it.id in selectedVideoIds }
-                            SelectionTopBar(
-                                selectedCount = selectedVideoIds.size,
-                                totalCount = currentSelectableVideos.size,
-                                onClearSelection = { selectedVideoIds = emptySet() },
-                                onSelectAll = { selectedVideoIds = currentSelectableVideos.map { it.id }.toSet() },
-                                onInvertSelection = {
-                                    val allSet = currentSelectableVideos.map { it.id }.toSet()
-                                    selectedVideoIds = allSet - selectedVideoIds
-                                },
-                                onInfoClick = if (chosenTop.size == 1) {
-                                    { infoDialogVideo = chosenTop.firstOrNull() }
-                                } else null,
-                                onPlayClick = {
-                                    chosenTop.firstOrNull()?.let { first -> onVideoQueuePlay(first, chosenTop) }
-                                    selectedVideoIds = emptySet()
-                                },
-                                onShareClick = {
-                                    shareVideoUris(context, chosenTop)
-                                    selectedVideoIds = emptySet()
-                                },
-                                onVaultClick = {
-                                    chosenTop.forEach { AppSettings.addVaultVideo(it.id) }
-                                    selectedVideoIds = emptySet()
-                                    onRefreshClick()
-                                }
-                            )
-                        } else {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .onGloballyPositioned { coords ->
-                                                val center = coords.localToWindow(
-                                                    Offset(coords.size.width / 2f, coords.size.height / 2f)
-                                                )
-                                                themeToggleCenter = center.x to center.y
-                                            }
-                                            .combinedClickable(
-                                                onClick = {
-                                                    if (hapticEnabled) {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    }
-                                                    AppSettings.setThemeTransitionOrigin(themeToggleCenter)
-                                                    AppSettings.setDarkMode(if (isDarkTheme) "LIGHT" else "DARK")
-                                                    AppSettings.setDarkTheme(!isDarkTheme)
-                                                },
-                                                onDoubleClick = onOpenVaultClick,
-                                                onLongClick = onOpenVaultClick
-                                            )
-                                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Image(
-                                            painter = painterResource(id = R.drawable.ic_mpvx_splash_logo),
-                                            contentDescription = "MPVX Player Logo",
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(CircleShape)
-                                        )
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Text(
-                                            text = "MPVX",
-                                            style = MaterialTheme.typography.headlineMedium.copy(
-                                                fontWeight = FontWeight.ExtraBold,
-                                                letterSpacing = (-0.5).sp
-                                            ),
-                                            color = MaterialTheme.colorScheme.onBackground,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                IconButton(onClick = { isSearchExpanded = !isSearchExpanded }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Search,
-                                        contentDescription = "Search",
-                                        tint = if (isSearchExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                IconButton(onClick = { showWatchInsightsDialog = true }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.History,
-                                        contentDescription = "Watch Insights & Health",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                IconButton(onClick = { showSortSheet = true }) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.Sort,
-                                        contentDescription = "Sort and filter",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-
-                                IconButton(onClick = {
-                                    context.startActivity(Intent(context, ModernSettingsActivity::class.java))
-                                }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Settings,
-                                        contentDescription = "Settings",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                    if (inSelectionMode) {
+                        val chosenTop = currentSelectableVideos.filter { it.id in selectedVideoIds }
+                        SelectionTopBar(
+                            selectedCount = selectedVideoIds.size,
+                            totalCount = currentSelectableVideos.size,
+                            onClearSelection = { selectedVideoIds = emptySet() },
+                            onSelectAll = { selectedVideoIds = currentSelectableVideos.map { it.id }.toSet() },
+                            onInvertSelection = {
+                                val allSet = currentSelectableVideos.map { it.id }.toSet()
+                                selectedVideoIds = allSet - selectedVideoIds
+                            },
+                            onInfoClick = if (chosenTop.size == 1) {
+                                { infoDialogVideo = chosenTop.firstOrNull() }
+                            } else null,
+                            onPlayClick = {
+                                chosenTop.firstOrNull()?.let { first -> onVideoQueuePlay(first, chosenTop) }
+                                selectedVideoIds = emptySet()
+                            },
+                            onShareClick = {
+                                shareVideoUris(context, chosenTop)
+                                selectedVideoIds = emptySet()
+                            },
+                            onVaultClick = {
+                                chosenTop.forEach { AppSettings.addVaultVideo(it.id) }
+                                selectedVideoIds = emptySet()
+                                onRefreshClick()
                             }
-                        }
-                    }
-
-                    // 2. Expandable Search Bar
-                    item(key = "home_search_bar") {
-                        AnimatedVisibility(
-                            visible = isSearchExpanded && !inSelectionMode,
-                            enter = fadeIn() + expandVertically(),
-                            exit = fadeOut() + shrinkVertically()
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                                ) {
-                                    OutlinedTextField(
-                                        value = searchQuery,
-                                        onValueChange = { searchQuery = it },
-                                        placeholder = {
-                                            Text(
-                                                text = "Search videos, folders, or paste URL...",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Box(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .onGloballyPositioned { coords ->
+                                            val center = coords.localToWindow(
+                                                Offset(coords.size.width / 2f, coords.size.height / 2f)
                                             )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Search,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
-                                        },
-                                        trailingIcon = {
-                                            if (searchQuery.isNotEmpty()) {
-                                                IconButton(onClick = { searchQuery = "" }) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Close,
-                                                        contentDescription = "Clear",
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
+                                            themeToggleCenter = center.x to center.y
+                                        }
+                                        .combinedClickable(
+                                            onClick = {
+                                                if (hapticEnabled) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 }
-                                            }
-                                        },
-                                        singleLine = true,
-                                        shape = CircleShape,
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedContainerColor = Color.Transparent,
-                                            unfocusedContainerColor = Color.Transparent,
-                                            focusedBorderColor = Color.Transparent,
-                                            unfocusedBorderColor = Color.Transparent
+                                                AppSettings.setThemeTransitionOrigin(themeToggleCenter)
+                                                AppSettings.setDarkMode(if (isDarkTheme) "LIGHT" else "DARK")
+                                                AppSettings.setDarkTheme(!isDarkTheme)
+                                            },
+                                            onDoubleClick = onOpenVaultClick,
+                                            onLongClick = onOpenVaultClick
+                                        )
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_mpvx_splash_logo),
+                                        contentDescription = "MPVX Player Logo",
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = "MPVX",
+                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            letterSpacing = (-0.5).sp
                                         ),
-                                        modifier = Modifier.fillMaxWidth()
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                            }
 
-                                val trimmedQuery = searchQuery.trim()
-                                if (TorrentMagnetParser.isTorrentOrMagnet(trimmedQuery)) {
-                                    QuickStripChip(
-                                        icon = Icons.Rounded.Link,
-                                        label = "Open Torrent / Magnet",
-                                        onClick = { pendingTorrentLink = trimmedQuery }
-                                    )
-                                } else if (trimmedQuery.startsWith("http://", ignoreCase = true) ||
-                                    trimmedQuery.startsWith("https://", ignoreCase = true) ||
-                                    trimmedQuery.startsWith("rtsp://", ignoreCase = true)
+                            IconButton(onClick = { isSearchExpanded = !isSearchExpanded }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = "Search",
+                                    tint = if (isSearchExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            IconButton(onClick = { showWatchInsightsDialog = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.History,
+                                    contentDescription = "Watch Insights & Health",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            IconButton(onClick = { showSortSheet = true }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Sort,
+                                    contentDescription = "Sort and filter",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            IconButton(onClick = {
+                                context.startActivity(Intent(context, ModernSettingsActivity::class.java))
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = "Settings",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = isSearchExpanded && !inSelectionMode,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh
+                            ) {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    placeholder = {
+                                        Text(
+                                            text = "Search videos, folders, or paste URL...",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Search,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        if (searchQuery.isNotEmpty()) {
+                                            IconButton(onClick = { searchQuery = "" }) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Clear",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    },
+                                    singleLine = true,
+                                    shape = CircleShape,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = Color.Transparent,
+                                        unfocusedContainerColor = Color.Transparent,
+                                        focusedBorderColor = Color.Transparent,
+                                        unfocusedBorderColor = Color.Transparent
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+
+                            val trimmedQuery = searchQuery.trim()
+                            if (TorrentMagnetParser.isTorrentOrMagnet(trimmedQuery)) {
+                                QuickStripChip(
+                                    icon = Icons.Rounded.Link,
+                                    label = "Open Torrent / Magnet",
+                                    onClick = { pendingTorrentLink = trimmedQuery }
+                                )
+                            } else if (trimmedQuery.startsWith("http://", ignoreCase = true) ||
+                                trimmedQuery.startsWith("https://", ignoreCase = true) ||
+                                trimmedQuery.startsWith("rtsp://", ignoreCase = true)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
+                                    QuickStripChip(
+                                        icon = Icons.Rounded.PlayCircleOutline,
+                                        label = "Play URL",
+                                        onClick = {
+                                            if (YtdlpManager.isYtdlCandidateUrl(trimmedQuery)) {
+                                                ytdlpResolveCustomTitle = ""
+                                                ytdlpResolveTargetUrl = trimmedQuery
+                                            } else {
+                                                onPlayNetworkStreamClick(trimmedQuery)
+                                            }
+                                        }
+                                    )
+                                    if (!trimmedQuery.startsWith("rtsp://", ignoreCase = true)) {
                                         QuickStripChip(
-                                            icon = Icons.Rounded.PlayCircleOutline,
-                                            label = "Play URL",
+                                            icon = Icons.Rounded.Download,
+                                            label = "Download",
                                             onClick = {
-                                                if (YtdlpManager.isYtdlCandidateUrl(trimmedQuery)) {
-                                                    ytdlpResolveCustomTitle = ""
-                                                    ytdlpResolveTargetUrl = trimmedQuery
-                                                } else {
-                                                    onPlayNetworkStreamClick(trimmedQuery)
-                                                }
+                                                val dlTitle = StreamTitleResolver.resolveBestTitle(
+                                                    explicitTitle = null,
+                                                    uriString = trimmedQuery,
+                                                    contentDisposition = null,
+                                                    fallback = StreamTitleResolver.safeSourceLabel(trimmedQuery, null)
+                                                )
+                                                StreamDownloadManager.enqueueDownload(
+                                                    context = context,
+                                                    url = trimmedQuery,
+                                                    title = dlTitle,
+                                                    qualityHeight = AppSettings.ytdlMaxHeight.value
+                                                )
+                                                Toast.makeText(
+                                                    context,
+                                                    "Queued download: $dlTitle",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
                                             }
                                         )
-                                        if (!trimmedQuery.startsWith("rtsp://", ignoreCase = true)) {
-                                            QuickStripChip(
-                                                icon = Icons.Rounded.Download,
-                                                label = "Download",
-                                                onClick = {
-                                                    val dlTitle = StreamTitleResolver.resolveBestTitle(
-                                                        explicitTitle = null,
-                                                        uriString = trimmedQuery,
-                                                        contentDisposition = null,
-                                                        fallback = StreamTitleResolver.safeSourceLabel(trimmedQuery, null)
-                                                    )
-                                                    StreamDownloadManager.enqueueDownload(
-                                                        context = context,
-                                                        url = trimmedQuery,
-                                                        title = dlTitle,
-                                                        qualityHeight = AppSettings.ytdlMaxHeight.value
-                                                    )
-                                                    Toast.makeText(
-                                                        context,
-                                                        "Queued download: $dlTitle",
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
-                                                }
-                                            )
-                                        }
                                     }
                                 }
                             }
                         }
                     }
+                }
 
-                // 3. Home Dashboard Header (Continue Watching Hero + 2x2 Bento + Online Stream + Recents Carousel)
-                val showDashboardHero = !inSelectionMode && searchQuery.isBlank() &&
+                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .then(if (isTabletDualPane) Modifier.weight(0.42f) else Modifier.fillMaxSize()),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 4.dp,
+                            bottom = dockClearanceDp + 16.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+
+                // 3. Home Dashboard Header (Hidden when Clean Folders-Only Home is ON so top stays pure Folders)
+                val showDashboardHero = !cleanHomeLayout && !inSelectionMode && searchQuery.isBlank() &&
                     activeQuickFilter == "NONE" && treeSegments.isEmpty()
 
                 // Library leads with the browsing entry points (all videos,
@@ -961,138 +1003,43 @@ fun LibraryScreen(
                     }
                 }
 
-                if (showDashboardHero && continueWatchingVideos.isNotEmpty()) {
-                    item(key = "home_continue_watching_hero") {
-                        val hero = continueWatchingVideos.first()
-                        ContinueWatchingHeroCard(
-                            video = hero,
-                            showExtension = showExtensionField,
-                            showProgressBar = showProgressBar,
-                            onResumeClick = { onVideoQueuePlay(hero, continueWatchingVideos) }
+                // 4. Storage Section Ribbon (hidden on Clean Folders-Only Home so top shows pure Folders cleanly)
+                val showFlatMediaOnly = activeQuickFilter != "NONE" || folderViewMode == "MEDIA"
+                val showSectionRibbon = !(cleanHomeLayout && onlyShowFoldersInHome && activeQuickFilter == "NONE" && searchQuery.isBlank() && folderViewMode == "FOLDER")
+
+                if (showSectionRibbon) {
+                    item(key = "storage_section_ribbon") {
+                        StorageSectionRibbon(
+                            title = when {
+                                activeQuickFilter == "FAVORITES" -> "Favorite Videos"
+                                activeQuickFilter == "ALL_VIDEOS" || folderViewMode == "MEDIA" -> "All Videos"
+                                folderViewMode == "TREE" -> "Storage Tree"
+                                else -> "Folders"
+                            },
+                            countBadge = when {
+                                showFlatMediaOnly -> sortedVideos.size
+                                folderViewMode == "TREE" -> treeLevel.directories.size + treeLevel.videos.size
+                                else -> sortedFolders.size
+                            },
+                            viewMode = folderViewMode,
+                            layoutMode = layoutMode,
+                            onOpenSortSheet = { showSortSheet = true },
+                            onCycleViewMode = {
+                                activeQuickFilter = "NONE"
+                                val next = when (folderViewMode) {
+                                    "FOLDER" -> "TREE"
+                                    "TREE" -> "MEDIA"
+                                    else -> "FOLDER"
+                                }
+                                if (next != "TREE") treeSegments = emptyList()
+                                AppSettings.setFolderViewMode(next)
+                            },
+                            onToggleLayout = {
+                                AppSettings.setViewMode(if (layoutMode == "GRID") "LIST" else "GRID")
+                            },
+                            showCountBadge = false
                         )
                     }
-                }
-
-                if (showDashboardHero && mediaServers.isNotEmpty()) {
-                    item(key = "home_configured_media_servers") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Configured Media Servers",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                mediaServers.forEach { srv ->
-                                    val kind = srv.kind
-                                    val destId = when (kind) {
-                                        MediaServerKind.JELLYFIN -> "JELLYFIN"
-                                        MediaServerKind.NAVIDROME -> "NAVIDROME"
-                                        MediaServerKind.AUDIOBOOKSHELF -> "AUDIOBOOKS"
-                                        MediaServerKind.EMBY, MediaServerKind.JELLYSEERR -> "NETWORK:${kind.name}"
-                                    }
-                                    Surface(
-                                        modifier = Modifier.clickable {
-                                            if (destId in setOf("JELLYFIN", "NAVIDROME", "AUDIOBOOKS")) {
-                                                AppSettings.setServerTabEnabled(destId, true)
-                                            }
-                                            onNavigateTab(destId)
-                                        },
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = when (kind) {
-                                                    MediaServerKind.JELLYFIN, MediaServerKind.EMBY -> Icons.Rounded.Movie
-                                                    MediaServerKind.NAVIDROME -> Icons.Rounded.MusicNote
-                                                    MediaServerKind.AUDIOBOOKSHELF, MediaServerKind.JELLYSEERR -> Icons.Rounded.Podcasts
-                                                },
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Column {
-                                                Text(
-                                                    text = srv.name.ifBlank { kind.label },
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                                )
-                                                Text(
-                                                    text = kind.label,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (showDashboardHero) {
-                    val homeRecentItems = (continueWatchingVideos + recentlyAddedVideos + allVideos)
-                        .distinctBy { it.id }
-                        .take(12)
-                    if (homeRecentItems.isNotEmpty()) {
-                        item(key = "home_recently_played_carousel") {
-                            RecentlyPlayedCarousel(
-                                items = homeRecentItems,
-                                showExtension = showExtensionField,
-                                showProgressBar = showProgressBar,
-                                onItemClick = { item -> onVideoQueuePlay(item, homeRecentItems) },
-                                onSeeAllClick = { onNavigateTab("RECENTS") }
-                            )
-                        }
-                    }
-                }
-
-                // 4. Storage Section Ribbon + Content based on View Mode / Quick Filter
-                val showFlatMediaOnly = activeQuickFilter != "NONE" || folderViewMode == "MEDIA"
-
-                item(key = "storage_section_ribbon") {
-                    StorageSectionRibbon(
-                        title = when {
-                            activeQuickFilter == "FAVORITES" -> "Favorite Videos"
-                            activeQuickFilter == "ALL_VIDEOS" || folderViewMode == "MEDIA" -> "All Videos"
-                            folderViewMode == "TREE" -> "Storage Tree"
-                            else -> "Folders"
-                        },
-                        countBadge = when {
-                            showFlatMediaOnly -> sortedVideos.size
-                            folderViewMode == "TREE" -> treeLevel.directories.size + treeLevel.videos.size
-                            else -> sortedFolders.size
-                        },
-                        viewMode = folderViewMode,
-                        layoutMode = layoutMode,
-                        onOpenSortSheet = { showSortSheet = true },
-                        onCycleViewMode = {
-                            activeQuickFilter = "NONE"
-                            val next = when (folderViewMode) {
-                                "FOLDER" -> "TREE"
-                                "TREE" -> "MEDIA"
-                                else -> "FOLDER"
-                            }
-                            if (next != "TREE") treeSegments = emptyList()
-                            AppSettings.setFolderViewMode(next)
-                        },
-                        onToggleLayout = {
-                            AppSettings.setViewMode(if (layoutMode == "GRID") "LIST" else "GRID")
-                        }
-                    )
                 }
 
                 if (activeQualityEnum != MediaQualityFilterType.ALL) {
@@ -1498,6 +1445,7 @@ fun LibraryScreen(
                         onToggleVideoWatched = onToggleVideoWatched
                     )
                 }
+            }
             }
             }
 
@@ -2085,7 +2033,7 @@ private fun LazyListScope.renderVideoCollectionItems(
     onToggleVideoWatched: (MediaVideoItem) -> Unit
 ) {
     if (layoutMode == "GRID") {
-        val cols = gridColumns.coerceIn(1, 6)
+        val cols = gridColumns.coerceIn(1, 8)
         val gridRows = videos.chunked(cols)
         items(
             items = gridRows,
@@ -2166,7 +2114,7 @@ private fun LazyListScope.renderFolderCollectionItems(
     onToggleFolderWatched: (String) -> Unit
 ) {
     if (layoutMode == "GRID") {
-        val cols = gridColumns.coerceIn(1, 6)
+        val cols = gridColumns.coerceIn(1, 8)
         val gridRows = folders.chunked(cols)
         items(
             items = gridRows,
@@ -2347,9 +2295,13 @@ private fun FolderCardItem(
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     contentAlignment = Alignment.Center
                 ) {
-                    val folderThumbReq = if (showThumbnail) {
-                        buildVideoThumbnailRequest(LocalContext.current, folder.latestVideoThumbnailUri, folder.totalDurationMs)
-                    } else null
+                    val thumbCtx = LocalContext.current
+                    val thumbQualityKey by AppSettings.thumbnailQuality.collectAsState()
+                    val folderThumbReq = remember(folder.latestVideoThumbnailUri, folder.totalDurationMs, showThumbnail, thumbQualityKey) {
+                        if (showThumbnail) {
+                            buildVideoThumbnailRequest(thumbCtx, folder.latestVideoThumbnailUri, folder.totalDurationMs)
+                        } else null
+                    }
                     if (folderThumbReq != null) {
                         AsyncImage(
                             model = folderThumbReq,
@@ -2565,9 +2517,13 @@ private fun FolderGridCardItem(
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                     contentAlignment = Alignment.Center
                 ) {
-                    val folderThumbReq = if (showThumbnail) {
-                        buildVideoThumbnailRequest(LocalContext.current, folder.latestVideoThumbnailUri, folder.totalDurationMs)
-                    } else null
+                    val thumbCtx = LocalContext.current
+                    val thumbQualityKey by AppSettings.thumbnailQuality.collectAsState()
+                    val folderThumbReq = remember(folder.latestVideoThumbnailUri, folder.totalDurationMs, showThumbnail, thumbQualityKey) {
+                        if (showThumbnail) {
+                            buildVideoThumbnailRequest(thumbCtx, folder.latestVideoThumbnailUri, folder.totalDurationMs)
+                        } else null
+                    }
                     if (folderThumbReq != null) {
                         AsyncImage(
                             model = folderThumbReq,
@@ -2727,14 +2683,23 @@ private fun VideoListCard(
                     .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val tapThumbSelect by AppSettings.tapThumbnailToSelect.collectAsState()
+                val showVideoThumbs by AppSettings.showVideoThumbnails.collectAsState()
+                val thumbQualityKey by AppSettings.thumbnailQuality.collectAsState()
+                val thumbCtx = LocalContext.current
                 Box(
                     modifier = Modifier
                         .size(64.dp)
                         .clip(AppShapeScale.medium)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .then(if (tapThumbSelect) Modifier.clickable(onClick = onLongClick) else Modifier),
                     contentAlignment = Alignment.Center
                 ) {
-                    val thumbRequest = buildVideoThumbnailRequest(LocalContext.current, video.thumbnailUri, video.durationMs)
+                    val thumbRequest = remember(video.thumbnailUri, video.durationMs, showVideoThumbs, thumbQualityKey) {
+                        if (showVideoThumbs) {
+                            buildVideoThumbnailRequest(thumbCtx, video.thumbnailUri, video.durationMs)
+                        } else null
+                    }
                     if (thumbRequest != null) {
                         AsyncImage(
                             model = thumbRequest,
@@ -2922,15 +2887,24 @@ private fun VideoGridCard(
                     .padding(12.dp),
                 horizontalAlignment = if (centerTitle) Alignment.CenterHorizontally else Alignment.Start
             ) {
+                val tapThumbSelect by AppSettings.tapThumbnailToSelect.collectAsState()
+                val showVideoThumbs by AppSettings.showVideoThumbnails.collectAsState()
+                val thumbQualityKey by AppSettings.thumbnailQuality.collectAsState()
+                val thumbCtx = LocalContext.current
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f)
                         .clip(AppShapeScale.medium)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .then(if (tapThumbSelect) Modifier.clickable(onClick = onLongClick) else Modifier),
                     contentAlignment = Alignment.Center
                 ) {
-                    val thumbRequest = buildVideoThumbnailRequest(LocalContext.current, video.thumbnailUri, video.durationMs)
+                    val thumbRequest = remember(video.thumbnailUri, video.durationMs, showVideoThumbs, thumbQualityKey) {
+                        if (showVideoThumbs) {
+                            buildVideoThumbnailRequest(thumbCtx, video.thumbnailUri, video.durationMs)
+                        } else null
+                    }
                     if (thumbRequest != null) {
                         AsyncImage(
                             model = thumbRequest,
@@ -3163,7 +3137,7 @@ private fun FolderVideosDetailView(
             }
         } else if (layoutMode == "GRID") {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(gridColumns.coerceIn(1, 6)),
+                columns = GridCells.Fixed(gridColumns.coerceIn(1, 8)),
                 contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 24.dp + bottomInset),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

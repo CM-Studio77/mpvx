@@ -128,11 +128,14 @@ fun CinematicGlassSettingsSheet(
     audioTracks: List<PlayerTrackOption> = emptyList(),
     subtitleTracks: List<PlayerTrackOption> = emptyList(),
     subtitlesDisabled: Boolean = false,
+    subtitleDelayMs: Int = 0,
     chapters: List<VideoChapterItem> = emptyList(),
     // Actions
     onSelectAudioTrack: (Int, Int) -> Unit = { _, _ -> },
     onSelectSubtitleTrack: (Int, Int) -> Unit = { _, _ -> },
     onDisableSubtitles: () -> Unit = {},
+    onSubtitleDelayChange: (Int) -> Unit = {},
+    onRequestSubtitleFile: () -> Unit = {},
     onSpeedChange: (Float) -> Unit = {},
     onRepeatCycle: () -> Unit = {},
     onSetAbLoopPoint: (Boolean) -> Unit = {},
@@ -279,9 +282,13 @@ fun CinematicGlassSettingsSheet(
                         audioTracks = audioTracks,
                         subtitleTracks = subtitleTracks,
                         subtitlesDisabled = subtitlesDisabled,
+                        subtitleDelayMs = subtitleDelayMs,
                         onSelectAudioTrack = onSelectAudioTrack,
                         onSelectSubtitleTrack = onSelectSubtitleTrack,
-                        onDisableSubtitles = onDisableSubtitles
+                        onDisableSubtitles = onDisableSubtitles,
+                        onSubtitleDelayChange = onSubtitleDelayChange,
+                        onRequestSubtitleFile = onRequestSubtitleFile,
+                        onDismissSheet = onDismissRequest
                     )
                     CinematicHudScreen.SEGMENTED_SEEKBAR -> SegmentedSeekbarSettingsTab()
                     CinematicHudScreen.GESTURE_CONTROLS -> GestureControlsSettingsTab()
@@ -337,8 +344,9 @@ private fun MainHudOverviewTab(
                     if (currentFps > 1f) BadgeChip(text = "${currentFps.roundToInt()} FPS", color = CinematicGlassColors.Cyan)
                 }
                 if (activeDecoderName.isNotBlank()) {
+                    val prettyDecoder = if (activeDecoderName.equals("no", ignoreCase = true)) "Software (FFmpeg)" else activeDecoderName
                     Text(
-                        text = "Decoder: ${if (isHwDecoder) "HW" else "SW"} ($activeDecoderName)",
+                        text = "Decoder: ${if (isHwDecoder) "HW" else "SW"} ($prettyDecoder)",
                         fontSize = 12.sp,
                         color = CinematicGlassColors.TextBlueGrey
                     )
@@ -497,9 +505,13 @@ private fun AudioSubtitlesTab(
     audioTracks: List<PlayerTrackOption>,
     subtitleTracks: List<PlayerTrackOption>,
     subtitlesDisabled: Boolean,
+    subtitleDelayMs: Int,
     onSelectAudioTrack: (Int, Int) -> Unit,
     onSelectSubtitleTrack: (Int, Int) -> Unit,
-    onDisableSubtitles: () -> Unit
+    onDisableSubtitles: () -> Unit,
+    onSubtitleDelayChange: (Int) -> Unit,
+    onRequestSubtitleFile: () -> Unit,
+    onDismissSheet: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -541,6 +553,110 @@ private fun AudioSubtitlesTab(
                     isSelected = !subtitlesDisabled && track.selected,
                     onClick = { onSelectSubtitleTrack(track.groupIndex, track.trackIndex) }
                 )
+            }
+        }
+
+        OutlinedButton(
+            onClick = {
+                onDismissSheet()
+                onRequestSubtitleFile()
+            },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("+ Add External Subtitle", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        }
+
+        HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
+
+        // Subtitle Timer Sync
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.White.copy(alpha = 0.05f), RoundedCornerShape(14.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Subtitle Timer Sync", fontWeight = FontWeight.SemiBold, color = Color.White, fontSize = 14.sp)
+                val syncLabel = when {
+                    subtitleDelayMs > 0 -> "+${subtitleDelayMs} ms"
+                    subtitleDelayMs < 0 -> "${subtitleDelayMs} ms"
+                    else -> "0 ms"
+                }
+                Text(
+                    syncLabel,
+                    fontWeight = FontWeight.Bold,
+                    color = if (subtitleDelayMs == 0) CinematicGlassColors.TextBlueGrey else CinematicGlassColors.Cyan,
+                    fontSize = 13.sp
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    "-1s" to -1000,
+                    "-250ms" to -250,
+                    "Reset" to 0,
+                    "+250ms" to 250,
+                    "+1s" to 1000
+                ).forEach { (label, deltaMs) ->
+                    Surface(
+                        onClick = {
+                            if (deltaMs == 0) onSubtitleDelayChange(0)
+                            else onSubtitleDelayChange(subtitleDelayMs + deltaMs)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color.White.copy(alpha = 0.1f),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf("-100ms" to -100, "+100ms" to 100).forEach { (label, deltaMs) ->
+                    Surface(
+                        onClick = { onSubtitleDelayChange(subtitleDelayMs + deltaMs) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color.White.copy(alpha = 0.07f),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                color = CinematicGlassColors.TextBlueGrey,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -691,9 +807,11 @@ private fun SegmentedSeekbarSettingsTab() {
 // -------------------------------------------------------------
 @Composable
 private fun GestureControlsSettingsTab() {
-    val doubleTapSec by AppSettings.seekIntervalSeconds.collectAsState()
+    val doubleTapSec by AppSettings.doubleTapSeconds.collectAsState()
     val singleTapPause by AppSettings.useSingleTapToPause.collectAsState()
     val pinchZoom by AppSettings.pinchZoomEnabled.collectAsState()
+    val rememberPinchZoom by AppSettings.rememberPinchZoom.collectAsState()
+    val showSeekRipple by AppSettings.showSeekRipple.collectAsState()
     val swipeSens by AppSettings.horizontalSwipeSensitivity.collectAsState()
     val volGesture by AppSettings.volumeGesture.collectAsState()
     val brightGesture by AppSettings.brightnessGesture.collectAsState()
@@ -752,6 +870,40 @@ private fun GestureControlsSettingsTab() {
             Switch(
                 checked = pinchZoom,
                 onCheckedChange = { AppSettings.setPinchZoomEnabled(it) },
+                colors = SwitchDefaults.colors(checkedThumbColor = accentColor)
+            )
+        }
+
+        // Remember Pinch-to-Zoom across videos
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Remember Pinch-to-Zoom Level", color = Color.White, fontSize = 13.sp)
+                Text("Keep zoom scale across new videos", color = CinematicGlassColors.TextBlueGrey, fontSize = 11.sp)
+            }
+            Switch(
+                checked = rememberPinchZoom,
+                onCheckedChange = { AppSettings.setRememberPinchZoom(it) },
+                colors = SwitchDefaults.colors(checkedThumbColor = accentColor)
+            )
+        }
+
+        // Double-Tap Seek Ripples
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Double-Tap Seek Ripples", color = Color.White, fontSize = 13.sp)
+                Text("Off hides ripples and shows 10+ / 20+ skip time", color = CinematicGlassColors.TextBlueGrey, fontSize = 11.sp)
+            }
+            Switch(
+                checked = showSeekRipple,
+                onCheckedChange = { AppSettings.setShowSeekRipple(it) },
                 colors = SwitchDefaults.colors(checkedThumbColor = accentColor)
             )
         }

@@ -43,6 +43,7 @@ internal fun VideoPlayerAllSheetsHost(
     sheetState: SheetState,
     activeSheetColor: Color,
     isLandscape: Boolean,
+    mediaUri: android.net.Uri? = null,
     videoTitle: String,
     activeEngine: String,
     isHwDecoder: Boolean,
@@ -57,6 +58,7 @@ internal fun VideoPlayerAllSheetsHost(
     droppedFrames: Int,
     currentPositionMs: Long,
     durationMs: Long,
+    progressState: PlayerProgressState? = null,
     currentSpeed: Float,
     repeatMode: String,
     abLoopActive: Boolean,
@@ -138,7 +140,10 @@ internal fun VideoPlayerAllSheetsHost(
     onVolumeChange: (Float) -> Unit,
     onCaptureScreenshot: () -> Unit,
     onDownloadStream: () -> Unit = {},
-    onPipClick: () -> Unit
+    onPipClick: () -> Unit,
+    autoCropActive: Boolean = false,
+    onAutoCropClick: () -> Unit = {},
+    onRunCustomButton: (CustomPlayerButton) -> Unit = {}
 ) {
     val bgPlaybackEnabled by AppSettings.backgroundPlayback.collectAsState()
     val subtitleDelayMs by AppSettings.subtitleDelayMs.collectAsState()
@@ -183,14 +188,18 @@ internal fun VideoPlayerAllSheetsHost(
             audioTracks = audioTrackOptions,
             subtitleTracks = subtitleTrackOptions,
             subtitlesDisabled = subtitlesDisabled,
+            subtitleDelayMs = subtitleDelayMs,
             chapters = chapters,
             onSelectAudioTrack = onSelectAudioTrack,
             onSelectSubtitleTrack = onSelectSubtitleTrack,
             onDisableSubtitles = onDisableSubtitles,
+            onSubtitleDelayChange = onSubtitleDelayChange,
+            onRequestSubtitleFile = onRequestSubtitleFile,
             onSpeedChange = onSpeedChange,
             onRepeatCycle = onRepeatModeCycle,
             onSetAbLoopPoint = { isPointA ->
-                if (isPointA) onSetAbStart(currentPositionMs) else onSetAbEnd(currentPositionMs)
+                val cur = progressState?.positionMs ?: currentPositionMs
+                if (isPointA) onSetAbStart(cur) else onSetAbEnd(cur)
             },
             onClearAbLoop = onClearAbLoop,
             onToggleLock = onToggleLock,
@@ -245,8 +254,10 @@ internal fun VideoPlayerAllSheetsHost(
         onDismissSpeed = { ui.showSpeedSheet = false },
         showFrameNavSheet = ui.showFrameNavSheet,
         detectedFps = detectedFps,
-        currentPositionMs = currentPositionMs,
+        currentPositionMs = if (ui.showFrameNavSheet || ui.showAbLoopSheet) (progressState?.positionMs ?: currentPositionMs) else 0L,
         durationMs = durationMs,
+        mediaUri = mediaUri,
+        videoTitle = videoTitle,
         onSeek = onSeek,
         onFrameStep = onFrameStep,
         onCaptureScreenshot = onCaptureScreenshot,
@@ -450,7 +461,8 @@ internal fun VideoPlayerAllSheetsHost(
             onOpenChapters = { ui.showChaptersSheet = true },
             onOpenQuality = { ui.showQualitySheet = true },
             onCustomSkip = {
-                val target = if (durationMs > 0L) (currentPositionMs + customSkipSec * 1000L).coerceAtMost(durationMs) else currentPositionMs + customSkipSec * 1000L
+                val cur = progressState?.positionMs ?: currentPositionMs
+                val target = if (durationMs > 0L) (cur + customSkipSec * 1000L).coerceAtMost(durationMs) else cur + customSkipSec * 1000L
                 onSeek(target)
             },
             onToggleMirror = onToggleMirror,
@@ -655,7 +667,8 @@ internal fun VideoPlayerAllSheetsHost(
         },
         onOpenAbLoop = { ui.showAbLoopSheet = true },
         onCustomSkipForward = {
-            val target = if (durationMs > 0L) (currentPositionMs + customSkipSec * 1000L).coerceAtMost(durationMs) else currentPositionMs + customSkipSec * 1000L
+            val cur = progressState?.positionMs ?: currentPositionMs
+            val target = if (durationMs > 0L) (cur + customSkipSec * 1000L).coerceAtMost(durationMs) else cur + customSkipSec * 1000L
             onSeek(target)
         },
         onToggleBackgroundPlay = onToggleBackgroundPlayback,
@@ -672,6 +685,25 @@ internal fun VideoPlayerAllSheetsHost(
         onOpenCast = {
             ui.showEdgeDrawer = false
             ui.showCastDialog = true
-        }
+        },
+        autoCropActive = autoCropActive,
+        onAutoCropClick = onAutoCropClick,
+        onOpenClipTrimmer = { ui.showClipTrimmerSheet = true },
+        onRunCustomButton = onRunCustomButton
     )
+
+    if (ui.showClipTrimmerSheet) {
+        VideoClipTrimmerSheet(
+            sheetState = sheetState,
+            sheetColor = activeSheetColor,
+            accent = sheetAccent,
+            videoUri = mediaUri,
+            videoTitle = videoTitle,
+            currentPositionMs = progressState?.positionMs ?: currentPositionMs,
+            durationMs = durationMs,
+            abLoopStartMs = abLoopStartMs,
+            abLoopEndMs = abLoopEndMs,
+            onDismiss = { ui.showClipTrimmerSheet = false }
+        )
+    }
 }

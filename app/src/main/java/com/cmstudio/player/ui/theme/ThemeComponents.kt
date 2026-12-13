@@ -27,16 +27,23 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SettingsBrightness
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,10 +52,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,6 +73,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,7 +81,301 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cmstudio.player.ui.AppSettings
 import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.roundToInt
+
+/**
+ * Interactive phone mockup & accent color overview card.
+ * Shows live Theme Preset, Dark/AMOLED surface, Primary & Secondary Accents, and Glass surface.
+ */
+@Composable
+fun StaticThemePhonePreviewCard(
+    currentPreset: ThemePreset,
+    darkMode: String,
+    isAmoled: Boolean,
+    glassEffect: Boolean,
+    useSystemFont: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val fontFamily = if (useSystemFont) FontFamily.SansSerif else MaterialTheme.typography.bodyMedium.fontFamily
+    val modeLabel = when (darkMode.uppercase(Locale.ROOT)) {
+        "DARK" -> if (isAmoled) "AMOLED Black" else "Dark"
+        "LIGHT" -> "Light"
+        else -> if (isAmoled) "System (AMOLED)" else "System"
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Smartphone Frame Mockup
+        Box(
+            modifier = Modifier
+                .width(196.dp)
+                .height(332.dp)
+                .shadow(14.dp, RoundedCornerShape(30.dp))
+                .clip(RoundedCornerShape(30.dp))
+                .background(Color(0xFF151821))
+                .border(3.dp, Color(0xFF343A4A), RoundedCornerShape(30.dp))
+                .padding(7.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(scheme.background)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    // Phone status bar + punch-hole camera
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "12:41",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = fontFamily,
+                            color = scheme.onBackground.copy(alpha = 0.78f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF0A0C10))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(18.dp)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(scheme.primary.copy(alpha = 0.85f))
+                        )
+                    }
+
+                    // Mini app header
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "MPVX",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontFamily = fontFamily,
+                                color = scheme.onBackground
+                            )
+                            Text(
+                                text = currentPreset.displayName,
+                                fontSize = 8.sp,
+                                fontFamily = fontFamily,
+                                color = scheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(scheme.secondaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = scheme.onSecondaryContainer,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+
+                    // Featured Accent Palette Banner inside Mockup
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (glassEffect) scheme.primaryContainer.copy(alpha = 0.72f) else scheme.primaryContainer,
+                        border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(9.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Theme Preview",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = fontFamily,
+                                    color = scheme.onPrimaryContainer
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(scheme.primary)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = modeLabel,
+                                        fontSize = 7.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = scheme.onPrimary
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Box(modifier = Modifier.weight(1f).height(6.dp).clip(CircleShape).background(scheme.primary))
+                                Box(modifier = Modifier.weight(0.7f).height(6.dp).clip(CircleShape).background(scheme.secondary))
+                                Box(modifier = Modifier.weight(0.5f).height(6.dp).clip(CircleShape).background(scheme.tertiary))
+                            }
+                        }
+                    }
+
+                    // Folder rows preview
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Anime" to "14 videos", "Movies" to "28 videos").forEachIndexed { idx, (folder, sub) ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (glassEffect) scheme.surfaceContainerHigh.copy(alpha = 0.75f) else scheme.surfaceContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(if (idx == 0) scheme.primary.copy(alpha = 0.18f) else scheme.secondary.copy(alpha = 0.18f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Folder,
+                                            contentDescription = null,
+                                            tint = if (idx == 0) scheme.primary else scheme.secondary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(folder, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, fontFamily = fontFamily, color = scheme.onSurface)
+                                        Text(sub, fontSize = 7.5.sp, fontFamily = fontFamily, color = scheme.onSurfaceVariant)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(scheme.primary),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(10.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Quick Play FAB + Floating M3 Pill Bar
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(scheme.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(14.dp))
+                        }
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = if (glassEffect) scheme.surfaceContainerHigh.copy(alpha = 0.82f) else scheme.surfaceContainerHigh,
+                        border = BorderStroke(0.8.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(28.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(scheme.primaryContainer)
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            ) {
+                                Icon(Icons.Rounded.Home, contentDescription = null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(11.dp))
+                            }
+                            Icon(Icons.Rounded.VideoLibrary, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(11.dp))
+                            Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(scheme.secondary))
+                            Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(scheme.tertiary))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Accent Color Overview Grid
+        Text(
+            text = "Accent Color Overview",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = scheme.onSurface,
+            modifier = Modifier.fillMaxWidth()
+        )
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val overviewTokens = listOf(
+                Triple("Primary", scheme.primary, scheme.onPrimary),
+                Triple("Secondary", scheme.secondary, scheme.onSecondary),
+                Triple("Tertiary", scheme.tertiary, scheme.onTertiary),
+                Triple("Container", scheme.primaryContainer, scheme.onPrimaryContainer),
+                Triple("Surface", scheme.surfaceContainerHigh, scheme.onSurface)
+            )
+            items(overviewTokens) { (name, fill, textColor) ->
+                val hex = String.format(Locale.US, "#%06X", fill.toArgb() and 0xFFFFFF)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = fill,
+                    border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.4f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        horizontalAlignment = Alignment.Start
+                    ) {
+                        Text(name, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = textColor)
+                        Text(hex, style = MaterialTheme.typography.labelSmall, fontSize = 10.sp, color = textColor.copy(alpha = 0.85f))
+                    }
+                }
+            }
+        }
+    }
+}
 
 /**
  * 3-way Dark Mode selector (`System` | `Dark` | `Light`) triggering circular radial reveal.
@@ -396,17 +700,29 @@ fun CustomThemeWallpaperSection(
         0xFF10B981L to "Emerald",
         0xFFF59E0BL to "Amber"
     )
+    var customColorTarget by remember { mutableStateOf<String?>(null) } // "PRIMARY" or "SECONDARY"
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = "Accent Color Override",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Primary Accent Color",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            TextButton(onClick = { customColorTarget = "PRIMARY" }) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Custom Color")
+            }
+        }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(swatches) { (argb, label) ->
                 val selected = customPrimary == argb
@@ -449,12 +765,23 @@ fun CustomThemeWallpaperSection(
             0xFFFB7185L to "Rose",
             0xFFFBBF24L to "Gold"
         )
-        Text(
-            text = "Secondary Accent & Custom Theme Creator",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Secondary Accent Color",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            TextButton(onClick = { customColorTarget = "SECONDARY" }) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Custom Secondary")
+            }
+        }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(secondarySwatches) { (argb, label) ->
                 val selected = customAccent == argb
@@ -596,6 +923,68 @@ fun CustomThemeWallpaperSection(
                 AppSettings.setCustomThemeSurfaceOpacity(it)
             }
         }
+    }
+
+    customColorTarget?.let { target ->
+        val seedArgb = if (target == "PRIMARY") {
+            customPrimary ?: MaterialTheme.colorScheme.primary.toArgb().toLong()
+        } else {
+            customAccent ?: MaterialTheme.colorScheme.secondary.toArgb().toLong()
+        }
+        var red by remember(target) { mutableIntStateOf(((seedArgb shr 16) and 0xFFL).toInt()) }
+        var green by remember(target) { mutableIntStateOf(((seedArgb shr 8) and 0xFFL).toInt()) }
+        var blue by remember(target) { mutableIntStateOf((seedArgb and 0xFFL).toInt()) }
+        val composedArgb = (0xFFL shl 24) or ((red.toLong() and 0xFFL) shl 16) or ((green.toLong() and 0xFFL) shl 8) or (blue.toLong() and 0xFFL)
+        val hexLabel = String.format(Locale.US, "#%02X%02X%02X", red, green, blue)
+
+        AlertDialog(
+            onDismissRequest = { customColorTarget = null },
+            title = {
+                Text(
+                    if (target == "PRIMARY") "Custom Primary Accent" else "Custom Secondary Accent",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color(composedArgb))
+                                .border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                        )
+                        Column {
+                            Text(hexLabel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("RGB($red, $green, $blue)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    WallpaperSliderRow("Red", "$red", red.toFloat(), 0f..255f) { red = it.roundToInt() }
+                    WallpaperSliderRow("Green", "$green", green.toFloat(), 0f..255f) { green = it.roundToInt() }
+                    WallpaperSliderRow("Blue", "$blue", blue.toFloat(), 0f..255f) { blue = it.roundToInt() }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (target == "PRIMARY") AppSettings.setCustomPrimaryColor(composedArgb)
+                    else AppSettings.setCustomAccentColor(composedArgb)
+                    customColorTarget = null
+                }) {
+                    Text("Apply")
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        if (target == "PRIMARY") AppSettings.setCustomPrimaryColor(null)
+                        else AppSettings.setCustomAccentColor(null)
+                        customColorTarget = null
+                    }) { Text("Reset") }
+                    TextButton(onClick = { customColorTarget = null }) { Text("Cancel") }
+                }
+            }
+        )
     }
 }
 

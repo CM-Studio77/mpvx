@@ -36,6 +36,8 @@ object ContainerMetadataParser {
         val frameRate: Float = 0f,
         val channels: Int = 0,
         val sampleRate: Int = 0,
+        val bitrateBps: Long = 0L,
+        val trackUid: Long = 0L,
         val colorRange: String = "",
         val colorPrimaries: String = "",
         val transferCharacteristics: String = "",
@@ -192,6 +194,16 @@ object ContainerMetadataParser {
     private const val ID_SAMPLING_FREQ = 0xB5L
     private const val ID_CHANNELS = 0x9FL
     private const val ID_AUDIO_BIT_DEPTH = 0x6264L
+    private const val ID_TRACK_UID = 0x73C5L
+
+    // Tags
+    private const val ID_TAGS = 0x1254C367L
+    private const val ID_TAG = 0x7373L
+    private const val ID_TAG_TARGETS = 0x63C0L
+    private const val ID_TAG_TRACK_UID = 0x63C5L
+    private const val ID_SIMPLE_TAG = 0x67C8L
+    private const val ID_TAG_NAME = 0x45A3L
+    private const val ID_TAG_STRING = 0x4487L
 
     // Chapters sub-elements
     private const val ID_EDITION_ENTRY = 0x45B9L
@@ -240,12 +252,14 @@ object ContainerMetadataParser {
         var writingApp = ""
         val tracks = mutableListOf<ParsedTrackEntry>()
         val chapters = mutableListOf<ChapterInfoItem>()
+        val trackBitratesByUid = linkedMapOf<Long, Long>()
 
         // Walk visible Segment elements in head buffer up to first Cluster
         var segPos = segmentContentOffset.toInt()
         var foundInfo = false
         var foundTracks = false
         var foundChapters = false
+        var foundTags = false
 
         while (segPos < head.size - 2) {
             val elem = readEbmlElem(head, segPos, head.size) ?: break
@@ -273,6 +287,10 @@ object ContainerMetadataParser {
                 ID_CHAPTERS -> if (elem.dataOffset < elemEnd) {
                     foundChapters = true
                     parseChaptersSection(head, elem.dataOffset, elemEnd, chapters)
+                }
+                ID_TAGS -> if (elem.dataOffset < elemEnd) {
+                    foundTags = true
+                    parseTagsSection(head, elem.dataOffset, elemEnd, trackBitratesByUid)
                 }
             }
             if (elemEnd <= segPos || elem.size == Long.MAX_VALUE) break
@@ -313,17 +331,26 @@ object ContainerMetadataParser {
                     parseChaptersSection(buf, s, e, chapters)
                 }
             }
+            if (!foundTags) {
+                fetchAndParse(ID_TAGS, 256 * 1024) { buf, s, e ->
+                    parseTagsSection(buf, s, e, trackBitratesByUid)
+                }
+            }
         }
 
         // Scan head buffer for x264/x265 encoder SEI string (`x264 - core ... options: ...`)
         val x264Info = extractX264SeiFromBuffer(head)
-        val enrichedTracks = if (x264Info != null) {
-            tracks.map { t ->
-                if (t.trackType == 1 && t.writingLibrary.isBlank()) {
-                    t.copy(writingLibrary = x264Info.first, encodingSettings = x264Info.second)
-                } else t
+        val enrichedTracks = tracks.map { t ->
+            var updated = t
+            if (x264Info != null && updated.trackType == 1 && updated.writingLibrary.isBlank()) {
+                updated = updated.copy(writingLibrary = x264Info.first, encodingSettings = x264Info.second)
             }
-        } else tracks
+            val tagBitrate = if (updated.trackUid != 0L) trackBitratesByUid[updated.trackUid] ?: 0L else 0L
+            if (tagBitrate > 0L && updated.bitrateBps <= 0L) {
+                updated = updated.copy(bitrateBps = tagBitrate)
+            }
+            updated
+        }
 
         val durationMs = if (durationRaw > 0.0) {
             ((durationRaw * timecodeScale.toDouble()) / 1_000_000.0).toLong().coerceAtLeast(0L)
@@ -456,6 +483,7 @@ object ContainerMetadataParser {
 
     private fun parseSingleTrackEntry(buf: ByteArray, start: Int, end: Int): ParsedTrackEntry? {
         var num = 0
+        var trackUid = 0L
         var type = 0
         var codecId = ""
         var name = ""
@@ -486,6 +514,7 @@ object ContainerMetadataParser {
             val elEnd = min(end.toLong(), el.dataOffset + el.size).toInt()
             when (el.id) {
                 ID_TRACK_NUMBER -> num = readUInt(buf, el.dataOffset, elEnd).toInt()
+                ID_TRACK_UID -> trackUid = readUInt(buf, el.dataOffset, elEnd)
                 ID_TRACK_TYPE -> type = readUInt(buf, el.dataOffset, elEnd).toInt()
                 ID_FLAG_DEFAULT -> isDef = readUInt(buf, el.dataOffset, elEnd) != 0L
                 ID_FLAG_FORCED -> isForced = readUInt(buf, el.dataOffset, elEnd) != 0L
@@ -590,6 +619,7 @@ object ContainerMetadataParser {
             frameRate = fps,
             channels = ch,
             sampleRate = sr,
+            trackUid = trackUid,
             colorRange = colorRange,
             colorPrimaries = colorPrimaries,
             transferCharacteristics = transfer,
@@ -703,7 +733,7 @@ object ContainerMetadataParser {
                 moovBytes = if (pos + bSize <= head.size) {
                     head.copyOfRange(pos.toInt(), end)
                 } else {
-                    seekFn?.invoke(pos, min(bSize, 512L * 1024L).toInt())
+                    seekFn?.invoke(pos, min(bSize, 4L * 1024L * 1024L).toInt())
                 }
                 break
             }
@@ -718,7 +748,7 @@ object ContainerMetadataParser {
                     val jSize = if (jBox.size == 1L && hdr.size >= 16) ByteBuffer.wrap(hdr, 8, 8).long else jBox.size
                     if (jSize < 8L) break
                     if (jBox.type == "moov") {
-                        moovBytes = seekFn(jumpPos, min(jSize, 512L * 1024L).toInt())
+                        moovBytes = seekFn(jumpPos, min(jSize, 4L * 1024L * 1024L).toInt())
                         break
                     }
                     jumpPos += jSize
@@ -785,6 +815,7 @@ object ContainerMetadataParser {
         var codecFourCc = ""
         var sampleRate = 0
         var ch = 0
+        var bitrateBps = 0L
         var lang = ""
 
         fun scan(s: Int, e: Int, depth: Int) {
@@ -807,23 +838,54 @@ object ContainerMetadataParser {
                         }
                     }
                     "mdhd" -> if (p + 8 + 24 <= bEnd) {
-                        val packedLang = ByteBuffer.wrap(buf, p + 8 + 20, 2).short.toInt() and 0x7FFF
-                        if (packedLang > 0) {
-                            val c1 = ((packedLang ushr 10) and 0x1F) + 0x60
-                            val c2 = ((packedLang ushr 5) and 0x1F) + 0x60
-                            val c3 = (packedLang and 0x1F) + 0x60
-                            val iso = "${c1.toChar()}${c2.toChar()}${c3.toChar()}"
-                            if (iso != "und") lang = iso
+                        val ver = buf[p + 8].toInt() and 0xFF
+                        val langOff = if (ver == 1) p + 8 + 32 else p + 8 + 20
+                        if (langOff + 2 <= bEnd) {
+                            val packedLang = ByteBuffer.wrap(buf, langOff, 2).short.toInt() and 0x7FFF
+                            if (packedLang > 0) {
+                                val c1 = ((packedLang ushr 10) and 0x1F) + 0x60
+                                val c2 = ((packedLang ushr 5) and 0x1F) + 0x60
+                                val c3 = (packedLang and 0x1F) + 0x60
+                                val iso = "${c1.toChar()}${c2.toChar()}${c3.toChar()}"
+                                if (iso != "und") lang = iso
+                            }
                         }
                     }
                     "hdlr" -> if (p + 8 + 12 <= bEnd) {
                         handlerType = String(buf, p + 8 + 8, 4, StandardCharsets.US_ASCII)
                     }
                     "stsd" -> if (p + 8 + 16 <= bEnd) {
-                        codecFourCc = String(buf, p + 8 + 12, 4, StandardCharsets.US_ASCII)
-                        if (handlerType == "soun" && p + 8 + 36 <= bEnd) {
-                            ch = ByteBuffer.wrap(buf, p + 8 + 24, 2).short.toInt() and 0xFFFF
-                            sampleRate = (ByteBuffer.wrap(buf, p + 8 + 32, 4).int ushr 16) and 0xFFFF
+                        val entryStart = p + 16
+                        val entryBox = readMp4BoxHeader(buf, entryStart)
+                        val entryEnd = if (entryBox != null && entryBox.size >= 8L) {
+                            min(bEnd.toLong(), entryStart + entryBox.size).toInt()
+                        } else bEnd
+                        codecFourCc = String(buf, entryStart + 4, 4, StandardCharsets.US_ASCII)
+                        if (handlerType == "soun" && p + 8 + 44 <= entryEnd) {
+                            // ISO-BMFF AudioSampleEntry:
+                            // +24 (p+32): version(2), +26: revision(2), +28: vendor(4),
+                            // +32 (p+40): channelCount(2), +34 (p+42): sampleSize(2),
+                            // +36 (p+44): preDefined/reserved(4), +40 (p+48): sampleRate 16.16 fixed
+                            val soundVer = ByteBuffer.wrap(buf, p + 8 + 24, 2).short.toInt() and 0xFFFF
+                            if (soundVer == 2 && p + 8 + 64 <= entryEnd) {
+                                val srBits = ByteBuffer.wrap(buf, p + 8 + 48, 8).long
+                                val srDouble = Double.fromBits(srBits)
+                                if (srDouble > 0.0 && srDouble < 1_000_000.0) {
+                                    sampleRate = srDouble.toInt()
+                                }
+                                ch = ByteBuffer.wrap(buf, p + 8 + 56, 4).int.coerceAtLeast(0)
+                            } else {
+                                ch = ByteBuffer.wrap(buf, p + 8 + 32, 2).short.toInt() and 0xFFFF
+                                sampleRate = (ByteBuffer.wrap(buf, p + 8 + 40, 4).int ushr 16) and 0xFFFF
+                            }
+                            val childStart = when (soundVer) {
+                                1 -> p + 8 + 44 + 16
+                                2 -> p + 8 + 64
+                                else -> p + 8 + 44
+                            }
+                            if (childStart + 8 <= entryEnd) {
+                                bitrateBps = extractMp4EsdsBitrate(buf, childStart, entryEnd)
+                            }
                         }
                     }
                 }
@@ -847,8 +909,131 @@ object ContainerMetadataParser {
             width = w,
             height = h,
             channels = ch,
-            sampleRate = sampleRate
+            sampleRate = sampleRate,
+            bitrateBps = bitrateBps
         )
+    }
+
+    internal fun parseMp4BytesForTest(data: ByteArray): ParsedContainerInfo =
+        parseMp4Buffer(data, null, data.size.toLong())
+
+    private fun extractMp4EsdsBitrate(buf: ByteArray, start: Int, end: Int): Long {
+        var p = start
+        while (p <= end - 12) {
+            val box = readMp4BoxHeader(buf, p) ?: break
+            if (box.size < 8L) break
+            val bEnd = min(end.toLong(), p + box.size).toInt()
+            if (box.type == "esds" && p + 12 < bEnd) {
+                var pos = p + 12 // skip box header + version/flags
+                while (pos + 2 < bEnd) {
+                    val tag = buf[pos].toInt() and 0xFF
+                    pos++
+                    var size = 0
+                    var lenBytes = 0
+                    while (pos < bEnd && lenBytes < 4) {
+                        val b = buf[pos].toInt() and 0xFF
+                        pos++
+                        lenBytes++
+                        size = (size shl 7) or (b and 0x7F)
+                        if ((b and 0x80) == 0) break
+                    }
+                    when (tag) {
+                        0x03 -> { // ES_Descriptor: 2B ES_ID + 1B flags (+ optional fields)
+                            if (pos + 3 > bEnd) return 0L
+                            val flags = buf[pos + 2].toInt() and 0xFF
+                            pos += 3
+                            if ((flags and 0x80) != 0) pos += 2
+                            if ((flags and 0x40) != 0 && pos < bEnd) {
+                                val urlLen = buf[pos].toInt() and 0xFF
+                                pos += 1 + urlLen
+                            }
+                            if ((flags and 0x20) != 0) pos += 2
+                        }
+                        0x04 -> { // DecoderConfigDescriptor: objectType(1) + streamType(1) + bufSize(3) + maxBitrate(4) + avgBitrate(4)
+                            if (pos + 13 <= bEnd) {
+                                val maxBr = ByteBuffer.wrap(buf, pos + 5, 4).int.toLong() and 0xFFFFFFFFL
+                                val avgBr = ByteBuffer.wrap(buf, pos + 9, 4).int.toLong() and 0xFFFFFFFFL
+                                return if (avgBr > 0L) avgBr else maxBr
+                            }
+                            return 0L
+                        }
+                        else -> {
+                            pos += size
+                        }
+                    }
+                }
+            }
+            if (bEnd <= p) break
+            p = bEnd
+        }
+        return 0L
+    }
+
+    private fun parseTagsSection(
+        buf: ByteArray,
+        start: Int,
+        end: Int,
+        outBitrates: MutableMap<Long, Long>
+    ) {
+        var p = start
+        while (p < end - 1) {
+            val tagEl = readEbmlElem(buf, p, end) ?: break
+            val tagEnd = min(end.toLong(), tagEl.dataOffset + tagEl.size).toInt()
+            if (tagEl.id == ID_TAG) {
+                val targetUids = mutableListOf<Long>()
+                var parsedBps = 0L
+                var tp = tagEl.dataOffset
+                while (tp < tagEnd - 1) {
+                    val sub = readEbmlElem(buf, tp, tagEnd) ?: break
+                    val subEnd = min(tagEnd.toLong(), sub.dataOffset + sub.size).toInt()
+                    when (sub.id) {
+                        ID_TAG_TARGETS -> {
+                            var qp = sub.dataOffset
+                            while (qp < subEnd - 1) {
+                                val tel = readEbmlElem(buf, qp, subEnd) ?: break
+                                val tEnd = min(subEnd.toLong(), tel.dataOffset + tel.size).toInt()
+                                if (tel.id == ID_TAG_TRACK_UID) {
+                                    targetUids += readUInt(buf, tel.dataOffset, tEnd)
+                                }
+                                if (tEnd <= qp) break
+                                qp = tEnd
+                            }
+                        }
+                        ID_SIMPLE_TAG -> {
+                            var name = ""
+                            var value = ""
+                            var sp = sub.dataOffset
+                            while (sp < subEnd - 1) {
+                                val sel = readEbmlElem(buf, sp, subEnd) ?: break
+                                val sEnd = min(subEnd.toLong(), sel.dataOffset + sel.size).toInt()
+                                when (sel.id) {
+                                    ID_TAG_NAME -> name = readUtf8(buf, sel.dataOffset, sEnd)
+                                    ID_TAG_STRING -> value = readUtf8(buf, sel.dataOffset, sEnd)
+                                }
+                                if (sEnd <= sp) break
+                                sp = sEnd
+                            }
+                            if (name.equals("BPS", ignoreCase = true) ||
+                                name.equals("BPS-eng", ignoreCase = true)
+                            ) {
+                                value.trim().toLongOrNull()?.let { if (it > 0L) parsedBps = it }
+                            }
+                        }
+                    }
+                    if (subEnd <= tp) break
+                    tp = subEnd
+                }
+                if (parsedBps > 0L && targetUids.isNotEmpty()) {
+                    targetUids.forEach { uid ->
+                        if (uid != 0L && !outBitrates.containsKey(uid)) {
+                            outBitrates[uid] = parsedBps
+                        }
+                    }
+                }
+            }
+            if (tagEnd <= p) break
+            p = tagEnd
+        }
     }
 
     // ──────────────────────────────────────────────────────────────────────────

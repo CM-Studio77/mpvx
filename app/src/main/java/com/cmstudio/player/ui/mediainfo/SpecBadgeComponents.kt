@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,11 +35,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,7 +63,7 @@ fun SpecBadgeStrip(
 ) {
     if (badges.isEmpty()) return
 
-    val pillShape = RoundedCornerShape(999.dp)
+    val stripShape = RoundedCornerShape(14.dp)
     if (onLightSurface) {
         val bgBrush = Brush.horizontalGradient(
             listOf(
@@ -66,19 +71,19 @@ fun SpecBadgeStrip(
                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.56f)
             )
         )
-        val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
         Box(
             modifier = modifier
-                .clip(pillShape)
-                .background(brush = bgBrush, shape = pillShape)
-                .border(width = 0.75.dp, color = borderColor, shape = pillShape)
+                .clip(stripShape)
+                .background(brush = bgBrush, shape = stripShape)
+                .border(width = 0.75.dp, color = borderColor, shape = stripShape)
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 badges.forEach { badge ->
                     GraphicalSpecBadge(badge = badge, darkContent = true)
@@ -94,46 +99,40 @@ fun SpecBadgeStrip(
             }
         }
     } else {
-        val pillBg = Brush.verticalGradient(listOf(Color(0xA6131826), Color(0x940D111B)))
-        Row(
-            modifier = modifier.horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        val stripBg = Brush.horizontalGradient(
+            listOf(Color(0xA6131826), Color(0x880B101A))
+        )
+        Box(
+            modifier = modifier
+                .clip(stripShape)
+                .background(brush = stripBg, shape = stripShape)
+                .border(width = 0.6.dp, color = Color.White.copy(alpha = 0.14f), shape = stripShape)
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
-            badges.forEach { badge ->
-                val pillBorder = when (badge.badgeType) {
-                    BadgeType.RESOLUTION -> Color(0x66FACC15)
-                    BadgeType.VIDEO_CODEC -> Color(0x66EAB308)
-                    BadgeType.HDR -> Color(0x6660A5FA)
-                    BadgeType.CHANNELS -> Color(0x6622D3EE)
-                    BadgeType.SUBTITLE -> Color(0x66A5B4FC)
-                    else -> Color(0x36FFFFFF)
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(pillShape)
-                        .background(brush = pillBg, shape = pillShape)
-                        .border(width = 0.75.dp, color = pillBorder, shape = pillShape)
-                        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                badges.forEach { badge ->
                     GraphicalSpecBadge(badge = badge, darkContent = false)
                 }
-            }
-            if (onClick != null) {
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = "Open Full Media Info",
-                    tint = Color(0xB3FFFFFF),
-                    modifier = Modifier.size(16.dp)
-                )
+                if (onClick != null) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = "Open Full Media Info",
+                        tint = Color(0xCCFFFFFF),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * Flowing wrapped card of spec badges rendered on MediaInfoScreen below the hero card.
+ * Flowing wrapped card of graphical media emblems rendered on MediaInfoScreen below the hero card.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -147,12 +146,12 @@ fun FlowingSpecBadgeCard(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDarkTheme) 0.72f else 0.78f),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDarkTheme) 0.78f else 0.84f),
         border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
     ) {
         FlowRow(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             badges.forEach { badge ->
@@ -167,134 +166,150 @@ fun GraphicalSpecBadge(
     badge: MediaSpecBadge,
     darkContent: Boolean = true
 ) {
-    val primaryText = if (darkContent) Color(0xFF1F2937) else Color(0xFFF8FAFC)
+    val primaryText = if (darkContent) Color(0xFF1E293B) else Color(0xFFF8FAFC)
     val mutedText = if (darkContent) Color(0xFF475569) else Color(0xFFCBD5E1)
+    val softShadow = if (darkContent) null else Shadow(
+        color = Color.Black.copy(alpha = 0.72f),
+        offset = Offset(0f, 1.5f),
+        blurRadius = 4f
+    )
 
     when (badge.badgeType) {
         BadgeType.SOURCE -> {
-            val icon = when (badge.label) {
-                "BluRay", "REMUX" -> Icons.Rounded.Album
-                "HDTV" -> Icons.Rounded.Tv
-                else -> Icons.Rounded.Language
-            }
-            val blueAccent = if (darkContent) Color(0xFF1E70B8) else Color(0xFF60A5FA)
+            val isBluRay = badge.label.equals("BluRay", true) || badge.label.equals("REMUX", true)
+            val blueAccent = if (darkContent) Color(0xFF0284C7) else Color(0xFF38BDF8)
+            val deepBlue = if (darkContent) Color(0xFF1D4ED8) else Color(0xFF60A5FA)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = blueAccent,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = badge.label,
-                    color = blueAccent,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.2.sp,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-        }
-
-        BadgeType.RESOLUTION -> {
-            when {
-                badge.label.equals("4K", ignoreCase = true) -> {
-                    Surface(
-                        shape = RoundedCornerShape(5.dp),
-                        color = Color(0xFF1D4ED8),
-                        border = BorderStroke(1.dp, Color(0xFF60A5FA))
-                    ) {
-                        Text(
-                            text = "4K UHD",
-                            color = Color.White,
-                            fontSize = 11.sp,
+                if (isBluRay) {
+                    Icon(
+                        imageVector = Icons.Rounded.Album,
+                        contentDescription = null,
+                        tint = blueAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (badge.label.equals("BluRay", true)) "Blu-ray" else badge.label,
+                        style = TextStyle(
+                            brush = Brush.horizontalGradient(listOf(blueAccent, deepBlue)),
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-                badge.label.equals("1080p", ignoreCase = true) || badge.label.contains("1080") -> {
-                    Surface(
-                        shape = RoundedCornerShape(5.dp),
-                        color = Color.Transparent,
-                        border = BorderStroke(1.2.dp, if (darkContent) Color(0xFFB48900) else Color(0xFFFACC15))
-                    ) {
-                        Text(
-                            text = "1080p",
-                            color = if (darkContent) Color(0xFFA17800) else Color(0xFFFACC15),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
-                else -> {
+                            fontStyle = FontStyle.Italic,
+                            shadow = softShadow
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (badge.label.equals("HDTV", true)) Icons.Rounded.Tv else Icons.Rounded.Language,
+                        contentDescription = null,
+                        tint = blueAccent,
+                        modifier = Modifier.size(15.dp)
+                    )
                     Text(
                         text = badge.label,
-                        color = if (darkContent) Color(0xFF334155) else Color(0xFFF1F5F9),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
+                        style = TextStyle(
+                            color = blueAccent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.2.sp,
+                            shadow = softShadow
+                        ),
                         maxLines = 1,
                         softWrap = false
                     )
                 }
+            }
+        }
+
+        BadgeType.RESOLUTION -> {
+            val is4K = badge.label.equals("4K", ignoreCase = true) || badge.label.contains("2160")
+            val is1080 = badge.label.equals("1080p", ignoreCase = true) || badge.label.contains("1080")
+            val is720 = badge.label.equals("720p", ignoreCase = true) || badge.label.contains("720")
+            val topColors = when {
+                is4K -> listOf(Color(0xFF38BDF8), Color(0xFF2563EB))
+                is1080 -> listOf(Color(0xFFFDE047), Color(0xFFF59E0B))
+                else -> listOf(Color(0xFFE2E8F0), Color(0xFF94A3B8))
+            }
+            val topTextColor = if (is4K) Color.White else Color(0xFF0F172A)
+            val subTag = when {
+                is4K -> "ULTRA HD"
+                is1080 -> "FULL HD"
+                is720 -> "HD"
+                else -> "HD+"
+            }
+            val subAccent = when {
+                is4K -> Color(0xFF60A5FA)
+                is1080 -> Color(0xFFFACC15)
+                else -> Color(0xFFCBD5E1)
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Color(0xFF0B0F17))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .background(Brush.horizontalGradient(topColors))
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (is4K) "4K" else badge.label,
+                        color = topTextColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        lineHeight = 11.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                Text(
+                    text = subTag,
+                    color = subAccent,
+                    fontSize = 6.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.5.sp,
+                    lineHeight = 8.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                )
             }
         }
 
         BadgeType.VIDEO_CODEC -> {
             val isAvc = badge.label.contains("264") || badge.label.contains("AVC", ignoreCase = true)
             val isHevc = badge.label.contains("265") || badge.label.contains("HEVC", ignoreCase = true)
-            if (isAvc || isHevc) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = if (isAvc) "H.264" else "H.265",
-                        color = if (darkContent) Color(0xFF64748B) else Color(0xFFCBD5E1),
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        lineHeight = 9.sp,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(2.dp),
-                        color = if (isAvc) Color(0xFFEAB308) else Color(0xFF64748B)
-                    ) {
-                        Text(
-                            text = if (isAvc) "AVC" else "HEVC",
-                            color = if (isAvc) Color(0xFF111827) else Color.White,
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.4.sp,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
-                    }
-                }
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = Color(0xFF334155)
-                ) {
-                    Text(
-                        text = badge.label,
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
+            val isAv1 = badge.label.contains("AV1", ignoreCase = true)
+            val gradColors = when {
+                isAvc -> listOf(Color(0xFFA78BFA), Color(0xFF818CF8), Color(0xFF38BDF8))
+                isHevc -> listOf(Color(0xFF60A5FA), Color(0xFF818CF8), Color(0xFFC084FC))
+                isAv1 -> listOf(Color(0xFF34D399), Color(0xFF22D3EE))
+                else -> listOf(primaryText, mutedText)
             }
+            val displayLabel = when {
+                isAvc -> "AVC"
+                isHevc -> "HEVC"
+                else -> badge.label
+            }
+            Text(
+                text = displayLabel,
+                style = TextStyle(
+                    brush = Brush.horizontalGradient(gradColors),
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Black,
+                    fontStyle = FontStyle.Italic,
+                    letterSpacing = 0.4.sp,
+                    shadow = softShadow
+                ),
+                maxLines = 1,
+                softWrap = false
+            )
         }
 
         BadgeType.BIT_DEPTH -> {
@@ -302,25 +317,25 @@ fun GraphicalSpecBadge(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = num,
-                    color = primaryText,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Black,
+                    style = TextStyle(
+                        color = if (num == "10" || num == "12") Color(0xFFFACC15) else primaryText,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Black,
+                        shadow = softShadow
+                    ),
                     maxLines = 1,
                     softWrap = false
                 )
-                Spacer(modifier = Modifier.width(3.dp))
-                Box(
-                    modifier = Modifier
-                        .size(width = 1.dp, height = 14.dp)
-                        .background(mutedText.copy(alpha = 0.6f))
-                )
-                Spacer(modifier = Modifier.width(3.dp))
+                Spacer(modifier = Modifier.width(2.dp))
                 Text(
                     text = "BIT",
-                    color = mutedText,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.4.sp,
+                    style = TextStyle(
+                        color = mutedText,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.4.sp,
+                        shadow = softShadow
+                    ),
                     maxLines = 1,
                     softWrap = false
                 )
@@ -328,126 +343,153 @@ fun GraphicalSpecBadge(
         }
 
         BadgeType.HDR -> {
-            Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = when (badge.label) {
-                    "Dolby Vision" -> Color(0xFF1E1B4B)
-                    "HDR10", "HDR10+" -> Color(0xFFF59E0B).copy(alpha = 0.16f)
-                    else -> Color.Transparent
-                },
-                border = BorderStroke(
-                    1.dp,
-                    when (badge.label) {
-                        "Dolby Vision" -> Color(0xFF818CF8)
-                        "HDR10", "HDR10+" -> Color(0xFFD97706)
-                        else -> if (darkContent) Color(0xFF64748B) else Color(0xFF94A3B8)
+            when (badge.label) {
+                "Dolby Vision" -> {
+                    val fg = if (darkContent) Color(0xFF0F172A) else Color.White
+                    val plateBg = if (darkContent) Color(0xFFE2E8F0) else Color(0xFFF8FAFC)
+                    val plateFg = Color(0xFF0F172A)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        DolbyPlateEmblem(plateColor = plateBg, dColor = plateFg)
+                        Text(
+                            text = "VISION",
+                            style = TextStyle(
+                                color = fg,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 0.8.sp,
+                                shadow = softShadow
+                            ),
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
-                )
-            ) {
-                Text(
-                    text = badge.label,
-                    color = when (badge.label) {
-                        "Dolby Vision" -> Color(0xFFE0E7FF)
-                        "HDR10", "HDR10+" -> if (darkContent) Color(0xFFB45309) else Color(0xFFFBBF24)
-                        else -> if (darkContent) Color(0xFF475569) else Color(0xFFE2E8F0)
-                    },
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.4.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
+                }
+                "HDR10", "HDR10+" -> {
+                    Text(
+                        text = badge.label,
+                        style = TextStyle(
+                            brush = Brush.horizontalGradient(listOf(Color(0xFFFDE047), Color(0xFFF59E0B))),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 0.5.sp,
+                            shadow = softShadow
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                else -> {
+                    Text(
+                        text = badge.label,
+                        style = TextStyle(
+                            color = mutedText,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp,
+                            shadow = softShadow
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
 
         BadgeType.AUDIO_CODEC -> {
-            val audioInk = if (darkContent) Color(0xFF334155) else Color(0xFFE2E8F0)
-            val audioMuted = if (darkContent) Color(0xFF475569) else Color(0xFFCBD5E1)
+            val fg = if (darkContent) Color(0xFF1E293B) else Color.White
+            val subFg = if (darkContent) Color(0xFF475569) else Color(0xFFE2E8F0)
+            val plateBg = if (darkContent) Color(0xFF1E293B) else Color.White
+            val plateCut = if (darkContent) Color.White else Color(0xFF0F172A)
+
             when (badge.label) {
-                "Dolby Atmos" -> {
+                "Dolby Atmos", "Digital+", "TrueHD", "DD" -> {
+                    val subTitle = when (badge.label) {
+                        "Dolby Atmos" -> "ATMOS"
+                        "Digital+" -> "DIGITAL PLUS"
+                        "TrueHD" -> "TRUEHD"
+                        else -> "DIGITAL"
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        DoubleDEmblem(color = audioInk)
-                        Column {
+                        DolbyPlateEmblem(plateColor = plateBg, dColor = plateCut)
+                        Column(verticalArrangement = Arrangement.Center) {
                             Text(
-                                text = "Dolby",
-                                color = audioInk,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                lineHeight = 10.sp,
+                                text = "DOLBY",
+                                style = TextStyle(
+                                    color = fg,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 0.8.sp,
+                                    lineHeight = 10.sp,
+                                    shadow = softShadow
+                                ),
                                 maxLines = 1,
                                 softWrap = false
                             )
                             Text(
-                                text = "ATMOS",
-                                color = audioMuted,
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.2.sp,
-                                lineHeight = 8.sp,
+                                text = subTitle,
+                                style = TextStyle(
+                                    color = subFg,
+                                    fontSize = 7.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.5.sp,
+                                    lineHeight = 8.sp,
+                                    shadow = softShadow
+                                ),
                                 maxLines = 1,
                                 softWrap = false
                             )
                         }
-                    }
-                }
-                "Digital+" -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        DoubleDEmblem(color = audioInk)
-                        Text(
-                            text = "Digital+",
-                            color = audioInk,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
                     }
                 }
                 else -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        if (badge.label in setOf("TrueHD", "DD")) {
-                            DoubleDEmblem(color = audioInk)
-                        }
-                        Text(
-                            text = badge.label,
-                            color = primaryText,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
+                    val isDts = badge.label.contains("DTS", ignoreCase = true)
+                    Text(
+                        text = badge.label,
+                        style = TextStyle(
+                            brush = if (isDts) {
+                                Brush.horizontalGradient(listOf(Color(0xFFFB923C), Color(0xFFF59E0B)))
+                            } else {
+                                Brush.horizontalGradient(listOf(primaryText, subFg))
+                            },
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontStyle = if (isDts) FontStyle.Italic else FontStyle.Normal,
+                            letterSpacing = 0.3.sp,
+                            shadow = softShadow
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
 
         BadgeType.CHANNELS -> {
-            val teal = if (darkContent) Color(0xFF0E7490) else Color(0xFF22D3EE)
+            val spkBlue = if (darkContent) Color(0xFF0284C7) else Color(0xFF38BDF8)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
                     contentDescription = null,
-                    tint = teal,
+                    tint = spkBlue,
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
                     text = badge.label,
-                    color = teal,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    style = TextStyle(
+                        color = if (darkContent) Color(0xFF0F172A) else Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Black,
+                        shadow = softShadow
+                    ),
                     maxLines = 1,
                     softWrap = false
                 )
@@ -463,7 +505,7 @@ fun GraphicalSpecBadge(
                     modifier = Modifier.size(16.dp)
                 )
             } else {
-                val subPurple = if (darkContent) Color(0xFF4338CA) else Color(0xFFA5B4FC)
+                val subTint = if (darkContent) Color(0xFF4F46E5) else Color(0xFFA5B4FC)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
@@ -471,14 +513,17 @@ fun GraphicalSpecBadge(
                     Icon(
                         imageVector = Icons.Rounded.Subtitles,
                         contentDescription = null,
-                        tint = subPurple,
-                        modifier = Modifier.size(16.dp)
+                        tint = subTint,
+                        modifier = Modifier.size(15.dp)
                     )
                     Text(
                         text = badge.label,
-                        color = subPurple,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = TextStyle(
+                            color = subTint,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            shadow = softShadow
+                        ),
                         maxLines = 1,
                         softWrap = false
                     )
@@ -487,45 +532,59 @@ fun GraphicalSpecBadge(
         }
 
         BadgeType.CONTAINER -> {
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Text(
-                    text = badge.label,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-            }
+            Text(
+                text = badge.label,
+                style = TextStyle(
+                    color = if (darkContent) MaterialTheme.colorScheme.primary else Color(0xFF93C5FD),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.5.sp,
+                    shadow = softShadow
+                ),
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }
 
+/**
+ * Geometric Double-D plate emblem matching Image 1's iconic cinema audio badges.
+ */
 @Composable
-private fun DoubleDEmblem(color: Color) {
-    Canvas(modifier = Modifier.size(width = 18.dp, height = 12.dp)) {
+private fun DolbyPlateEmblem(
+    plateColor: Color,
+    dColor: Color
+) {
+    Canvas(modifier = Modifier.size(width = 22.dp, height = 16.dp)) {
         val w = size.width
         val h = size.height
-        val half = w / 2f - 1.dp.toPx()
-        // Left D pointing right
+        val pad = 1.5.dp.toPx()
+        val innerH = h - pad * 2f
+        val dRadiusW = (w - pad * 3f)
+        drawRoundRect(
+            color = plateColor,
+            topLeft = Offset.Zero,
+            size = Size(w, h),
+            cornerRadius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx())
+        )
+        // Left D (curved side facing right)
         drawArc(
-            color = color,
+            color = dColor,
             startAngle = -90f,
             sweepAngle = 180f,
             useCenter = true,
-            topLeft = Offset(0f, 0f),
-            size = Size(half * 2f, h)
+            topLeft = Offset(pad - dRadiusW * 0.45f, pad),
+            size = Size(dRadiusW * 0.9f, innerH)
         )
-        // Right D pointing left
+        // Right inverted D (curved side facing left)
         drawArc(
-            color = color,
+            color = dColor,
             startAngle = 90f,
             sweepAngle = 180f,
             useCenter = true,
-            topLeft = Offset(w - half * 2f, 0f),
-            size = Size(half * 2f, h)
+            topLeft = Offset(w - pad - dRadiusW * 0.45f, pad),
+            size = Size(dRadiusW * 0.9f, innerH)
         )
     }
 }

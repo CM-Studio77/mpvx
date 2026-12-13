@@ -39,6 +39,7 @@ class ModernHomeActivity : ComponentActivity() {
     private val viewModel: MediaViewModel by viewModels()
     private var requestedNavTab by mutableStateOf<String?>(null)
     private var openDownloadsRequested by mutableStateOf(false)
+    private var incomingTorrentLink by mutableStateOf<String?>(null)
     private var lastResumeRefreshMs: Long = 0L
 
     private val requestPermissionLauncher = registerForActivityResult(
@@ -219,6 +220,19 @@ class ModernHomeActivity : ComponentActivity() {
                             }
                         )
                     }
+                    com.cmstudio.player.ui.streams.TorrentFilesSheet(
+                        targetLink = incomingTorrentLink,
+                        onDismiss = { incomingTorrentLink = null },
+                        onPlayFile = { streamUrl, fileTitle, artUrl, headers ->
+                            incomingTorrentLink = null
+                            playVideo(
+                                uri = Uri.parse(streamUrl),
+                                title = fileTitle,
+                                httpHeaders = headers,
+                                artworkUrl = artUrl
+                            )
+                        }
+                    )
                 }
             }
         }
@@ -250,9 +264,17 @@ class ModernHomeActivity : ComponentActivity() {
             requestedNavTab = "MUSIC"
         }
 
-        val incomingUri = intent?.data ?: intent?.getStringExtra("video_uri")
-            ?.takeIf { it.isNotBlank() }
-            ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val sharedText = if (intent?.action == Intent.ACTION_SEND) {
+            intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.isNotBlank() }
+        } else null
+        @Suppress("DEPRECATION")
+        val streamExtraUri = if (intent?.action == Intent.ACTION_SEND) {
+            intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        } else null
+        val incomingUri = intent?.data
+            ?: streamExtraUri
+            ?: intent?.getStringExtra("video_uri")?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            ?: sharedText?.let { runCatching { Uri.parse(it) }.getOrNull() }
         if (incomingUri != null && incomingUri.scheme.equals("mpvx", ignoreCase = true) &&
             incomingUri.host.equals("syncplay", ignoreCase = true)
         ) {
@@ -267,6 +289,12 @@ class ModernHomeActivity : ComponentActivity() {
                 ).show()
                 return
             }
+        }
+        val uriString = incomingUri?.toString()
+        val mimeType = intent?.type
+        if (!uriString.isNullOrBlank() && com.cmstudio.player.ui.servers.TorrentMagnetParser.isTorrentOrMagnet(uriString, mimeType)) {
+            incomingTorrentLink = com.cmstudio.player.ui.servers.TorrentMagnetParser.normalizeSource(uriString) ?: uriString
+            return
         }
         if (incomingUri != null && (intent?.action == Intent.ACTION_VIEW || intent?.hasExtra("video_uri") == true)) {
             val resolvedTitle = intent.getStringExtra("video_title")?.takeIf { it.isNotBlank() }

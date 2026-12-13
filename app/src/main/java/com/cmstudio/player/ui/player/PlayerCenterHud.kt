@@ -9,6 +9,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,11 +51,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.cmstudio.player.ui.theme.LiquidGlassBorder
 import com.cmstudio.player.ui.theme.LiquidGlassSurface
 import kotlinx.coroutines.delay
@@ -102,102 +107,114 @@ fun PlayerCenterHud(
     onResetZoom: () -> Unit = {}
 ) {
     Box(modifier = modifier.fillMaxSize()) {
-        // 1. Left Vertical Pill: Brightness Indicator (MPVX Glass Capsule)
-        AnimatedVisibility(
-            visible = showBrightnessHud,
-            enter = fadeIn() + scaleIn(initialScale = 0.88f),
-            exit = fadeOut() + scaleOut(targetScale = 0.88f),
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 28.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = LiquidGlassSurface,
-                border = BorderStroke(1.2.dp, LiquidGlassBorder),
-                shadowElevation = 14.dp
+        // 1. Left Vertical Pill: Brightness Indicator (matches Volume capsule 0..200%)
+        if (showBrightnessHud) {
+            val safeBright = brightness.coerceIn(0.01f, 2.0f)
+            val isBrightBoost = safeBright > 1.0f
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 28.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xD80E121B), RoundedCornerShape(22.dp))
+                    .border(1.dp, LiquidGlassBorder, RoundedCornerShape(22.dp))
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .width(56.dp)
+                        .padding(horizontal = 8.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(
-                        Icons.Rounded.WbSunny,
-                        contentDescription = "Brightness",
-                        tint = Color(0xFFFCD34D),
-                        modifier = Modifier.size(22.dp)
+                    Text(
+                        text = "${(safeBright * 100f).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isBrightBoost) Color(0xFFFBBF24) else Color.White,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    // Vertical Capsule Slider
                     val brightFraction by animateFloatAsState(
-                        targetValue = brightness.coerceIn(0.04f, 1f),
+                        targetValue = safeBright.coerceIn(0.04f, 1f),
                         animationSpec = spring(dampingRatio = 0.75f, stiffness = 300f),
                         label = "brightPillHeight"
                     )
+                    val brightBoostFraction by animateFloatAsState(
+                        targetValue = if (isBrightBoost) (safeBright - 1f).coerceIn(0f, 1f) else 0f,
+                        animationSpec = spring(dampingRatio = 0.75f, stiffness = 300f),
+                        label = "brightBoostPillHeight"
+                    )
                     Box(
                         modifier = Modifier
-                            .width(36.dp)
-                            .height(130.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color.Black.copy(alpha = 0.35f)),
+                            .width(34.dp)
+                            .height(126.dp)
+                            .clip(RoundedCornerShape(17.dp))
+                            .background(Color.White.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.BottomCenter
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .fillMaxHeight(brightFraction)
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(RoundedCornerShape(17.dp))
                                 .background(
                                     Brush.verticalGradient(
                                         listOf(Color(0xFFFFE082), Color(0xFFFFA000))
                                     )
                                 )
                         )
+                        if (isBrightBoost) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight(brightBoostFraction)
+                                    .clip(RoundedCornerShape(17.dp))
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(Color(0xFFFF9800), Color(0xFFFF5722))
+                                        )
+                                    )
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "${(brightness * 100).toInt()}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
+                    Icon(
+                        Icons.Rounded.WbSunny,
+                        contentDescription = "Brightness",
+                        tint = if (isBrightBoost) Color(0xFFFF9800) else Color(0xFFFCD34D),
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
         }
 
-        // 2. Right Vertical Pill: Volume Indicator (MPVX Glass Capsule with Boost Overflow)
-        AnimatedVisibility(
-            visible = showVolumeHud,
-            enter = fadeIn() + scaleIn(initialScale = 0.88f),
-            exit = fadeOut() + scaleOut(targetScale = 0.88f),
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 28.dp)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = LiquidGlassSurface,
-                border = BorderStroke(1.2.dp, LiquidGlassBorder),
-                shadowElevation = 14.dp
+        // 2. Right Vertical Pill: Volume Indicator (symmetrical with Brightness capsule)
+        if (showVolumeHud) {
+            val isBoost = volume > 100f
+            val volColor = if (isBoost) Color(0xFFFF5722) else accentColor
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 28.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xD80E121B), RoundedCornerShape(22.dp))
+                    .border(1.dp, LiquidGlassBorder, RoundedCornerShape(22.dp))
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
+                    modifier = Modifier
+                        .width(56.dp)
+                        .padding(horizontal = 8.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    val isBoost = volume > 100f
-                    val volColor = if (isBoost) Color(0xFFFF5722) else accentColor
-                    Icon(
-                        imageVector = when {
-                            volume <= 0f -> Icons.AutoMirrored.Rounded.VolumeMute
-                            isBoost -> Icons.Rounded.Bolt
-                            else -> Icons.AutoMirrored.Rounded.VolumeUp
-                        },
-                        contentDescription = "Volume",
-                        tint = volColor,
-                        modifier = Modifier.size(22.dp)
+                    Text(
+                        text = "${volume.toInt()}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isBoost) Color(0xFFFF7A00) else Color.White,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    // Vertical Capsule Slider with Boost Overflow
                     val normalVolFraction by animateFloatAsState(
                         targetValue = (volume.coerceIn(0f, 100f) / 100f).coerceAtLeast(0.04f),
                         animationSpec = spring(dampingRatio = 0.75f, stiffness = 300f),
@@ -211,31 +228,29 @@ fun PlayerCenterHud(
                     )
                     Box(
                         modifier = Modifier
-                            .width(36.dp)
-                            .height(130.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color.Black.copy(alpha = 0.35f)),
+                            .width(34.dp)
+                            .height(126.dp)
+                            .clip(RoundedCornerShape(17.dp))
+                            .background(Color.White.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.BottomCenter
                     ) {
-                        // Normal volume track (0 - 100%)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .fillMaxHeight(normalVolFraction)
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(RoundedCornerShape(17.dp))
                                 .background(
                                     Brush.verticalGradient(
                                         listOf(accentColor.copy(alpha = 0.75f), accentColor)
                                     )
                                 )
                         )
-                        // Overflow boost track (> 100%)
                         if (isBoost) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .fillMaxHeight(boostFraction)
-                                    .clip(RoundedCornerShape(18.dp))
+                                    .clip(RoundedCornerShape(17.dp))
                                     .background(
                                         Brush.verticalGradient(
                                             listOf(Color(0xFFFF9800), Color(0xFFFF5722))
@@ -245,54 +260,54 @@ fun PlayerCenterHud(
                         }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = if (isBoost) "BOOST\n${volume.toInt()}%" else "${volume.toInt()}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isBoost) Color(0xFFFF7A00) else Color.White,
-                        textAlign = TextAlign.Center
+                    Icon(
+                        imageVector = when {
+                            volume <= 0f -> Icons.AutoMirrored.Rounded.VolumeMute
+                            isBoost -> Icons.Rounded.Bolt
+                            else -> Icons.AutoMirrored.Rounded.VolumeUp
+                        },
+                        contentDescription = "Volume",
+                        tint = volColor,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
         }
 
-        // 3. Center Horizontal Scrub Card
-        AnimatedVisibility(
-            visible = showSeekPreviewHud,
-            enter = fadeIn() + scaleIn(initialScale = 0.9f),
-            exit = fadeOut() + scaleOut(targetScale = 0.9f),
-            modifier = Modifier.align(Alignment.Center)
-        ) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = LiquidGlassSurface,
-                border = BorderStroke(1.2.dp, LiquidGlassBorder),
-                shadowElevation = 16.dp
+        // 3. Center Horizontal Scrub Numbers — clean floating numerals only (no shaded popup box)
+        if (showSeekPreviewHud) {
+            val outlineShadow = Shadow(
+                color = Color.Black.copy(alpha = 0.85f),
+                offset = Offset(0f, 1.5f),
+                blurRadius = 6f
+            )
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = if (seekPreviewDeltaMs >= 0) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
-                        contentDescription = null,
-                        tint = accentColor,
-                        modifier = Modifier.size(36.dp)
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "${if (seekPreviewDeltaMs >= 0) "+" else ""}${seekPreviewDeltaMs / 1000}s",
-                        style = MaterialTheme.typography.headlineSmall,
+                Text(
+                    text = formatDuration(seekPreviewTargetMs),
+                    style = TextStyle(
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White,
+                        shadow = outlineShadow
+                    ),
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Text(
+                    text = "[ ${if (seekPreviewDeltaMs >= 0) "+" else ""}${seekPreviewDeltaMs / 1000}s ]",
+                    style = TextStyle(
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "${formatDuration(seekPreviewTargetMs)} / ${formatDuration(durationMs)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.85f)
-                    )
-                }
+                        color = accentColor,
+                        shadow = outlineShadow
+                    ),
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
 

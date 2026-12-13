@@ -216,7 +216,7 @@ class CrossFeaturePairwiseVerificationTest {
     @Test
     fun t3_13_f9PlusF11_subtitleConverterBoundedTimeoutAndUtilsFdCleanupCooperate() {
         val conv = readJavaFile("SubtitleConverter.java")
-        val utils = readJavaFile("Utils.java")
+        val utils = readJavaFile("Utils.kt")
         assertTrue(conv.contains("TimeUnit.SECONDS") && conv.contains("countDown()"))
         assertTrue(utils.contains("ParcelFileDescriptor.adoptFd(fd)"))
     }

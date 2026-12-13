@@ -47,7 +47,10 @@ data class JellyfinMediaItem(
     val runTimeMs: Long = 0L,
     val resumePositionMs: Long = 0L,
     val artworkUrl: String? = null,
-    val streamUrl: String? = null
+    val streamUrl: String? = null,
+    val year: Int = 0,
+    val rating: Double? = null,
+    val genres: List<String> = emptyList()
 )
 
 data class NavidromeAlbumItem(
@@ -195,7 +198,7 @@ object JellyfinClient {
             } else {
                 "$cleanUrl/Users/$userId/Items".toHttpUrl().newBuilder()
                     .addQueryParameter("ParentId", parentId)
-                    .addQueryParameter("Fields", "Overview,PrimaryImageAspectRatio,UserData")
+                    .addQueryParameter("Fields", "Overview,PrimaryImageAspectRatio,UserData,Genres,ProductionYear,CommunityRating")
                     .addQueryParameter("SortBy", "IsFolder,SortName")
                     .addQueryParameter("SortOrder", "Ascending")
                     .build()
@@ -256,6 +259,17 @@ object JellyfinClient {
             } else {
                 rawName
             }
+            val genresList = buildList {
+                val gArr = obj.optJSONArray("Genres")
+                if (gArr != null) {
+                    for (gi in 0 until gArr.length()) {
+                        val g = gArr.optString(gi).trim()
+                        if (g.isNotEmpty()) add(g)
+                    }
+                }
+            }
+            val prodYear = obj.optInt("ProductionYear", 0).coerceAtLeast(0)
+            val commRating = obj.optDouble("CommunityRating", Double.NaN).takeIf { !it.isNaN() && it > 0.0 }
             out += JellyfinMediaItem(
                 id = id,
                 name = formattedName,
@@ -265,7 +279,10 @@ object JellyfinClient {
                 runTimeMs = ticks / 10_000L,
                 resumePositionMs = resumeTicks / 10_000L,
                 artworkUrl = art,
-                streamUrl = stream
+                streamUrl = stream,
+                year = prodYear,
+                rating = commRating,
+                genres = genresList
             )
         }
         return out
@@ -695,5 +712,111 @@ object AudiobookshelfClient {
             streamUrl = firstTrackUrl,
             chapters = chapters
         )
+    }
+}
+
+data class JellyfinStreamTarget(
+    val baseUrl: String,
+    val itemId: String,
+    val token: String
+)
+
+data class NavidromeStreamTarget(
+    val baseUrl: String,
+    val id: String,
+    val user: String,
+    val token: String,
+    val salt: String
+)
+
+/**
+ * Reports playback progress & completion back to Jellyfin or Navidrome servers
+ * whenever a stream URL originating from a media server is played.
+ */
+object MediaServerPlaybackSync {
+
+    private val client by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
+    private val JELLYFIN_STREAM_REGEX = Regex("""^(https?://.+)/(?:Videos|Audio)/([^/]+)/stream""", RegexOption.IGNORE_CASE)
+
+    internal fun parseJellyfinStreamTarget(urlString: String): JellyfinStreamTarget? {
+        val m = JELLYFIN_STREAM_REGEX.find(urlString.trim()) ?: return null
+        val baseUrl = m.groupValues[1]
+        val itemId = m.groupValues[2]
+        val token = runCatching {
+            urlString.toHttpUrl().queryParameter("api_key")
+        }.getOrNull().orEmpty()
+        if (baseUrl.isBlank() || itemId.isBlank() || token.isBlank()) return null
+        return JellyfinStreamTarget(baseUrl = baseUrl, itemId = itemId, token = token)
+    }
+
+    internal fun parseNavidromeStreamTarget(urlString: String): NavidromeStreamTarget? {
+        val trimUrl = urlString.trim()
+        if (!trimUrl.contains("/rest/stream", ignoreCase = true)) return null
+        val http = runCatching { trimUrl.toHttpUrl() }.getOrNull() ?: return null
+        val id = http.queryParameter("id").orEmpty()
+        val u = http.queryParameter("u").orEmpty()
+        val t = http.queryParameter("t").orEmpty()
+        val s = http.queryParameter("s").orEmpty()
+        if (id.isBlank() || u.isBlank() || t.isBlank() || s.isBlank()) return null
+        val idx = trimUrl.indexOf("/rest/stream", ignoreCase = true)
+        val baseUrl = trimUrl.substring(0, idx)
+        return NavidromeStreamTarget(baseUrl = baseUrl, id = id, user = u, token = t, salt = s)
+    }
+
+    suspend fun syncProgressIfApplicable(
+        uriString: String,
+        positionMs: Long,
+        durationMs: Long,
+        isPaused: Boolean,
+        finished: Boolean = false
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!uriString.startsWith("http://", true) && !uriString.startsWith("https://", true)) {
+            return@withContext false
+        }
+        val jf = parseJellyfinStreamTarget(uriString)
+        if (jf != null) {
+            return@withContext runCatching {
+                val ticks = positionMs.coerceAtLeast(0L) * 10_000L
+                val payload = JSONObject()
+                    .put("ItemId", jf.itemId)
+                    .put("MediaSourceId", jf.itemId)
+                    .put("PositionTicks", ticks)
+                    .put("IsPaused", isPaused)
+                    .put("PlayMethod", "DirectStream")
+                    .toString()
+                val endpoint = if (finished) "${jf.baseUrl}/Sessions/Playing/Stopped" else "${jf.baseUrl}/Sessions/Playing/Progress"
+                val req = Request.Builder()
+                    .url(endpoint)
+                    .header("X-Emby-Token", jf.token)
+                    .post(payload.toRequestBody(JSON_TYPE))
+                    .build()
+                client.newCall(req).execute().use { it.isSuccessful }
+            }.getOrDefault(false)
+        }
+        val nd = parseNavidromeStreamTarget(uriString)
+        if (nd != null) {
+            return@withContext runCatching {
+                val url = "${nd.baseUrl}/rest/scrobble.view".toHttpUrl().newBuilder()
+                    .addQueryParameter("id", nd.id)
+                    .addQueryParameter("submission", finished.toString())
+                    .addQueryParameter("u", nd.user)
+                    .addQueryParameter("t", nd.token)
+                    .addQueryParameter("s", nd.salt)
+                    .addQueryParameter("v", "1.16.1")
+                    .addQueryParameter("c", "MPVXPlayer")
+                    .addQueryParameter("f", "json")
+                    .build()
+                    .toString()
+                client.newCall(Request.Builder().url(url).get().build()).execute().use { it.isSuccessful }
+            }.getOrDefault(false)
+        }
+        false
     }
 }

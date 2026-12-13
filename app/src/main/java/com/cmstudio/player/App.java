@@ -24,6 +24,7 @@ public final class App extends Application implements ImageLoaderFactory {
         AppLanguage.start(this);
         Showcase.start(this);
         AppTheme.start(this);
+        com.cmstudio.player.engine.GlslShaderPrewarmer.warmAsync(this);
 
         final Thread.UncaughtExceptionHandler existing =
                 Thread.getDefaultUncaughtExceptionHandler();

@@ -45,6 +45,8 @@ import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Tune
@@ -227,7 +229,11 @@ fun PlayerControlGridDrawer(
     onOpenCast: () -> Unit,
     onOpenVideoFilters: () -> Unit = {},
     onOpenSyncplay: () -> Unit = {},
-    onDownloadStream: () -> Unit = {}
+    onDownloadStream: () -> Unit = {},
+    autoCropActive: Boolean = false,
+    onAutoCropClick: () -> Unit = {},
+    onOpenClipTrimmer: () -> Unit = {},
+    onRunCustomButton: (CustomPlayerButton) -> Unit = {}
 ) {
     val showRotOv by AppSettings.showScreenRotationOverlay.collectAsState()
     val showAspectOv by AppSettings.showAspectRatioOverlay.collectAsState()
@@ -238,6 +244,10 @@ fun PlayerControlGridDrawer(
     val showPipOv by AppSettings.showPipOverlay.collectAsState()
     val showShotOv by AppSettings.showScreenshotOverlay.collectAsState()
     val showSeekRipple by AppSettings.showSeekRipple.collectAsState()
+    val customButtonsJson by AppSettings.customPlayerButtonsJson.collectAsState()
+    val customButtons = remember(customButtonsJson) {
+        CustomPlayerButtonCatalog.deserialize(customButtonsJson).filter { it.enabled }
+    }
     var showOverlayToggles by remember { mutableStateOf(false) }
 
     val tiles = listOf(
@@ -258,6 +268,8 @@ fun PlayerControlGridDrawer(
         GridDrawerTileItem("Mirror", Icons.Rounded.Flip, isMirrored) { onToggleMirror() },
         GridDrawerTileItem("Vertical Flip", Icons.Rounded.FlipCameraAndroid, isFlippedVertical) { onToggleVerticalFlip() },
         GridDrawerTileItem("A-B Loop", Icons.Rounded.Loop, abLoopActive) { onDismiss(); onOpenAbLoop() },
+        GridDrawerTileItem("Clip Video", Icons.Rounded.ContentCut, false) { onDismiss(); onOpenClipTrimmer() },
+        GridDrawerTileItem("Auto-Crop", Icons.Rounded.Crop, autoCropActive, if (autoCropActive) "ON" else "") { onAutoCropClick() },
         GridDrawerTileItem("Custom\nSkip", Icons.Rounded.Forward10, false, "+${customSkipSec}s") { onCustomSkipForward() },
         GridDrawerTileItem("Background\nPlay", Icons.Rounded.Headphones, bgPlaybackEnabled) { onToggleBackgroundPlay() },
         GridDrawerTileItem("Ambience\nMode", Icons.Rounded.AutoAwesome, ambientEnabled) { onToggleAmbient() },
@@ -402,6 +414,36 @@ fun PlayerControlGridDrawer(
                                     }
                                     repeat(3 - rowTiles.size) {
                                         Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+
+                        if (customButtons.isNotEmpty()) {
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                            Text("Custom Buttons", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.85f))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                customButtons.take(4).forEach { btn ->
+                                    Surface(
+                                        onClick = { onDismiss(); onRunCustomButton(btn) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = accent.copy(alpha = 0.22f),
+                                        border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            text = btn.title,
+                                            color = Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+                                        )
                                     }
                                 }
                             }
@@ -563,7 +605,8 @@ fun DoubleTapSeekArcOverlay(
 }
 
 /**
- * Compact floating skip pill displayed when double-tap ripple arcs are disabled (`showSeekRipple = false`).
+ * Clean floating skip badge displayed without arc ripples when `showSeekRipple = false`
+ * (shows cumulative skip time as `10+`, `20+`, etc. on forward and `10-`, `20-` on rewind).
  */
 @Composable
 fun DoubleTapCompactSeekPill(
@@ -573,23 +616,16 @@ fun DoubleTapCompactSeekPill(
 ) {
     val isLeft = side == "LEFT"
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = Color.Black.copy(alpha = 0.78f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+        shape = RoundedCornerShape(999.dp),
+        color = Color.Black.copy(alpha = 0.62f),
         modifier = modifier
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            DoubleTapSeekTriangles(isForward = !isLeft)
-            Text(
-                text = if (isLeft) "-${accumulatedSec}s" else "+${accumulatedSec}s",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White
-            )
-        }
+        Text(
+            text = if (isLeft) "${accumulatedSec}-" else "${accumulatedSec}+",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color.White,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        )
     }
 }

@@ -951,6 +951,7 @@ fun OverlayAndScreenshotSettingsCards() {
     val showZoomOv by AppSettings.showZoomFeedbackOverlay.collectAsState()
     val showRepeatShuffleOv by AppSettings.showRepeatShuffleOverlay.collectAsState()
     val showActionPills by AppSettings.showActionFeedbackPills.collectAsState()
+    val statsOverlayPage by AppSettings.statsOverlayPage.collectAsState()
 
     val shotFormat by AppSettings.screenshotFormat.collectAsState()
     val shotQuality by AppSettings.screenshotQuality.collectAsState()
@@ -983,6 +984,29 @@ fun OverlayAndScreenshotSettingsCards() {
         SettingsSwitchRow("Zoom Level Feedback Pill", "Display live zoom percentage pill & reset", showZoomOv) { AppSettings.setShowZoomFeedbackOverlay(it) }
         SettingsSwitchRow("Repeat & Shuffle Feedback", "Display banner when toggling repeat or shuffle", showRepeatShuffleOv) { AppSettings.setShowRepeatShuffleOverlay(it) }
         SettingsSwitchRow("Action Feedback Pills", "Show subtle top toast pills (Ambience Mode ON/OFF, etc.)", showActionPills) { AppSettings.setShowActionFeedbackPills(it) }
+        HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+        Text("Default Statistics Page (mpv stats)", fontWeight = FontWeight.SemiBold)
+        Text(
+            "Choose live telemetry page (Off, 1: Playback, 2: Frame Timing / Redraw, 3: Cache, 4: Shaders, 5: System)",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                0 to "Off",
+                1 to "1 • Playback",
+                2 to "2 • Timing",
+                3 to "3 • Cache",
+                4 to "4 • Shaders",
+                5 to "5 • System"
+            ).forEach { (idx, label) ->
+                FilterChip(
+                    selected = statsOverlayPage == idx,
+                    onClick = { AppSettings.setStatsOverlayPage(idx) },
+                    label = { Text(label) }
+                )
+            }
+        }
     }
 
     SettingsCard {

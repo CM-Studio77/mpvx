@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.libtorrent4j.AlertListener
+import org.libtorrent4j.AnnounceEntry
 import org.libtorrent4j.Priority
 import org.libtorrent4j.SessionManager
 import org.libtorrent4j.SessionParams
@@ -99,7 +100,7 @@ object MpvxTorrentEngine {
             engineMutex.withLock {
                 stopRunningLocked()
                 discardPreparedLocked()
-                val source = rawSource.trim()
+                val source = TorrentMagnetParser.normalizeSource(rawSource) ?: rawSource.trim()
                 if (source.isEmpty()) throw BuiltInTorrentException("Torrent link or file is empty.")
 
                 val rootCache = File(appCtx.cacheDir, "mpvx_torrent_streaming/${UUID.randomUUID()}")
@@ -276,6 +277,12 @@ object MpvxTorrentEngine {
         return try {
             session.download(magnetUri, cacheDir, TorrentFlags.UPLOAD_MODE)
             val handle = awaitHandle(session, shaHash, gen, failure)
+            if (parsed.trackers.isEmpty()) {
+                TorrentGroupStorage.DEFAULT_PUBLIC_TRACKERS.forEach { tracker ->
+                    runCatching { handle.addTracker(AnnounceEntry(tracker)) }
+                }
+                runCatching { handle.forceReannounce() }
+            }
             val deadline = System.currentTimeMillis() + METADATA_TIMEOUT_MS
             while (System.currentTimeMillis() < deadline) {
                 ensureGeneration(gen)

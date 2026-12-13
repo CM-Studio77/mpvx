@@ -106,7 +106,7 @@ fun MediaInfoScreen(
     var report by remember { mutableStateOf<MediaInfoReport?>(null) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(uri, displayName, sizeBytes, durationMs) {
+    LaunchedEffect(uri, displayName, sizeBytes, durationMs, liveExoTracks) {
         isLoading = true
         report = runCatching {
             MediaInfoAnalyzer.analyze(
@@ -395,20 +395,40 @@ private fun ContainerHeaderCard(report: MediaInfoReport) {
             }
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
+                val metaLine = listOfNotNull(
+                    report.resolutionLabel.takeIf { it.isNotBlank() && it != "—" },
+                    if (report.frameRate > 0f) "${String.format(Locale.US, "%.2f", report.frameRate)} FPS" else null,
+                    "${report.audioTracks.size} Audio",
+                    "${report.subtitleTracks.size} Subs"
+                ).joinToString(" • ")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = report.containerFormat,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = report.containerFormat,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                        )
+                    }
+                    if (metaLine.isNotBlank()) {
+                        Text(
+                            text = metaLine,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 Text(
                     text = report.fileName,
@@ -675,9 +695,9 @@ private fun AudioTab(tracks: List<AudioTrackInfo>, onCopySection: (String, Strin
                 if (t.durationMs > 0L) add("Duration" to formatHumanDuration(t.durationMs))
                 if (t.bitrateMode.isNotBlank()) add("Bit rate mode" to t.bitrateMode)
                 if (t.bitrateBps > 0L) add("Bit rate" to formatBitrateKbps(t.bitrateBps))
-                add("Channel(s)" to "${t.channelCount} channels")
+                if (t.channelCount > 0) add("Channel(s)" to "${t.channelCount} channels")
                 if (t.channelLayout.isNotBlank()) add("Channel layout" to t.channelLayout)
-                add("Sampling rate" to "${String.format(Locale.US, "%.1f", t.sampleRateHz / 1000.0)} kHz")
+                if (t.sampleRateHz > 0) add("Sampling rate" to "${String.format(Locale.US, "%.1f", t.sampleRateHz / 1000.0)} kHz")
                 if (t.frameRateFps > 0f) add("Frame rate" to "${String.format(Locale.US, "%.3f", t.frameRateFps)} FPS")
                 if (t.compressionMode.isNotBlank()) add("Compression mode" to t.compressionMode)
                 if (t.streamSizeBytes > 0L) add("Stream size" to formatFileSize(t.streamSizeBytes))
@@ -688,11 +708,29 @@ private fun AudioTab(tracks: List<AudioTrackInfo>, onCopySection: (String, Strin
                 add("Forced" to if (t.isForced) "Yes" else "No")
                 t.extraProperties.forEach { (k, v) -> add(k to v) }
             }
-            val langSuffix = if (t.language.isNotBlank()) " (${t.language})" else ""
+            val langSuffix = if (t.language.isNotBlank()) " • ${t.language}" else ""
+            val chChip = when (t.channelCount) {
+                8 -> "7.1 ch"
+                6 -> "5.1 ch"
+                2 -> "Stereo"
+                1 -> "Mono"
+                else -> if (t.channelCount > 0) "${t.channelCount}ch" else ""
+            }
+            val srChip = if (t.sampleRateHz > 0) "${String.format(Locale.US, "%.1f", t.sampleRateHz / 1000.0)} kHz" else ""
+            val brChip = if (t.bitrateBps > 0L) formatBitrateKbps(t.bitrateBps) else ""
+            val quickHighlight = listOfNotNull(
+                chChip.takeIf { it.isNotBlank() },
+                srChip.takeIf { it.isNotBlank() },
+                brChip.takeIf { it.isNotBlank() },
+                if (t.isDefault) "Default" else null
+            ).joinToString(" • ")
             val copyBody = fields.joinToString("\n") { "${it.first}: ${it.second}" }
             MetadataSectionCard(
-                title = "Audio Stream #${i + 1}",
-                badgeText = "${t.format.ifBlank { t.codec }}$langSuffix",
+                title = "Audio Stream #${i + 1}${if (t.title.isNotBlank()) " — ${t.title}" else ""}",
+                badgeText = listOfNotNull(
+                    "${t.format.ifBlank { t.codec }}$langSuffix",
+                    quickHighlight.takeIf { it.isNotBlank() }
+                ).joinToString("  |  "),
                 pairs = fields,
                 onCopy = { onCopySection("Audio #${i + 1}", copyBody) }
             )
@@ -1115,7 +1153,9 @@ internal fun buildSummaryText(r: MediaInfoReport): String = buildString {
     }
     if (r.audioTracks.isNotEmpty()) {
         val a = r.audioTracks.first()
-        appendLine("Audio: ${a.codec} ${a.channelCount}ch ${a.sampleRateHz}Hz ${a.language}")
+        val chStr = if (a.channelCount > 0) " ${a.channelCount}ch" else ""
+        val srStr = if (a.sampleRateHz > 0) " ${a.sampleRateHz}Hz" else ""
+        appendLine("Audio: ${a.codec}$chStr$srStr ${a.language}".trimEnd())
     }
     appendLine("Badges: ${r.specBadges.joinToString(" | ") { it.label }}")
 }
