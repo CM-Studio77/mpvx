@@ -3,6 +3,8 @@ package com.cmstudio.player.ui.settings
 import android.content.Intent
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -42,13 +44,19 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -94,11 +102,12 @@ object NetscapeCookiesFormatter {
 @Composable
 internal fun LuaScriptsManagerScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val scriptsEnabled by AppSettings.enableLuaScripts.collectAsState()
     val enabledSet by AppSettings.enabledLuaScripts.collectAsState()
     var reloadNonce by remember { mutableIntStateOf(0) }
-    val scripts = remember(context, enabledSet, reloadNonce) {
-        MpvLuaScriptManager.listScripts(context, enabledSet)
+    val scripts by produceState(emptyList<com.cmstudio.player.engine.MpvUserScript>(), context, enabledSet, reloadNonce) {
+        value = withContext(Dispatchers.IO) { MpvLuaScriptManager.listScripts(context.applicationContext, enabledSet) }
     }
 
     var editingFileName by remember { mutableStateOf<String?>(null) }
@@ -186,8 +195,12 @@ internal fun LuaScriptsManagerScreen(onBack: () -> Unit) {
                         OutlinedButton(onClick = {
                             editingFileName = item.name
                             draftName = item.name
-                            draftBody = MpvLuaScriptManager.readScript(context, item.name)
-                            showEditorDialog = true
+                            scope.launch {
+                                draftBody = withContext(Dispatchers.IO) {
+                                    MpvLuaScriptManager.readScript(context.applicationContext, item.name)
+                                }
+                                showEditorDialog = true
+                            }
                         }) {
                             Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -211,11 +224,15 @@ internal fun LuaScriptsManagerScreen(onBack: () -> Unit) {
                             Text("Share")
                         }
                         IconButton(onClick = {
-                            MpvLuaScriptManager.deleteScript(context, item.name)
-                            if (item.name in enabledSet) {
-                                AppSettings.setEnabledLuaScripts(enabledSet - item.name)
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    MpvLuaScriptManager.deleteScript(context.applicationContext, item.name)
+                                }
+                                if (item.name in enabledSet) {
+                                    AppSettings.setEnabledLuaScripts(enabledSet - item.name)
+                                }
+                                reloadNonce++
                             }
-                            reloadNonce++
                         }) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete script", tint = MaterialTheme.colorScheme.error)
                         }
@@ -251,11 +268,17 @@ internal fun LuaScriptsManagerScreen(onBack: () -> Unit) {
             },
             confirmButton = {
                 Button(onClick = {
-                    val saved = MpvLuaScriptManager.saveScript(context, draftName, draftBody)
-                    AppSettings.setEnabledLuaScripts(enabledSet + saved.name)
-                    reloadNonce++
-                    showEditorDialog = false
-                    Toast.makeText(context, "Saved ${saved.name}", Toast.LENGTH_SHORT).show()
+                    val nameSnapshot = draftName
+                    val bodySnapshot = draftBody
+                    scope.launch {
+                        val saved = withContext(Dispatchers.IO) {
+                            MpvLuaScriptManager.saveScript(context.applicationContext, nameSnapshot, bodySnapshot)
+                        }
+                        AppSettings.setEnabledLuaScripts(enabledSet + saved.name)
+                        reloadNonce++
+                        showEditorDialog = false
+                        Toast.makeText(context, "Saved ${saved.name}", Toast.LENGTH_SHORT).show()
+                    }
                 }) { Text("Save") }
             },
             dismissButton = {
@@ -401,9 +424,20 @@ internal fun WebsiteCookieLoginDialog(
     onCookiesSaved: (File) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var websiteUrl by rememberSaveable { mutableStateOf("https://www.instagram.com/") }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webView?.apply {
+                stopLoading()
+                destroy()
+            }
+            webView = null
+        }
+    }
 
     fun normalizedUrl(): String {
         val v = websiteUrl.trim()
@@ -434,12 +468,16 @@ internal fun WebsiteCookieLoginDialog(
                         if (rawCookies.isBlank()) {
                             Toast.makeText(context, "Sign in first so session cookies are captured", Toast.LENGTH_SHORT).show()
                         } else {
-                            val outFile = File(context.filesDir, "ytdl/cookies.txt").apply {
-                                parentFile?.mkdirs()
-                                writeText(NetscapeCookiesFormatter.buildCookiesTxt(url, rawCookies))
+                            scope.launch {
+                                val outFile = withContext(Dispatchers.IO) {
+                                    File(context.applicationContext.filesDir, "ytdl/cookies.txt").apply {
+                                        parentFile?.mkdirs()
+                                        writeText(NetscapeCookiesFormatter.buildCookiesTxt(url, rawCookies))
+                                    }
+                                }
+                                onCookiesSaved(outFile)
+                                onDismiss()
                             }
-                            onCookiesSaved(outFile)
-                            onDismiss()
                         }
                     }) {
                         Text("Use Session", fontWeight = FontWeight.Bold)
@@ -491,11 +529,12 @@ internal fun WebsiteCookieLoginDialog(
 
                                 override fun onReceivedError(
                                     view: WebView?,
-                                    errorCode: Int,
-                                    description: String?,
-                                    failingUrl: String?
+                                    request: WebResourceRequest?,
+                                    error: WebResourceError?
                                 ) {
-                                    loadError = description ?: "Failed to load page"
+                                    if (request?.isForMainFrame == true) {
+                                        loadError = error?.description?.toString() ?: "Failed to load page"
+                                    }
                                 }
                             }
                             webView = this

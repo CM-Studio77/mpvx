@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -304,7 +305,8 @@ fun PlayerControlGridDrawer(
                 shadowElevation = 18.dp,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .width(356.dp)
+                    .fillMaxWidth(0.86f)
+                    .widthIn(max = 356.dp)
                     .fillMaxHeight()
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
                     .padding(vertical = 8.dp)

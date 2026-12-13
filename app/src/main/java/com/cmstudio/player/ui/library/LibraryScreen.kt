@@ -600,8 +600,11 @@ fun LibraryScreen(
         LaunchedEffect(selectedFolder?.id, autoScrollToLastPlayed) {
             val activeFolder = selectedFolder
             if (autoScrollToLastPlayed && activeFolder != null && layoutMode == "LIST") {
-                val folderVideos = sortVideoList(allVideos.filter { it.folderId == activeFolder.id }, sortOption, sortAscending)
-                val lastIdx = folderVideos.indexOfFirst { it.progress > 0f && !it.isWatched }
+                val snapshotVideos = allVideos
+                val lastIdx = withContext(Dispatchers.Default) {
+                    val folderVideos = sortVideoList(snapshotVideos.filter { it.folderId == activeFolder.id }, sortOption, sortAscending)
+                    folderVideos.indexOfFirst { it.progress > 0f && !it.isWatched }
+                }
                 if (lastIdx > 0) {
                     runCatching { listState.scrollToItem(lastIdx) }
                 }

@@ -2706,10 +2706,17 @@ private fun AdvancedDetailScreen(
             SafeMpvConfCard()
         }
         item {
-            val mpvRoot = remember(context) { File(context.filesDir, "mpv") }
-            val scriptCount = remember(context) { File(mpvRoot, "scripts").listFiles()?.count { it.extension.lowercase() in setOf("lua", "js") } ?: 0 }
-            val shaderCount = remember(context) { File(mpvRoot, "shaders/anime4k").listFiles()?.count { it.extension.equals("glsl", true) } ?: 0 }
-            val fontCount = remember(context) { File(context.filesDir, "fonts").listFiles()?.size ?: 0 }
+            val mpvRoot = remember(context) { File(context.applicationContext.filesDir, "mpv") }
+            val workspaceCounts by produceState(Triple(0, 0, 0), context) {
+                value = withContext(Dispatchers.IO) {
+                    val appCtx = context.applicationContext
+                    val root = File(appCtx.filesDir, "mpv")
+                    val sc = File(root, "scripts").listFiles()?.count { it.extension.lowercase() in setOf("lua", "js") } ?: 0
+                    val sh = File(root, "shaders/anime4k").listFiles()?.count { it.extension.equals("glsl", true) } ?: 0
+                    val fn = File(appCtx.filesDir, "fonts").listFiles()?.size ?: 0
+                    Triple(sc, sh, fn)
+                }
+            }
             SettingsCard {
                 Text("Unified MPV Workspace Folders", fontWeight = FontWeight.Bold)
                 Text(
@@ -2718,9 +2725,9 @@ private fun AdvancedDetailScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    androidx.compose.material3.AssistChip(onClick = {}, label = { Text("scripts/: $scriptCount Lua/JS") })
-                    androidx.compose.material3.AssistChip(onClick = {}, label = { Text("shaders/: $shaderCount GLSL") })
-                    androidx.compose.material3.AssistChip(onClick = {}, label = { Text("fonts/: $fontCount Fonts") })
+                    androidx.compose.material3.AssistChip(onClick = {}, label = { Text("scripts/: ${workspaceCounts.first} Lua/JS") })
+                    androidx.compose.material3.AssistChip(onClick = {}, label = { Text("shaders/: ${workspaceCounts.second} GLSL") })
+                    androidx.compose.material3.AssistChip(onClick = {}, label = { Text("fonts/: ${workspaceCounts.third} Fonts") })
                     androidx.compose.material3.AssistChip(onClick = {}, label = { Text("Subtitles/ Ready") })
                 }
             }

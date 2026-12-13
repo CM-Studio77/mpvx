@@ -1680,6 +1680,8 @@ class ModernPlayerActivity : ComponentActivity() {
                         },
                         onAspectRatioChange = { mode ->
                             currentAspectRatioMode = mode
+                            autoCropActiveState = false
+                            MpvEngineController.setVideoCrop("")
                     
                             zoomScaleState = 1.0f
                             if (AppSettings.rememberPinchZoom.value) AppSettings.setSavedPinchZoomScale(1.0f)
@@ -1900,6 +1902,8 @@ class ModernPlayerActivity : ComponentActivity() {
         abLoopActiveState = false
         abLoopStartMsState = -1L
         abLoopEndMsState = -1L
+        autoCropActiveState = false
+        MpvEngineController.setVideoCrop("")
 
         zoomScaleState = if (AppSettings.rememberPinchZoom.value) AppSettings.savedPinchZoomScale.value.coerceIn(0.5f, 4.0f) else 1.0f
         panOffsetXState = 0f
@@ -3161,6 +3165,8 @@ class ModernPlayerActivity : ComponentActivity() {
         abLoopActiveState = false
         abLoopStartMsState = -1L
         abLoopEndMsState = -1L
+        autoCropActiveState = false
+        MpvEngineController.setVideoCrop("")
         droppedFramesTotalState = 0
         addedSubtitles = emptyList()
         addedExternalAudioUris = emptyList()
