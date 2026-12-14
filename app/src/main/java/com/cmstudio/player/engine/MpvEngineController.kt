@@ -196,6 +196,10 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
     @Volatile
     private var statsCollectionEnabled: Boolean = false
     @Volatile
+    private var lastPausedForCache: Boolean = false
+    @Volatile
+    private var lastSeeking: Boolean = false
+    @Volatile
     private var statsPollingFuture: ScheduledFuture<*>? = null
 
     private data class PreparedInitEnv(
@@ -612,7 +616,7 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
             }
             if (isInitialized) {
                 // Suspend video track before destroying native window to prevent MediaCodec crash/black screen
-                val activeVid = runCatching { MPVLib.getPropertyInt("vid") }.getOrNull() ?: -1
+                val activeVid = runCatching { MPVLib.getPropertyString("vid")?.trim()?.toIntOrNull() }.getOrNull() ?: -1
                 if (activeVid > 0) {
                     suspendedVideoTrackId = activeVid
                     runCatching { MPVLib.setPropertyString("vid", "no") }
@@ -734,6 +738,8 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
             pendingInitialAudioUris = resolvedAudio
 
             lastNativeLogError = null
+            lastPausedForCache = false
+            lastSeeking = false
             _snapshot.update { it.copy(
                 isFileLoaded = false,
                 isBuffering = isRemoteLoad && autoPlay,
@@ -1487,6 +1493,8 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
         desiredSurface = null
         activeSurface = null
         suspendedVideoTrackId = -1
+        lastPausedForCache = false
+        lastSeeking = false
         _snapshot.update { MpvRuntimeSnapshot(initialized = false) }
     }
 
@@ -1767,16 +1775,21 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
     override fun eventProperty(property: String, value: Boolean) {
         when (property) {
             "pause" -> _snapshot.update { it.copy(isPlaying = !value) }
-            "paused-for-cache" -> _snapshot.update { it.copy(isBuffering = value) }
+            "paused-for-cache" -> {
+                lastPausedForCache = value
+                _snapshot.update { it.copy(isBuffering = value) }
+            }
             "core-idle" -> _snapshot.update { cur ->
-                val pausedCache = runCatching { MPVLib.getPropertyBoolean("paused-for-cache") == true }.getOrDefault(false)
-                val seekingNow = runCatching { MPVLib.getPropertyBoolean("seeking") == true }.getOrDefault(false)
+                val pausedCache = lastPausedForCache
+                val seekingNow = lastSeeking
                 val activePlayBuffering = cur.isFileLoaded && cur.isPlaying && value && (pausedCache || seekingNow)
                 cur.copy(isBuffering = activePlayBuffering || pausedCache)
             }
-            "seeking" -> _snapshot.update { cur ->
-                val pfc = runCatching { MPVLib.getPropertyBoolean("paused-for-cache") == true }.getOrDefault(false)
-                cur.copy(isBuffering = pfc || (value && cur.isFileLoaded && currentMediaIsRemote))
+            "seeking" -> {
+                lastSeeking = value
+                _snapshot.update { cur ->
+                    cur.copy(isBuffering = lastPausedForCache || (value && cur.isFileLoaded && currentMediaIsRemote))
+                }
             }
             "eof-reached" -> if (value) {
                 _snapshot.update { it.copy(isEnded = true, isPlaying = false, isBuffering = false) }
@@ -1862,7 +1875,7 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
     override fun event(eventId: Int, data: MPVNode) {
         when (eventId) {
             MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> {
-                val pausedForCache = runCatching { MPVLib.getPropertyBoolean("paused-for-cache") == true }.getOrDefault(false)
+                val pausedForCache = lastPausedForCache
                 _snapshot.update { it.copy(isFileLoaded = true, isBuffering = pausedForCache, isEnded = false) }
                 PlaybackDiagnosticsLog.info("MPV", "PLAYBACK", "File loaded (${_snapshot.value.voName})")
                 engineExecutor.execute {
@@ -1900,7 +1913,9 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
                         }
                     }
                     refreshTrackLists()
-                    refreshLiveStatsLocked()
+                    if (statsCollectionEnabled) {
+                        refreshLiveStatsLocked()
+                    }
                     ensureStatsPollingRunning()
                 }
             }
@@ -1964,8 +1979,9 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
                             runCatching { MPVLib.setPropertyInt("vid", suspendedVid) }
                             suspendedVideoTrackId = -1
                         } else {
-                            val currentVid = runCatching { MPVLib.getPropertyInt("vid") }.getOrNull() ?: -1
-                            if (currentVid <= 0) {
+                            val vidStr = runCatching { MPVLib.getPropertyString("vid")?.trim() }.getOrNull().orEmpty()
+                            val currentVid = vidStr.toIntOrNull() ?: -1
+                            if (vidStr != "auto" && currentVid <= 0) {
                                 runCatching { MPVLib.setPropertyString("vid", "auto") }
                             }
                         }
