@@ -181,7 +181,8 @@ enum class SettingsDestinationPage {
     LUA_SCRIPTS,
     CUSTOM_BUTTONS,
     ABOUT,
-    OPEN_SOURCE_LICENSES
+    OPEN_SOURCE_LICENSES,
+    DUMP_LOGS
 }
 
 data class SearchableSettingItem(
@@ -207,6 +208,7 @@ fun SettingsScreen(
             } ?: SettingsDestinationPage.DASHBOARD
         )
     }
+    var dumpLogsReturnPage by remember { mutableStateOf(SettingsDestinationPage.ADVANCED) }
     var searchQuery by remember { mutableStateOf("") }
 
     BoxWithConstraints(
@@ -225,10 +227,10 @@ fun SettingsScreen(
 
         if (currentPage != SettingsDestinationPage.DASHBOARD && (!isTwoPane || currentPage != SettingsDestinationPage.GENERAL)) {
             BackHandler {
-                currentPage = if (currentPage == SettingsDestinationPage.OPEN_SOURCE_LICENSES) {
-                    SettingsDestinationPage.ABOUT
-                } else {
-                    SettingsDestinationPage.DASHBOARD
+                currentPage = when (currentPage) {
+                    SettingsDestinationPage.OPEN_SOURCE_LICENSES -> SettingsDestinationPage.ABOUT
+                    SettingsDestinationPage.DUMP_LOGS -> dumpLogsReturnPage
+                    else -> SettingsDestinationPage.DASHBOARD
                 }
             }
         }
@@ -238,7 +240,12 @@ fun SettingsScreen(
                 SettingsDashboardScreen(
                     searchQuery = searchQuery,
                     onSearchQueryChange = { searchQuery = it },
-                    onNavigate = { dest -> currentPage = dest },
+                    onNavigate = { dest ->
+                        if (dest == SettingsDestinationPage.DUMP_LOGS) {
+                            dumpLogsReturnPage = activeDetailPage
+                        }
+                        currentPage = dest
+                    },
                     onBackClick = onBackClick,
                     modifier = Modifier.weight(0.4f).fillMaxHeight()
                 )
@@ -246,12 +253,17 @@ fun SettingsScreen(
                 Box(modifier = Modifier.weight(0.6f).fillMaxHeight()) {
                     SettingsDetailRouter(
                         target = activeDetailPage,
-                        onNavigate = { currentPage = it },
+                        onNavigate = { dest ->
+                            if (dest == SettingsDestinationPage.DUMP_LOGS) {
+                                dumpLogsReturnPage = activeDetailPage
+                            }
+                            currentPage = dest
+                        },
                         onBack = {
-                            if (activeDetailPage == SettingsDestinationPage.OPEN_SOURCE_LICENSES) {
-                                currentPage = SettingsDestinationPage.ABOUT
-                            } else {
-                                onBackClick?.invoke()
+                            when (activeDetailPage) {
+                                SettingsDestinationPage.OPEN_SOURCE_LICENSES -> currentPage = SettingsDestinationPage.ABOUT
+                                SettingsDestinationPage.DUMP_LOGS -> currentPage = dumpLogsReturnPage
+                                else -> onBackClick?.invoke()
                             }
                         }
                     )
@@ -268,6 +280,9 @@ fun SettingsScreen(
                         onSearchQueryChange = { searchQuery = it },
                         onNavigate = { dest ->
                             if (searchQuery.isNotBlank()) AppSettings.recordSettingsSearchQuery(searchQuery)
+                            if (dest == SettingsDestinationPage.DUMP_LOGS) {
+                                dumpLogsReturnPage = SettingsDestinationPage.DASHBOARD
+                            }
                             currentPage = dest
                         },
                         onBackClick = onBackClick
@@ -275,12 +290,17 @@ fun SettingsScreen(
                 } else {
                     SettingsDetailRouter(
                         target = target,
-                        onNavigate = { currentPage = it },
+                        onNavigate = { dest ->
+                            if (dest == SettingsDestinationPage.DUMP_LOGS) {
+                                dumpLogsReturnPage = target
+                            }
+                            currentPage = dest
+                        },
                         onBack = {
-                            currentPage = if (target == SettingsDestinationPage.OPEN_SOURCE_LICENSES) {
-                                SettingsDestinationPage.ABOUT
-                            } else {
-                                SettingsDestinationPage.DASHBOARD
+                            currentPage = when (target) {
+                                SettingsDestinationPage.OPEN_SOURCE_LICENSES -> SettingsDestinationPage.ABOUT
+                                SettingsDestinationPage.DUMP_LOGS -> dumpLogsReturnPage
+                                else -> SettingsDestinationPage.DASHBOARD
                             }
                         }
                     )
@@ -320,9 +340,11 @@ private fun SettingsDetailRouter(
         SettingsDestinationPage.CUSTOM_BUTTONS -> CustomPlayerButtonsScreen(onBack)
         SettingsDestinationPage.ABOUT -> AboutAndSystemDetailScreen(
             onOpenLicenses = { onNavigate(SettingsDestinationPage.OPEN_SOURCE_LICENSES) },
+            onOpenDumpLogs = { onNavigate(SettingsDestinationPage.DUMP_LOGS) },
             onBack = onBack
         )
         SettingsDestinationPage.OPEN_SOURCE_LICENSES -> OpenSourceLicensesDetailScreen(onBack)
+        SettingsDestinationPage.DUMP_LOGS -> DumpLogsDetailScreen(onBack)
     }
 }
 
@@ -2756,6 +2778,43 @@ private fun AdvancedDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
+                        .clickable { onNavigate(SettingsDestinationPage.DUMP_LOGS) }
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.BugReport,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column {
+                            Text("View & Dump Logs", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = "Inspect live engine/logcat logs, filter errors, inspect crash dump, save or share",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                        contentDescription = "Open Dump Logs",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable(enabled = !dumpingLogs) {
                             dumpingLogs = true
                             scope.launch {
@@ -2963,30 +3022,8 @@ private fun AdvancedDetailScreen(
 }
 
 private fun saveDiagnosticLogsToDownloads(context: Context): Boolean {
-    return runCatching {
-        val text = PlaybackDiagnosticsLog.buildFullDiagnosticDump(context)
-        val fileName = "mpvx_logs.txt"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                put(MediaStore.Downloads.MIME_TYPE, "text/plain")
-                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-            }
-            val resolver = context.contentResolver
-            val itemUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
-            resolver.openOutputStream(itemUri)?.use { os ->
-                os.write(text.toByteArray(Charsets.UTF_8))
-            } ?: return false
-            true
-        } else {
-            @Suppress("DEPRECATION")
-            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            dir?.mkdirs()
-            val out = File(dir, fileName)
-            out.writeText(text)
-            true
-        }
-    }.getOrDefault(false)
+    val dump = PlaybackDiagnosticsLog.buildFullDiagnosticDump(context)
+    return saveDiagnosticDumpToDownloads(context, dump)
 }
 
 // Open-Source Licenses Viewer (reads genuine bundled assets/licenses/index.txt)

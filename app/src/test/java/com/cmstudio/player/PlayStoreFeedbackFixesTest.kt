@@ -682,4 +682,44 @@ class PlayStoreFeedbackFixesTest {
         assertTrue(manifestSrc.contains("android:fullBackupContent=\"@xml/backup_rules\""))
         assertTrue(manifestSrc.contains("android:dataExtractionRules=\"@xml/data_extraction_rules\""))
     }
+
+    @Test
+    fun dumpLogsPipeline_redactsSecretsParsesLogcatFormatsAndRoutesViewer() {
+        val log = com.cmstudio.player.diagnostics.PlaybackDiagnosticsLog
+        log.clear()
+        log.info("MPV", "AUTH", "Loaded https://alice:s3cr3t@media.example.com/stream.mkv?token=abc123&apikey=xyz987")
+        val entries = log.snapshotEntries()
+        assertEquals(1, entries.size)
+        val sanitized = entries.first().message
+        assertFalse(sanitized.contains("s3cr3t"))
+        assertFalse(sanitized.contains("abc123"))
+        assertFalse(sanitized.contains("xyz987"))
+        assertTrue(sanitized.contains("***"))
+
+        // Multi-format logcat parser handles threadtime, MIUI slash, and classic time formats
+        val sampleLogcat = """
+            12-14 07:55:55.985  7600  7600 E mpv     : sample threadtime message
+            07:55:56.100 7600/7647 W/AudioTrack: sample slash warning
+            12-14 07:55:57.001 I/ExoPlayerImpl( 7600): sample classic info
+        """.trimIndent()
+        val parsed = log.parseProcessLogLines(sampleLogcat)
+        assertEquals(3, parsed.size)
+        assertEquals("ERROR", parsed[0].level)
+        assertEquals("mpv", parsed[0].category)
+        assertEquals("WARN", parsed[1].level)
+        assertEquals("AudioTrack", parsed[1].category)
+        assertEquals("INFO", parsed[2].level)
+        assertEquals("ExoPlayerImpl", parsed[2].category)
+
+        assertTrue(log.buildDumpFileName(0L).startsWith("mpvx_logs_"))
+        assertTrue(log.buildDumpFileName(0L).endsWith(".txt"))
+
+        val searchResults = com.cmstudio.player.ui.settings.DeepSettingsSearchIndex.search("dump logs")
+        assertTrue(searchResults.any { it.page == com.cmstudio.player.ui.settings.SettingsDestinationPage.DUMP_LOGS })
+
+        val dumpScreenSrc = VerificationTestSupport.readJavaFile("ui/settings/DumpLogsScreen.kt")
+        assertTrue(dumpScreenSrc.contains("DumpLogsDetailScreen"))
+        assertTrue(dumpScreenSrc.contains("ShareDiagnosticLogFile", ignoreCase = true))
+        assertTrue(dumpScreenSrc.contains("CreateDocument(\"text/plain\")"))
+    }
 }

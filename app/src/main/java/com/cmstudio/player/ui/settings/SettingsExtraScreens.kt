@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
@@ -536,6 +537,7 @@ private fun CodecDetailCard(
 @Composable
 internal fun AboutAndSystemDetailScreen(
     onOpenLicenses: () -> Unit,
+    onOpenDumpLogs: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -587,6 +589,15 @@ internal fun AboutAndSystemDetailScreen(
                     Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Open-Source Licenses")
+                }
+                OutlinedButton(
+                    onClick = onOpenDumpLogs,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("View & Share Dump Logs")
                 }
             }
         }

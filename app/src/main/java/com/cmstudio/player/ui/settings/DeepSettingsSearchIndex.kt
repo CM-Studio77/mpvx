@@ -8,10 +8,12 @@ import android.os.Build
 import android.os.Process
 import android.view.Display
 import com.cmstudio.player.BuildConfig
+import com.cmstudio.player.diagnostics.PlaybackDiagnosticsLog
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.text.Normalizer
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 /**
@@ -223,7 +225,7 @@ object DeepSettingsSearchIndex {
         IndexedSettingEntry("backup_import", "Import / Restore Settings Backup", "Restore exported JSON backup without exposing Vault PIN hashes", listOf("restore", "import", "backup", "json", "load"), SettingsDestinationPage.ADVANCED, "Advanced", 1),
         IndexedSettingEntry("reset_prefs_only", "Reset Settings Preferences Only", "Reset UI preferences while keeping Vault PIN, playlists, favorites & history", listOf("reset", "factory", "defaults"), SettingsDestinationPage.ADVANCED, "Advanced"),
         IndexedSettingEntry("system_stats", "Hardware System Stats & Copy Report", "Inspect Android API, CPU ABI, Cores, RAM, OpenGL ES, Vulkan & Decoders", listOf("system stats", "ram", "cpu", "gpu", "opengl", "vulkan", "hardware"), SettingsDestinationPage.ABOUT, "About", 1),
-        IndexedSettingEntry("diagnostics_logs", "App Diagnostics & Crash Logs", "View in-app logcat diagnostics and copy troubleshoot report", listOf("logs", "logcat", "crash", "debug", "diagnostics"), SettingsDestinationPage.ABOUT, "About", 1),
+        IndexedSettingEntry("diagnostics_logs", "Dump & Debug Logs Viewer", "Inspect live app/logcat diagnostics, search errors, save .txt or share report", listOf("logs", "logcat", "crash", "debug", "diagnostics", "dump", "viewer"), SettingsDestinationPage.DUMP_LOGS, "Dump Logs", 0),
         IndexedSettingEntry("about_mpvx", "About MPVX Player", "Creative Mind Studio • Version, Application ID, libmpv & GNU GPL-3.0", listOf("version", "build", "package", "mpvx", "gpl", "creative mind studio"), SettingsDestinationPage.ABOUT, "About", 0),
         IndexedSettingEntry("extra_features", "Extra Features", "Smart collections, watch stats, library health, quality filters & activity log", listOf("smart collections", "watch stats", "diagnostics", "library health", "activity log"), SettingsDestinationPage.EXTRA_FEATURES, "Extra Features"),
         IndexedSettingEntry("supported_codecs", "Supported Codecs Explorer", "Hardware & software HEVC, AV1, VP9, Dolby Vision, Opus & FLAC decoder inspector", listOf("codecs", "hardware", "software", "hevc", "av1", "vp9", "hdr", "mediacodec"), SettingsDestinationPage.SUPPORTED_CODECS, "Supported Codecs"),
@@ -239,7 +241,7 @@ object DeepSettingsSearchIndex {
         IndexedSettingEntry("hidden_saf_folders", "Hidden Media Folders & SAF Permissions", "Show dot-folders and manage Storage Access Framework directories", listOf("hidden folders", "nomedia", "saf", "permissions", "sd card", "usb"), SettingsDestinationPage.MEDIA_LIBRARY, "Media Library"),
         IndexedSettingEntry("media_server_tabs", "Media Server Destinations (Jellyfin, Navidrome, Audiobookshelf)", "Show or hide connected media server tabs in navigation", listOf("jellyfin", "navidrome", "audiobookshelf", "audiobooks", "media server", "smb", "ftp", "sftp"), SettingsDestinationPage.NAVIGATION, "Navigation"),
         IndexedSettingEntry("system_specs_about", "System Specifications & MPV/Media3 Info", "Inspect libmpv, ExoPlayer, libass, Anime4K shaders & device kernel", listOf("system", "kernel", "abi", "ram", "mpv", "about", "license"), SettingsDestinationPage.ABOUT, "About & System"),
-        IndexedSettingEntry("verbose_logging", "Verbose Logging & Dump Logs", "Capture detailed engine, stream & crash logs and export mpvx_logs.txt", listOf("log", "logs", "verbose", "debug", "crash", "dump", "export", "bug"), SettingsDestinationPage.ADVANCED, "Advanced"),
+        IndexedSettingEntry("verbose_logging", "Verbose Logging & Dump Logs", "Capture detailed engine, stream & crash logs and open Dump Logs viewer", listOf("log", "logs", "verbose", "debug", "crash", "dump", "export", "bug"), SettingsDestinationPage.ADVANCED, "Advanced"),
         IndexedSettingEntry("open_source_licenses", "Open-Source Licenses Viewer", "Inspect bundled GPL-3.0, LGPL-2.1, Apache-2.0, MIT & ISC notices", listOf("license", "legal", "third party", "notices", "ffmpeg", "libmpv", "libass", "anime4k"), SettingsDestinationPage.OPEN_SOURCE_LICENSES, "Licenses")
     )
 
@@ -319,23 +321,71 @@ object DeepSettingsSearchIndex {
         )
     }
 
-    fun collectOwnProcessLogs(maxLines: Int = 100): String {
+    fun collectOwnProcessLogs(maxLines: Int = 150, includeVerbose: Boolean = PlaybackDiagnosticsLog.verboseEnabled): String {
+        val safeMax = maxLines.coerceIn(20, 1200)
+        val pid = Process.myPid()
+        val levelSpec = if (includeVerbose) "*:V" else "*:I"
+        val primary = runBoundedLogcat(
+            cmd = listOf("logcat", "-d", "--pid=$pid", "-t", safeMax.toString(), "-v", "threadtime", levelSpec),
+            maxLines = safeMax
+        )
+        val lines = if (primary.isNotEmpty()) {
+            primary
+        } else {
+            // Fallback for vendor ROMs where `--pid` returns empty or unsupported
+            val raw = runBoundedLogcat(
+                cmd = listOf("logcat", "-d", "-t", (safeMax * 4).coerceAtMost(2400).toString(), "-v", "threadtime", levelSpec),
+                maxLines = (safeMax * 4).coerceAtMost(2400)
+            )
+            val pidStr = pid.toString()
+            raw.filter { line ->
+                val tokens = line.trimStart().split(Regex("\\s+"), limit = 5)
+                (tokens.size >= 3 && tokens[2] == pidStr) ||
+                    line.contains("($pidStr)") ||
+                    line.contains(" $pidStr/")
+            }.takeLast(safeMax)
+        }
+        return if (lines.isEmpty()) {
+            "No process log lines captured yet for PID $pid."
+        } else {
+            PlaybackDiagnosticsLog.redactSensitiveInfo(lines.takeLast(safeMax).joinToString("\n"))
+        }
+    }
+
+    private fun runBoundedLogcat(cmd: List<String>, maxLines: Int): List<String> {
+        var proc: java.lang.Process? = null
         return try {
-            val pid = Process.myPid()
-            val proc = ProcessBuilder("logcat", "-d", "--pid=$pid", "-t", maxLines.toString(), "-v", "time", "*:I")
+            proc = ProcessBuilder(cmd)
                 .redirectErrorStream(true)
                 .start()
-            val lines = BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
-                reader.readLines()
+            val ring = java.util.ArrayDeque<String>(maxLines.coerceAtMost(1200))
+            var totalBytes = 0
+            val maxBytes = 256 * 1024
+            BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    val clipped = if (line.length > 512) line.substring(0, 512) + "..." else line
+                    if (ring.size >= maxLines) {
+                        val dropped = ring.removeFirst()
+                        totalBytes -= dropped.length
+                    }
+                    ring.addLast(clipped)
+                    totalBytes += clipped.length
+                    if (totalBytes > maxBytes && ring.size > maxLines / 2) {
+                        val dropped = ring.removeFirst()
+                        totalBytes -= dropped.length
+                    }
+                }
             }
-            proc.waitFor()
-            if (lines.isEmpty()) {
-                "No process log lines captured yet for PID $pid."
-            } else {
-                lines.takeLast(maxLines).joinToString("\n")
+            val exited = proc.waitFor(2, TimeUnit.SECONDS)
+            if (!exited) {
+                runCatching { proc.destroyForcibly() }
             }
-        } catch (e: Throwable) {
-            "Process log output unavailable on this device (${e.localizedMessage ?: "restricted"})."
+            ring.toList()
+        } catch (_: Throwable) {
+            emptyList()
+        } finally {
+            runCatching { proc?.destroy() }
         }
     }
 }

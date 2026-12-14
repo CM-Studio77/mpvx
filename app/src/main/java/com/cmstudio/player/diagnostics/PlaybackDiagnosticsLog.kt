@@ -1,7 +1,9 @@
 package com.cmstudio.player.diagnostics
 
 import android.content.Context
+import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import com.cmstudio.player.BuildConfig
 import com.cmstudio.player.ui.AppSettings
 import com.cmstudio.player.ui.settings.DeepSettingsSearchIndex
@@ -34,9 +36,19 @@ object PlaybackDiagnosticsLog {
     private const val LOG_DIR_NAME = "logs"
     private const val LOG_EXPORT_FILE = "mpvx_logs.txt"
     private const val CRASH_FILE = "crash_last.txt"
+    private const val UI_PUBLISH_THROTTLE_MS = 100L
 
     private val lock = Any()
     private val buffer = ArrayDeque<PlaybackDiagnosticEntry>(MAX_ENTRIES_NORMAL)
+    private var lastUiPublishMs: Long = 0L
+
+    private val urlCredsRegex = Regex("""([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s:@]+):([^/\s@]+)@""")
+    private val sensitiveParamRegex = Regex("""(?i)([?&](?:token|apikey|api_key|key|password|pass|pwd|auth|signature|sig|secret|cookie|session|access_token)=)([^&\s]+)""")
+    private val sensitiveHeaderRegex = Regex("""(?im)^((?:authorization|cookie|set-cookie|x-api-key|x-emby-token|x-mediabrowser-token)\s*:\s*).+$""")
+
+    private val threadTimeRegex = Regex("""^(\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d{3})\s+(\d+)\s+(\d+)\s+([VDIWEF])\s+(.+?)\s*:\s?(.*)$""")
+    private val slashTimeRegex = Regex("""^(\d{2}:\d{2}:\d{2}\.\d{3})\s+(\d+)/(\d+)\s+([VDIWEF])/([^:]+):\s?(.*)$""")
+    private val classicTimeRegex = Regex("""^(\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d{3})\s+([VDIWEF])/([^\(]+)\(\s*(\d+)\):\s?(.*)$""")
 
     @Volatile
     var verboseEnabled: Boolean = false
@@ -55,6 +67,22 @@ object PlaybackDiagnosticsLog {
         }
     }
 
+    fun redactSensitiveInfo(raw: String): String {
+        if (raw.isEmpty()) return raw
+        return raw
+            .replace(urlCredsRegex, "$1***:***@")
+            .replace(sensitiveParamRegex, "$1***")
+            .replace(sensitiveHeaderRegex, "$1***")
+    }
+
+    fun snapshotEntries(): List<PlaybackDiagnosticEntry> = synchronized(lock) {
+        buffer.toList().asReversed()
+    }
+
+    fun syncSubscribers() {
+        _entries.value = snapshotEntries()
+    }
+
     fun record(
         level: String,
         engine: String,
@@ -63,20 +91,31 @@ object PlaybackDiagnosticsLog {
         timestampMs: Long = System.currentTimeMillis()
     ) {
         val cap = if (verboseEnabled) MAX_ENTRIES_VERBOSE else MAX_ENTRIES_NORMAL
+        val normalizedLevel = level.uppercase(Locale.ROOT)
         val entry = PlaybackDiagnosticEntry(
             timestampMs = timestampMs,
-            level = level.uppercase(Locale.ROOT),
+            level = normalizedLevel,
             engine = engine,
             category = category,
-            message = message.trim()
+            message = redactSensitiveInfo(message.trim())
         )
+        var publishedSnapshot: List<PlaybackDiagnosticEntry>? = null
         synchronized(lock) {
             while (buffer.size >= cap) {
                 buffer.removeFirst()
             }
             buffer.addLast(entry)
-            _entries.value = buffer.toList().asReversed()
+            val nowMono = runCatching { SystemClock.elapsedRealtime() }.getOrDefault(0L)
+            val allowImmediate = normalizedLevel != "VERBOSE" ||
+                _entries.subscriptionCount.value == 0 ||
+                nowMono == 0L ||
+                (nowMono - lastUiPublishMs) >= UI_PUBLISH_THROTTLE_MS
+            if (allowImmediate) {
+                lastUiPublishMs = nowMono
+                publishedSnapshot = buffer.toList().asReversed()
+            }
         }
+        publishedSnapshot?.let { _entries.value = it }
     }
 
     fun verbose(engine: String, category: String, message: String) {
@@ -104,18 +143,19 @@ object PlaybackDiagnosticsLog {
     fun recordCrashSync(context: Context?, threadName: String, throwable: Throwable) {
         val sw = StringWriter()
         throwable.printStackTrace(PrintWriter(sw))
-        val stack = sw.toString()
+        val stack = redactSensitiveInfo(sw.toString()).take(128 * 1024)
         val msg = "Uncaught exception on thread '$threadName': ${throwable.javaClass.simpleName}: ${throwable.message ?: ""}"
         record("ERROR", "CRASH", "UNCAUGHT", msg)
         if (context == null) return
         runCatching {
             val dir = File(context.applicationContext.cacheDir, LOG_DIR_NAME).apply { mkdirs() }
             val ts = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.US).format(Date())
+            val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty().ifBlank { "unknown" }
             File(dir, CRASH_FILE).writeText(
                 buildString {
                     appendLine("Timestamp: $ts")
                     appendLine("Thread: $threadName")
-                    appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT})")
+                    appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}, ABI=$abi)")
                     appendLine("Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                     appendLine()
                     appendLine(stack)
@@ -135,8 +175,15 @@ object PlaybackDiagnosticsLog {
         }.getOrNull()
     }
 
+    fun clearLastCrashReport(context: Context): Boolean {
+        return runCatching {
+            val file = File(File(context.applicationContext.cacheDir, LOG_DIR_NAME), CRASH_FILE)
+            !file.exists() || file.delete()
+        }.getOrDefault(false)
+    }
+
     fun formatReport(): String {
-        val snapshot = _entries.value
+        val snapshot = snapshotEntries()
         if (snapshot.isEmpty()) return "No playback diagnostic events recorded in this session."
         val fmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
         return buildString {
@@ -146,6 +193,80 @@ object PlaybackDiagnosticsLog {
                 appendLine("[${fmt.format(Date(e.timestampMs))}] ${e.level} [${e.engine}/${e.category}] ${e.message}")
             }
         }
+    }
+
+    fun parseProcessLogLines(raw: String): List<PlaybackDiagnosticEntry> {
+        if (raw.isBlank()) return emptyList()
+        val now = System.currentTimeMillis()
+        val out = ArrayList<PlaybackDiagnosticEntry>()
+        raw.lineSequence().forEach { line ->
+            val trimmed = line.trimEnd()
+            if (trimmed.isEmpty() || trimmed.startsWith("---")) return@forEach
+            val clean = redactSensitiveInfo(trimmed)
+            val m1 = threadTimeRegex.matchEntire(clean)
+            if (m1 != null) {
+                out += PlaybackDiagnosticEntry(
+                    timestampMs = now,
+                    level = mapLogcatLevel(m1.groupValues[4]),
+                    engine = "LOGCAT",
+                    category = m1.groupValues[5].trim(),
+                    message = "${m1.groupValues[1]} | ${m1.groupValues[6]}"
+                )
+                return@forEach
+            }
+            val m2 = slashTimeRegex.matchEntire(clean)
+            if (m2 != null) {
+                out += PlaybackDiagnosticEntry(
+                    timestampMs = now,
+                    level = mapLogcatLevel(m2.groupValues[4]),
+                    engine = "LOGCAT",
+                    category = m2.groupValues[5].trim(),
+                    message = "${m2.groupValues[1]} | ${m2.groupValues[6]}"
+                )
+                return@forEach
+            }
+            val m3 = classicTimeRegex.matchEntire(clean)
+            if (m3 != null) {
+                out += PlaybackDiagnosticEntry(
+                    timestampMs = now,
+                    level = mapLogcatLevel(m3.groupValues[2]),
+                    engine = "LOGCAT",
+                    category = m3.groupValues[3].trim(),
+                    message = "${m3.groupValues[1]} | ${m3.groupValues[5]}"
+                )
+                return@forEach
+            }
+            out += PlaybackDiagnosticEntry(
+                timestampMs = now,
+                level = "INFO",
+                engine = "LOGCAT",
+                category = "SYSTEM",
+                message = clean
+            )
+        }
+        return out
+    }
+
+    private fun mapLogcatLevel(code: String): String = when (code.uppercase(Locale.ROOT)) {
+        "E", "F" -> "ERROR"
+        "W" -> "WARN"
+        "V", "D" -> "VERBOSE"
+        else -> "INFO"
+    }
+
+    fun buildDumpFileName(timestampMs: Long = System.currentTimeMillis()): String {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(timestampMs))
+        return "mpvx_logs_$stamp.txt"
+    }
+
+    fun saveDumpToUri(context: Context, uri: Uri, content: String): Boolean {
+        return runCatching {
+            context.applicationContext.contentResolver.openOutputStream(uri)?.use { os ->
+                os.write(redactSensitiveInfo(content).toByteArray(Charsets.UTF_8))
+                os.flush()
+            } ?: return false
+            true
+        }.getOrDefault(false)
     }
 
     fun buildFullDiagnosticDump(context: Context): String {
@@ -158,7 +279,7 @@ object PlaybackDiagnosticsLog {
             DeepSettingsSearchIndex.collectOwnProcessLogs(if (verboseEnabled) 500 else 150)
         }.getOrDefault("Process logs unavailable")
 
-        return buildString {
+        return redactSensitiveInfo(buildString {
             appendLine("MPVX Player Diagnostic Log Dump")
             appendLine("===============================")
             appendLine("Generated: $now")
@@ -180,7 +301,7 @@ object PlaybackDiagnosticsLog {
             appendLine("Process Logcat Snapshot")
             appendLine("-----------------------")
             appendLine(processLogs)
-        }
+        })
     }
 
     fun exportDumpFile(context: Context): File {

@@ -97,4 +97,25 @@ class MpvxDeviceVerificationTest {
         }
         assertTrue(rejected)
     }
+
+    @Test
+    fun dumpLogsExportAndProcessLogcatCompleteFastWithoutSecrets() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        AppSettings.init(ctx)
+        com.cmstudio.player.diagnostics.PlaybackDiagnosticsLog.info(
+            "TEST",
+            "VERIFY",
+            "Checking https://user:secretpass@host.test/video.mp4?token=my_secret_tok"
+        )
+        val startMs = SystemClock.elapsedRealtime()
+        val dumpFile = com.cmstudio.player.diagnostics.PlaybackDiagnosticsLog.exportDumpFile(ctx)
+        val elapsedMs = SystemClock.elapsedRealtime() - startMs
+
+        assertTrue("Dump export must exist", dumpFile.isFile && dumpFile.length() > 100L)
+        assertTrue("Dump collection must stay fast on device (< 4000ms, was ${elapsedMs}ms)", elapsedMs < 4000L)
+        val text = dumpFile.readText()
+        assertFalse(text.contains("secretpass"))
+        assertFalse(text.contains("my_secret_tok"))
+        assertTrue(text.contains("MPVX Player Diagnostic Log Dump"))
+    }
 }
