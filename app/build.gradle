@@ -97,6 +97,9 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig = keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug
+            ndk {
+                debugSymbolLevel = 'SYMBOL_TABLE'
+            }
         }
     }
     flavorDimensions "targetSdk", "distribution"
@@ -187,6 +190,11 @@ android {
     lint {
         disable 'MissingTranslation'
         disable 'UnsafeOptInUsageError'
+    }
+    bundle {
+        language {
+            enableSplit = false
+        }
     }
 }
 

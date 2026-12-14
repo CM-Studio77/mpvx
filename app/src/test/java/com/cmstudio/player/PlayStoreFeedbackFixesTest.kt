@@ -676,5 +676,10 @@ class PlayStoreFeedbackFixesTest {
         assertFalse(playerSrc.contains("setDecorFitsSystemWindows(window"))
         assertFalse(homeSrc.contains("SHORT_EDGES"))
         assertFalse(playerSrc.contains("SHORT_EDGES"))
+
+        // 4. Play Store bundle configuration preserves in-app locales & pre-API 31 backup rules
+        val manifestSrc = VerificationTestSupport.readMainFile("AndroidManifest.xml")
+        assertTrue(manifestSrc.contains("android:fullBackupContent=\"@xml/backup_rules\""))
+        assertTrue(manifestSrc.contains("android:dataExtractionRules=\"@xml/data_extraction_rules\""))
     }
 }
