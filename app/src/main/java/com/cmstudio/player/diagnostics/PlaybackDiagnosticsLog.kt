@@ -127,7 +127,11 @@ object PlaybackDiagnosticsLog {
     fun readLastCrashReport(context: Context): String? {
         return runCatching {
             val file = File(File(context.applicationContext.cacheDir, LOG_DIR_NAME), CRASH_FILE)
-            if (file.isFile && file.length() > 0L) file.readText() else null
+            if (file.isFile && file.length() > 0L) {
+                com.cmstudio.player.Utils.readFileTextBounded(file, 512 * 1024)
+            } else {
+                null
+            }
         }.getOrNull()
     }
 

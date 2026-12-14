@@ -191,7 +191,13 @@ public class SubtitleConverter {
                  Writer writer = new OutputStreamWriter(new FileOutputStream(subtitleFile), StandardCharsets.UTF_8)) {
                 char[] buffer = new char[8192];
                 int read;
+                long totalChars = 0L;
+                final long maxSubtitleChars = 10_000_000L;
                 while ((read = reader.read(buffer)) != -1) {
+                    totalChars += read;
+                    if (totalChars > maxSubtitleChars) {
+                        throw new java.io.IOException("Subtitle download exceeds character safety limit");
+                    }
                     writer.write(buffer, 0, read);
                 }
                 writer.flush();

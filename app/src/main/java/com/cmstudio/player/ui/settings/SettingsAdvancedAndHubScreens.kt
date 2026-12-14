@@ -162,7 +162,9 @@ internal fun JsonBackupAndRestoreCard() {
             runCatching {
                 val appCtx = context.applicationContext
                 val text = withContext(Dispatchers.IO) {
-                    appCtx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    appCtx.contentResolver.openInputStream(uri)?.use {
+                        com.cmstudio.player.Utils.readTextBounded(it, 4 * 1024 * 1024)
+                    }.orEmpty()
                 }
                 if (MpvxEncryptedBackupCrypto.isEncryptedBackup(text)) {
                     pendingEncryptedPayloadToDecrypt = text

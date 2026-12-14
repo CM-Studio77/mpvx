@@ -285,7 +285,9 @@ fun SubtitleBatchTranslateSheet(
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    context.contentResolver.openInputStream(uri)?.use {
+                        com.cmstudio.player.Utils.readTextBounded(it, 4 * 1024 * 1024)
+                    }.orEmpty()
                 }.getOrDefault("")
             }
             val cues = SubtitleLearningAndBatchEngine.parseSrtOrVttCues(loaded)

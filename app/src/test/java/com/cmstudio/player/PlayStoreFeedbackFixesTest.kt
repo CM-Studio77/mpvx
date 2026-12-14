@@ -637,4 +637,44 @@ class PlayStoreFeedbackFixesTest {
         assertEquals(listOf("Show"), com.cmstudio.player.ui.library.MediaTreeResolver.flattenSegments(segs, 2))
         assertEquals(listOf("Movies", "Anime", "Show"), com.cmstudio.player.ui.library.MediaTreeResolver.flattenSegments(segs, 0))
     }
+
+    @Test
+    fun playConsoleVitalsFixes_nonBlockingMpvSurfaceAndBoundedIoAndModernEdgeToEdge() {
+        // 1. Bounded text & file readers reject oversized inputs cleanly instead of triggering OOM
+        val smallBytes = "Hello MPVX UTF-8".toByteArray(Charsets.UTF_8)
+        assertEquals(
+            "Hello MPVX UTF-8",
+            Utils.readTextBounded(java.io.ByteArrayInputStream(smallBytes), 2048)
+        )
+
+        val oversizedBytes = ByteArray(2049) { 'a'.code.toByte() }
+        var threwOomGuard = false
+        try {
+            Utils.readTextBounded(java.io.ByteArrayInputStream(oversizedBytes), 1024)
+        } catch (_: java.io.IOException) {
+            threwOomGuard = true
+        }
+        assertTrue("Oversized text stream must throw IOException rather than exhausting heap", threwOomGuard)
+
+        // 2. MpvEngineController never blocks the Android Main Thread in attach/detach/release
+        val mpvSrc = VerificationTestSupport.readJavaFile("engine/MpvEngineController.kt")
+        assertTrue(mpvSrc.contains("private fun detachSurfaceLocked"))
+        assertTrue(mpvSrc.contains("private fun attachSurfaceLocked"))
+        assertTrue(mpvSrc.contains("private fun releaseEngineLocked"))
+        val detachSection = mpvSrc.substringAfter("fun detachSurface(").substringBefore("private fun detachSurfaceLocked")
+        assertTrue("detachSurface must dispatch off Main Thread", detachSection.contains("isMainThread()") && detachSection.contains("engineExecutor.execute"))
+        assertFalse("detachSurface Main Thread path must not use blocking nativeLock.withLock", detachSection.contains("nativeLock.withLock"))
+
+        // 3. Modern Android 15+ edge-to-edge compliance across Activities & themes (zero deprecated bar colors / SHORT_EDGES)
+        val homeSrc = VerificationTestSupport.readJavaFile("ui/ModernHomeActivity.kt")
+        val playerSrc = VerificationTestSupport.readJavaFile("ui/player/ModernPlayerActivity.kt")
+        val settingsSrc = VerificationTestSupport.readJavaFile("ui/settings/ModernSettingsActivity.kt")
+        assertTrue(homeSrc.contains("enableEdgeToEdge("))
+        assertTrue(playerSrc.contains("enableEdgeToEdge("))
+        assertTrue(settingsSrc.contains("enableEdgeToEdge("))
+        assertFalse(homeSrc.contains("setDecorFitsSystemWindows(window"))
+        assertFalse(playerSrc.contains("setDecorFitsSystemWindows(window"))
+        assertFalse(homeSrc.contains("SHORT_EDGES"))
+        assertFalse(playerSrc.contains("SHORT_EDGES"))
+    }
 }

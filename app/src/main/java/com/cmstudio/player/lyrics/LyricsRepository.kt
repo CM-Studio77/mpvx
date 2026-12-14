@@ -131,10 +131,11 @@ object LyricsRepository {
             val f = File(path)
             val base = f.nameWithoutExtension
             val parent = f.parentFile ?: return@runCatching null
-            val sidecar = File(parent, "$base.lrc").takeIf { it.isFile }
-                ?: File(parent, "$base.txt").takeIf { it.isFile }
+            val sidecar = File(parent, "$base.lrc").takeIf { it.isFile && it.length() <= 2L * 1024L * 1024L }
+                ?: File(parent, "$base.txt").takeIf { it.isFile && it.length() <= 2L * 1024L * 1024L }
                 ?: return@runCatching null
-            val parsed = LrcParser.parse(sidecar.readText(), LyricsSourceType.LOCAL)
+            val rawText = com.cmstudio.player.Utils.readFileTextBounded(sidecar, 2 * 1024 * 1024)
+            val parsed = LrcParser.parse(rawText, LyricsSourceType.LOCAL)
             if (parsed.isValid) parsed else null
         }.getOrNull()
     }

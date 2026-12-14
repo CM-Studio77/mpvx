@@ -164,6 +164,10 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
     @Volatile
     private var activeSurface: Surface? = null
     @Volatile
+    private var desiredSurface: Surface? = null
+    @Volatile
+    private var attachedNativeSurface: Surface? = null
+    @Volatile
     private var nativeSurfaceAttached = false
     @Volatile
     private var lastNativeLogError: String? = null
@@ -488,39 +492,46 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
     }
 
     fun attachSurface(surface: Surface, width: Int = 0, height: Int = 0, context: Context? = null) {
+        val appCtx = (context ?: appContext)?.applicationContext
+        desiredSurface = surface
+        activeSurface = surface
         if (isMainThread()) {
-            if (!isInitialized || !nativeLock.tryLock()) {
-                activeSurface = surface
-                nativeSurfaceAttached = false
-                val appCtx = context?.applicationContext
-                engineExecutor.execute {
-                    if (activeSurface === surface && surface.isValid) {
-                        attachSurface(surface, width, height, appCtx)
-                    }
+            nativeSurfaceAttached = false
+            engineExecutor.execute {
+                if (desiredSurface === surface && surface.isValid) {
+                    attachSurfaceLocked(surface, width, height, appCtx)
                 }
-                return
             }
-        } else {
-            nativeLock.lock()
+            return
         }
-        try {
-            if (activeSurface != null && activeSurface !== surface && nativeSurfaceAttached) {
-                detachSurface()
-            }
-            activeSurface = surface
-            if (!surface.isValid) {
-                nativeSurfaceAttached = false
+        attachSurfaceLocked(surface, width, height, appCtx)
+    }
+
+    private fun attachSurfaceLocked(surface: Surface, width: Int, height: Int, appCtx: Context?) {
+        val env = if (!isInitialized && appCtx != null) prepareInitEnv(appCtx) else null
+        nativeLock.withLock {
+            if (desiredSurface !== surface || !surface.isValid) {
+                if (desiredSurface !== surface) nativeSurfaceAttached = false
                 return
             }
             if (!isInitialized) {
-                val ctx = (context ?: appContext)?.applicationContext
-                if (ctx != null) {
-                    val env = prepareInitEnv(ctx)
-                    if (!isInitialized) initLocked(ctx, activeRenderConfig, env)
+                if (appCtx != null && env != null) {
+                    initLocked(appCtx, activeRenderConfig, env)
                 }
                 if (!isInitialized) return
             }
+            val currentNative = attachedNativeSurface
+            if (currentNative != null && currentNative !== surface && nativeSurfaceAttached) {
+                detachSurfaceLocked(currentNative)
+            }
+            activeSurface = surface
+            if (!surface.isValid || desiredSurface !== surface) {
+                nativeSurfaceAttached = false
+                return
+            }
+
             MPVLib.attachSurface(surface)
+            attachedNativeSurface = surface
             nativeSurfaceAttached = true
             if (width > 0 && height > 0) {
                 MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
@@ -548,8 +559,6 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
                     MPVLib.command("seek", "0", "relative+exact")
                 }
             }
-        } finally {
-            nativeLock.unlock()
         }
     }
 
@@ -565,8 +574,40 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
     }
 
     fun detachSurface(expectedSurface: Surface? = null) {
+        val currentDesired = desiredSurface
+        if (expectedSurface != null && currentDesired != null && currentDesired !== expectedSurface) {
+            // A newer surface is already active on UI; still enqueue cleanup of any old native surface
+            if (isMainThread()) {
+                if (isInitialized) {
+                    engineExecutor.execute { detachSurfaceLocked(expectedSurface) }
+                }
+                return
+            }
+            detachSurfaceLocked(expectedSurface)
+            return
+        }
+        if (expectedSurface == null || currentDesired === expectedSurface) {
+            desiredSurface = null
+        }
+        if (expectedSurface == null || activeSurface === expectedSurface) {
+            nativeSurfaceAttached = false
+            activeSurface = null
+        }
+        if (isMainThread()) {
+            if (!isInitialized) return
+            engineExecutor.execute { detachSurfaceLocked(expectedSurface) }
+            return
+        }
+        detachSurfaceLocked(expectedSurface)
+    }
+
+    private fun detachSurfaceLocked(expectedSurface: Surface? = null) {
         nativeLock.withLock {
-            if (expectedSurface != null && activeSurface != null && activeSurface !== expectedSurface) {
+            val currentNative = attachedNativeSurface
+            if (expectedSurface != null && currentNative != null && currentNative !== expectedSurface) {
+                return
+            }
+            if (expectedSurface != null && currentNative == null && !nativeSurfaceAttached) {
                 return
             }
             if (isInitialized) {
@@ -582,8 +623,13 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
                     MPVLib.detachSurface()
                 }
             }
-            nativeSurfaceAttached = false
-            activeSurface = null
+            if (expectedSurface == null || attachedNativeSurface === expectedSurface) {
+                attachedNativeSurface = null
+            }
+            if (desiredSurface == null || desiredSurface === expectedSurface) {
+                nativeSurfaceAttached = false
+                activeSurface = null
+            }
         }
     }
 
@@ -1403,30 +1449,45 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
     fun releaseEngine() {
         statsPollingFuture?.cancel(false)
         statsPollingFuture = null
-        nativeLock.withLock {
-            closePendingFdsLocked()
-            if (!isInitialized) return
-            runCatching {
-                MPVLib.command("stop")
-                MPVLib.setPropertyString("vo", "null")
-                MPVLib.detachSurface()
-                if (observerRegistered) {
-                    MPVLib.removeObserver(this)
-                    observerRegistered = false
-                }
-                if (logObserverRegistered) {
-                    MPVLib.removeLogObserver(this)
-                    logObserverRegistered = false
-                }
-                MPVLib.destroy()
-            }
-            isInitialized = false
-            nativeSurfaceAttached = false
-            activeSurface = null
-            suspendedVideoTrackId = -1
+        desiredSurface = null
+        activeSurface = null
+        nativeSurfaceAttached = false
+        if (isMainThread()) {
             _snapshot.update { MpvRuntimeSnapshot(initialized = false) }
+            engineExecutor.execute { nativeLock.withLock { releaseEngineLocked() } }
+            clearSeekThumbnailCache()
+            return
+        }
+        nativeLock.withLock {
+            releaseEngineLocked()
         }
         clearSeekThumbnailCache()
+    }
+
+    private fun releaseEngineLocked() {
+        closePendingFdsLocked()
+        if (!isInitialized) return
+        runCatching {
+            MPVLib.command("stop")
+            MPVLib.setPropertyString("vo", "null")
+            MPVLib.detachSurface()
+            if (observerRegistered) {
+                MPVLib.removeObserver(this)
+                observerRegistered = false
+            }
+            if (logObserverRegistered) {
+                MPVLib.removeLogObserver(this)
+                logObserverRegistered = false
+            }
+            MPVLib.destroy()
+        }
+        isInitialized = false
+        nativeSurfaceAttached = false
+        attachedNativeSurface = null
+        desiredSurface = null
+        activeSurface = null
+        suspendedVideoTrackId = -1
+        _snapshot.update { MpvRuntimeSnapshot(initialized = false) }
     }
 
     suspend fun releaseEngineAsync() = withContext(Dispatchers.IO) { releaseEngine() }
@@ -1752,12 +1813,42 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
 
     override fun eventProperty(property: String, value: Double) {
         when (property) {
-            "time-pos" -> _snapshot.update { it.copy(positionMs = (value * 1000.0).roundToLong().coerceAtLeast(0L)) }
-            "duration" -> _snapshot.update { it.copy(durationMs = (value * 1000.0).roundToLong().coerceAtLeast(0L)) }
-            "demuxer-cache-duration" -> _snapshot.update { it.copy(bufferedMs = it.positionMs + (value * 1000.0).roundToLong().coerceAtLeast(0L)) }
-            "container-fps" -> if (value > 1.0) _snapshot.update { it.copy(detectedFps = value.toFloat()) }
-            "video-bitrate" -> _snapshot.update { it.copy(bitrateBps = value.roundToLong().coerceAtLeast(0L)) }
-            "video-params/aspect" -> _snapshot.update { it.copy(videoAspect = value) }
+            "time-pos" -> {
+                val pos = (value * 1000.0).roundToLong().coerceAtLeast(0L)
+                if (_snapshot.value.positionMs != pos) {
+                    _snapshot.update { it.copy(positionMs = pos) }
+                }
+            }
+            "duration" -> {
+                val dur = (value * 1000.0).roundToLong().coerceAtLeast(0L)
+                if (_snapshot.value.durationMs != dur) {
+                    _snapshot.update { it.copy(durationMs = dur) }
+                }
+            }
+            "demuxer-cache-duration" -> {
+                val cacheMs = (value * 1000.0).roundToLong().coerceAtLeast(0L)
+                _snapshot.update { snap ->
+                    val nextBuffered = snap.positionMs + cacheMs
+                    if (snap.bufferedMs == nextBuffered) snap else snap.copy(bufferedMs = nextBuffered)
+                }
+            }
+            "container-fps" -> {
+                val fps = value.toFloat()
+                if (value > 1.0 && _snapshot.value.detectedFps != fps) {
+                    _snapshot.update { it.copy(detectedFps = fps) }
+                }
+            }
+            "video-bitrate" -> {
+                val bps = value.roundToLong().coerceAtLeast(0L)
+                if (_snapshot.value.bitrateBps != bps) {
+                    _snapshot.update { it.copy(bitrateBps = bps) }
+                }
+            }
+            "video-params/aspect" -> {
+                if (_snapshot.value.videoAspect != value) {
+                    _snapshot.update { it.copy(videoAspect = value) }
+                }
+            }
         }
     }
 
@@ -1855,10 +1946,13 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
 
                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
                     if (w <= 0 || h <= 0 || !holder.surface.isValid) return
+                    desiredSurface = holder.surface
+                    activeSurface = holder.surface
                     runEngineLockedOrEnqueue {
-                        if (!isInitialized) return@runEngineLockedOrEnqueue
-                        if (activeSurface !== holder.surface) {
+                        if (!isInitialized || desiredSurface !== holder.surface || !holder.surface.isValid) return@runEngineLockedOrEnqueue
+                        if (attachedNativeSurface !== holder.surface) {
                             MPVLib.attachSurface(holder.surface)
+                            attachedNativeSurface = holder.surface
                             activeSurface = holder.surface
                         }
                         nativeSurfaceAttached = true

@@ -95,18 +95,58 @@ object Utils {
         return px / Resources.getSystem().displayMetrics.density
     }
 
+    private const val MAX_IN_MEMORY_FILE_BYTES: Long = 16L * 1024L * 1024L
+    const val DEFAULT_BOUNDED_TEXT_BYTES: Int = 4 * 1024 * 1024
+
     @JvmStatic
     @Throws(IOException::class)
     fun readFile(file: File): ByteArray {
+        val declaredLen = file.length()
+        if (declaredLen > MAX_IN_MEMORY_FILE_BYTES) {
+            throw IOException("File exceeds ${MAX_IN_MEMORY_FILE_BYTES / (1024 * 1024)} MB in-memory safety limit")
+        }
+        val initialCap = if (declaredLen > 0L) declaredLen.coerceAtMost(65536L).toInt() else 8192
         FileInputStream(file).use { `in` ->
-            val out = ByteArrayOutputStream(Math.max(0, file.length()).toInt())
+            val out = ByteArrayOutputStream(initialCap)
             val buffer = ByteArray(8192)
+            var total = 0L
             var got: Int
             while (`in`.read(buffer).also { got = it } > 0) {
+                total += got
+                if (total > MAX_IN_MEMORY_FILE_BYTES) {
+                    throw IOException("File exceeds ${MAX_IN_MEMORY_FILE_BYTES / (1024 * 1024)} MB in-memory safety limit")
+                }
                 out.write(buffer, 0, got)
             }
             return out.toByteArray()
         }
+    }
+
+    @JvmStatic
+    @Throws(IOException::class)
+    fun readTextBounded(input: InputStream, maxBytes: Int = DEFAULT_BOUNDED_TEXT_BYTES): String {
+        val safeCap = maxBytes.coerceAtLeast(1024)
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        var got: Int
+        while (input.read(buffer).also { got = it } > 0) {
+            total += got
+            if (total > safeCap) {
+                throw IOException("Text stream exceeds ${safeCap / 1024} KB safety limit")
+            }
+            out.write(buffer, 0, got)
+        }
+        return out.toString(StandardCharsets.UTF_8.name())
+    }
+
+    @JvmStatic
+    @Throws(IOException::class)
+    fun readFileTextBounded(file: File, maxBytes: Int = DEFAULT_BOUNDED_TEXT_BYTES): String {
+        if (file.length() > maxBytes.toLong()) {
+            throw IOException("File exceeds ${maxBytes / 1024} KB safety limit")
+        }
+        return FileInputStream(file).use { readTextBounded(it, maxBytes) }
     }
 
     @JvmStatic

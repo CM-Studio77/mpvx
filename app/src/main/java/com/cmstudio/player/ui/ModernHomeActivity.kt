@@ -469,7 +469,6 @@ class ModernHomeActivity : ComponentActivity() {
             statusBarStyle = statusBarStyle,
             navigationBarStyle = statusBarStyle,
         )
-        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
