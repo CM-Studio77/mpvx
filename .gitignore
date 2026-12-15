@@ -29,6 +29,9 @@ local.properties
 /keystore.properties
 *.jks
 *.keystore
+*.pem
+/STORE KEY/
+*STOREKEY*
 
 # Play Store assets, bundles, staged outputs, and temporary media
 /store_assets/
