@@ -144,11 +144,20 @@ fun MusicAudioVisualizerCanvas(
     val secondaryColor = MaterialTheme.colorScheme.secondary
     val tertiaryColor = MaterialTheme.colorScheme.tertiary
 
-    val hasLiveFft = spectrumBands.any { it > 0.02f }
-    val lowEnergy = if (hasLiveFft) spectrumBands.slice(0..5).average().toFloat() else 0.45f
-    val midEnergy = if (hasLiveFft) spectrumBands.slice(6..14).average().toFloat() else 0.40f
-    val highEnergy = if (hasLiveFft) spectrumBands.slice(15..23).average().toFloat() else 0.35f
-    val liveEnergy = if (hasLiveFft) spectrumBands.average().toFloat() else 0f
+    val hasLiveFft = spectrumBands.isNotEmpty() && spectrumBands.any { it > 0.02f }
+    val lowEnd = (spectrumBands.size / 4).coerceAtLeast(1)
+    val midEnd = ((spectrumBands.size * 5) / 8).coerceAtLeast(lowEnd)
+    fun avgRange(from: Int, toExclusive: Int): Float {
+        val safeEnd = toExclusive.coerceAtMost(spectrumBands.size)
+        if (from >= safeEnd) return 0f
+        var sum = 0f
+        for (i in from until safeEnd) sum += spectrumBands[i]
+        return sum / (safeEnd - from)
+    }
+    val lowEnergy = if (hasLiveFft) avgRange(0, lowEnd) else 0.45f
+    val midEnergy = if (hasLiveFft && lowEnd < spectrumBands.size) avgRange(lowEnd, midEnd) else 0.40f
+    val highEnergy = if (hasLiveFft && midEnd < spectrumBands.size) avgRange(midEnd, spectrumBands.size) else 0.35f
+    val liveEnergy = if (hasLiveFft) avgRange(0, spectrumBands.size) else 0f
 
     val targetHeight = when (normStyle) {
         "GALAXY", "BLOB", "CUBOID", "PARTICLES" -> 58.dp
@@ -234,7 +243,7 @@ fun MusicAudioVisualizerCanvas(
                 val pulse = if (isPlaying) (1f + lowEnergy * 0.38f + 0.12f * sin(wavePhase * 1.4f)) else 0.9f
                 for (i in 0..vertices) {
                     val angle = (i.toFloat() / vertices) * (2f * PI.toFloat())
-                    val band = spectrumBands[(i * spectrumBands.size / vertices).coerceIn(0, spectrumBands.lastIndex)]
+                    val band = if (spectrumBands.isNotEmpty()) spectrumBands[(i * spectrumBands.size / vertices).coerceIn(0, spectrumBands.lastIndex)] else 0f
                     val ripple = if (isPlaying) {
                         sin(angle * 3f + wavePhase * 1.8f) * (3.5f + band * 9f) +
                             cos(angle * 5f - wavePhase * 1.1f) * (2.2f + midEnergy * 6f)
@@ -269,7 +278,7 @@ fun MusicAudioVisualizerCanvas(
                     val radial = (0.14f + frac * 0.86f)
                     val sx = cx + cos(theta) * spreadX * radial
                     val sy = cy + sin(theta) * spreadY * radial * 0.72f
-                    val band = spectrumBands[i % spectrumBands.size]
+                    val band = if (spectrumBands.isNotEmpty()) spectrumBands[i % spectrumBands.size] else 0f
                     val dotR = (1.6f + (if (hasLiveFft) band else midEnergy) * 3.4f).coerceIn(1.4f, 5.2f)
                     val dotColor = when (i % 3) {
                         0 -> primaryColor

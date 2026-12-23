@@ -68,6 +68,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -133,6 +134,29 @@ fun VaultScreen(
     var showChangePinDialog by remember { mutableStateOf(false) }
     var showDecoyPinDialog by remember { mutableStateOf(false) }
     var showVaultSettingsMenu by remember { mutableStateOf(false) }
+    var activeBioCancel by remember { mutableStateOf<CancellationSignal?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { activeBioCancel?.cancel() }
+            activeBioCancel = null
+        }
+    }
+
+    // Protect unlocked Vault screen against screenshots and Recents preview leakage
+    DisposableEffect(isUnlocked, hasCustomPin) {
+        val window = (context as? android.app.Activity)?.window
+        val hadSecure = window != null &&
+            (window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE) != 0
+        if (window != null && isUnlocked && hasCustomPin && !hadSecure) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            if (window != null && !hadSecure) {
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+    }
 
     fun triggerShake(message: String) {
         pinHint = message
@@ -161,32 +185,40 @@ fun VaultScreen(
             Toast.makeText(context, "Biometric prompt requires Android 9 or newer", Toast.LENGTH_SHORT).show()
             return
         }
-        val canBio = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val canBio = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bm = context.getSystemService(BiometricManager::class.java)
+            bm != null && bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val bm = context.getSystemService(BiometricManager::class.java)
             @Suppress("DEPRECATION")
             bm != null && bm.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS
         } else {
-            true
+            context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_FINGERPRINT)
         }
         if (!canBio) {
             Toast.makeText(context, "No biometrics enrolled on this device. Enter your 4-digit Vault PIN.", Toast.LENGTH_SHORT).show()
             return
         }
         try {
+            runCatching { activeBioCancel?.cancel() }
+            val signal = CancellationSignal()
+            activeBioCancel = signal
             val prompt = BiometricPrompt.Builder(context)
                 .setTitle("Unlock Privacy Vault")
                 .setSubtitle("Authenticate to view hidden videos")
                 .setNegativeButton("Use PIN", context.mainExecutor, DialogInterface.OnClickListener { _, _ -> })
                 .build()
             prompt.authenticate(
-                CancellationSignal(),
+                signal,
                 context.mainExecutor,
                 object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
+                        if (activeBioCancel === signal) activeBioCancel = null
                         AppSettings.setVaultUnlocked(true)
                     }
 
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                        if (activeBioCancel === signal) activeBioCancel = null
                         if (errorCode != BiometricPrompt.BIOMETRIC_ERROR_CANCELED &&
                             errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
                             !errString.isNullOrBlank()
@@ -224,6 +256,11 @@ fun VaultScreen(
                     triggerShake("PINs did not match. Choose a 4-digit PIN.")
                 }
             } else {
+                if (AppSettings.isVaultLockedOut()) {
+                    val secs = ((AppSettings.vaultLockoutRemainingMs() + 999L) / 1000L).coerceAtLeast(1L)
+                    triggerShake("Too many attempts. Try again in ${secs}s")
+                    return
+                }
                 when (AppSettings.verifyVaultPinMode(updated)) {
                     "REAL" -> {
                         pin = ""
@@ -236,7 +273,12 @@ fun VaultScreen(
                         AppSettings.setVaultUnlocked(true, isDecoySession = true)
                     }
                     else -> {
-                        triggerShake("Incorrect PIN")
+                        val lockMs = AppSettings.recordVaultPinFailure()
+                        if (lockMs > 0L) {
+                            triggerShake("Too many attempts. Locked for ${lockMs / 1000L}s")
+                        } else {
+                            triggerShake("Incorrect PIN")
+                        }
                     }
                 }
             }
@@ -253,7 +295,7 @@ fun VaultScreen(
         Column(
             modifier = modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .background(MaterialTheme.colorScheme.background)
         ) {
             Row(
@@ -719,8 +761,8 @@ fun VaultScreen(
                             when {
                                 !AppSettings.verifyVaultPin(currentInput) -> err = "Current PIN is incorrect"
                                 newInput.length != 4 -> err = "New PIN must be 4 digits"
+                                !AppSettings.setVaultPin(newInput) -> err = "New PIN cannot match your Decoy PIN"
                                 else -> {
-                                    AppSettings.setVaultPin(newInput)
                                     showChangePinDialog = false
                                     Toast.makeText(context, "Vault PIN updated", Toast.LENGTH_SHORT).show()
                                 }

@@ -27,9 +27,11 @@ int main(int argc, char *argv[]) {
     Py_SetProgramName_t Py_SetProgramName = (Py_SetProgramName_t)dlsym(handle, "Py_SetProgramName");
     if (Py_SetProgramName && argc > 0 && argv[0]) {
         wchar_t wprog[512];
-        mbstowcs(wprog, argv[0], 511);
-        wprog[511] = L'\0';
-        Py_SetProgramName(wprog);
+        size_t conv = mbstowcs(wprog, argv[0], 511);
+        if (conv != (size_t)-1 && conv <= 511) {
+            wprog[conv] = L'\0';
+            Py_SetProgramName(wprog);
+        }
     }
 
     Py_BytesMain_t Py_BytesMain = (Py_BytesMain_t)dlsym(handle, "Py_BytesMain");
@@ -41,9 +43,16 @@ int main(int argc, char *argv[]) {
 
     int result;
     if (script_path && strlen(script_path) > 0) {
+        if (argc < 0 || argc > 1024) {
+            dlclose(handle);
+            return 1;
+        }
         int new_argc = argc + 1;
         char **python_argv = (char **)malloc((size_t)(new_argc + 1) * sizeof(char *));
-        if (!python_argv) return 1;
+        if (!python_argv) {
+            dlclose(handle);
+            return 1;
+        }
 
         python_argv[0] = (char *)"python";
         python_argv[1] = (char *)script_path;

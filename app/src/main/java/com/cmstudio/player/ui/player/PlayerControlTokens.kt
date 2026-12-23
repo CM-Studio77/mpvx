@@ -42,19 +42,19 @@ object PlayerControlCatalog {
         PlayerControlSpec("AUDIO_TRACK", "Audio Track & Delay", "Audio", setOf(SLOT_TOP_RIGHT, SLOT_PORTRAIT_BOTTOM)),
         PlayerControlSpec("SUBTITLES", "Subtitles & Sync", "Subs", setOf(SLOT_TOP_RIGHT, SLOT_PORTRAIT_BOTTOM)),
         PlayerControlSpec("BOOKMARKS_CHAPTERS", "Chapters", "Chap", setOf(SLOT_TOP_RIGHT, SLOT_BOTTOM_RIGHT, SLOT_PORTRAIT_BOTTOM)),
-        PlayerControlSpec("CURRENT_CHAPTER", "Current Chapter Pill", "Now Ch", setOf(SLOT_BOTTOM_LEFT, SLOT_BOTTOM_RIGHT)),
+        PlayerControlSpec("CURRENT_CHAPTER", "Current Chapter Pill", "Now Ch", setOf(SLOT_TOP_RIGHT, SLOT_BOTTOM_LEFT, SLOT_BOTTOM_RIGHT)),
         PlayerControlSpec("VIDEO_QUALITY", "Video Quality", "Qual", setOf(SLOT_TOP_RIGHT, SLOT_BOTTOM_RIGHT)),
         PlayerControlSpec("EQUALIZER", "Equalizer (5-Band)", "EQ", setOf(SLOT_TOP_RIGHT, SLOT_BOTTOM_LEFT, SLOT_PORTRAIT_BOTTOM)),
         PlayerControlSpec("TIME_NETWORK", "Clock & Battery Pill", "Clock", setOf(SLOT_TOP_RIGHT)),
         PlayerControlSpec("AMBIENT_MODE", "Ambient Aura Glow", "Aura", setOf(SLOT_TOP_RIGHT, SLOT_BOTTOM_RIGHT)),
-        PlayerControlSpec("BACKGROUND_PLAYBACK", "Background Play", "BG", setOf(SLOT_TOP_RIGHT, SLOT_BOTTOM_LEFT)),
+        PlayerControlSpec("BACKGROUND_PLAYBACK", "Background Play", "BG", setOf(SLOT_TOP_RIGHT, SLOT_BOTTOM_LEFT, SLOT_PORTRAIT_BOTTOM)),
         PlayerControlSpec("MORE_OPTIONS", "Tools Hub / Drawer", "More", setOf(SLOT_TOP_RIGHT, SLOT_BOTTOM_RIGHT, SLOT_PORTRAIT_BOTTOM)),
 
         PlayerControlSpec("LOCK_CONTROLS", "Screen Lock", "Lock", setOf(SLOT_BOTTOM_LEFT, SLOT_PORTRAIT_BOTTOM)),
         PlayerControlSpec("SCREEN_ROTATION", "Orientation Toggle", "Rotate", setOf(SLOT_BOTTOM_LEFT, SLOT_PORTRAIT_BOTTOM)),
         PlayerControlSpec("PLAYBACK_SPEED", "Playback Speed", "Speed", setOf(SLOT_BOTTOM_LEFT, SLOT_PORTRAIT_BOTTOM)),
-        PlayerControlSpec("REPEAT_MODE", "Repeat Mode", "Repeat", setOf(SLOT_BOTTOM_LEFT)),
-        PlayerControlSpec("SHUFFLE", "Queue Shuffle", "Shuffle", setOf(SLOT_BOTTOM_LEFT, SLOT_BOTTOM_RIGHT)),
+        PlayerControlSpec("REPEAT_MODE", "Repeat Mode", "Repeat", setOf(SLOT_BOTTOM_LEFT, SLOT_PORTRAIT_BOTTOM)),
+        PlayerControlSpec("SHUFFLE", "Queue Shuffle", "Shuffle", setOf(SLOT_BOTTOM_LEFT, SLOT_BOTTOM_RIGHT, SLOT_PORTRAIT_BOTTOM)),
         PlayerControlSpec("AB_LOOP", "A-B Segment Loop", "A-B", setOf(SLOT_BOTTOM_LEFT, SLOT_PORTRAIT_BOTTOM)),
         PlayerControlSpec("CUSTOM_SKIP", "Custom Skip Button", "+Skip", setOf(SLOT_BOTTOM_LEFT, SLOT_BOTTOM_RIGHT, SLOT_PORTRAIT_BOTTOM)),
         PlayerControlSpec("SLEEP_TIMER", "Sleep Timer", "Timer", setOf(SLOT_BOTTOM_LEFT, SLOT_BOTTOM_RIGHT, SLOT_PORTRAIT_BOTTOM)),
@@ -63,7 +63,7 @@ object PlayerControlCatalog {
 
         PlayerControlSpec("FRAME_NAVIGATION", "Screenshot & Frame Step", "Frame", setOf(SLOT_BOTTOM_RIGHT, SLOT_PORTRAIT_BOTTOM)),
         PlayerControlSpec("ASPECT_RATIO", "Aspect Ratio", "Aspect", setOf(SLOT_BOTTOM_RIGHT, SLOT_PORTRAIT_BOTTOM)),
-        PlayerControlSpec("VIDEO_ZOOM", "Zoom & Pan", "Zoom", setOf(SLOT_BOTTOM_RIGHT)),
+        PlayerControlSpec("VIDEO_ZOOM", "Zoom & Pan", "Zoom", setOf(SLOT_BOTTOM_RIGHT, SLOT_PORTRAIT_BOTTOM)),
         PlayerControlSpec("PICTURE_IN_PICTURE", "Picture in Picture", "PiP", setOf(SLOT_BOTTOM_RIGHT, SLOT_PORTRAIT_BOTTOM)),
         PlayerControlSpec("NONE", "Empty Spacer", "Spacer", setOf(SLOT_TOP_RIGHT, SLOT_BOTTOM_LEFT, SLOT_BOTTOM_RIGHT, SLOT_PORTRAIT_BOTTOM))
     )

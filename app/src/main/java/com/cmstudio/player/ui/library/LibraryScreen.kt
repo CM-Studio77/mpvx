@@ -317,8 +317,8 @@ fun LibraryScreen(
         }
         if (homeCompactGrid && layoutMode == "GRID") (base + 1).coerceAtMost(if (isLandscape || isTablet) 8 else 4) else base
     }
-    val activeQualityEnum = remember(mediaQualityFilter) {
-        MediaQualityFilterType.entries.firstOrNull { it.id == mediaQualityFilter } ?: MediaQualityFilterType.ALL
+    val activeQualityFilters = remember(mediaQualityFilter) {
+        SmartCollectionsAndStats.parseQualityFilters(mediaQualityFilter)
     }
     val recentPlayedById by produceState(initialValue = emptyMap<String, Long>(), allVideos, sortOption) {
         value = if (sortOption == "RECENTLY_PLAYED") {
@@ -398,7 +398,14 @@ fun LibraryScreen(
         onDispose { onFolderOpenChanged(false) }
     }
 
-    // Open File system video picker for Quick Play FAB
+    // Open File system video picker for Quick Play FAB (with GetContent fallback for tablets)
+    val fallbackOpenFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { pickedUri ->
+        if (pickedUri != null) {
+            onOpenSystemPickerFile(pickedUri)
+        }
+    }
     val openFilePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { pickedUri ->
@@ -412,10 +419,20 @@ fun LibraryScreen(
             onOpenSystemPickerFile(pickedUri)
         }
     }
+    val launchVideoPickerSafe: () -> Unit = {
+        val mimes = arrayOf("video/*", "application/x-matroska", "application/octet-stream")
+        val opened = runCatching { openFilePickerLauncher.launch(mimes) }.isSuccess
+        if (!opened) {
+            val fallbackOpened = runCatching { fallbackOpenFileLauncher.launch("video/*") }.isSuccess
+            if (!fallbackOpened) {
+                Toast.makeText(context, "No file picker available", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     // Filter + sort videos cleanly with real numeric metrics
-    val sortedVideos = remember(allVideos, sortOption, sortAscending, searchQuery, activeQuickFilter, favoriteUris, activeQualityEnum, recentPlayedById) {
-        var list = SmartCollectionsAndStats.filterByQuality(allVideos, activeQualityEnum)
+    val sortedVideos = remember(allVideos, sortOption, sortAscending, searchQuery, activeQuickFilter, favoriteUris, activeQualityFilters, recentPlayedById) {
+        var list = SmartCollectionsAndStats.filterByQualities(allVideos, activeQualityFilters)
         if (activeQuickFilter == "FAVORITES") {
             list = list.filter { it.id in favoriteUris }
         }
@@ -429,11 +446,11 @@ fun LibraryScreen(
         sortVideoList(list, sortOption, sortAscending, recentPlayedById)
     }
 
-    val sortedFolders = remember(folders, searchQuery, sortOption, sortAscending, pinnedFolderIds, activeQualityEnum, allVideos) {
-        val allowedFolderIds = if (activeQualityEnum == MediaQualityFilterType.ALL) {
+    val sortedFolders = remember(folders, searchQuery, sortOption, sortAscending, pinnedFolderIds, activeQualityFilters, allVideos) {
+        val allowedFolderIds = if (activeQualityFilters.isEmpty()) {
             null
         } else {
-            SmartCollectionsAndStats.filterByQuality(allVideos, activeQualityEnum).map { it.folderId }.toHashSet()
+            SmartCollectionsAndStats.filterByQualities(allVideos, activeQualityFilters).map { it.folderId }.toHashSet()
         }
         val base = folders.filter { f ->
             val qualityOk = allowedFolderIds == null || f.id in allowedFolderIds
@@ -557,6 +574,8 @@ fun LibraryScreen(
                 onOpenSortSheet = { showSortSheet = true },
                 onVideoClick = { clicked, folderQueue -> handleVideoCardClick(clicked, folderQueue) },
                 onVideoLongClick = { handleVideoCardLongClick(it) },
+                onVideoMoreClick = { v -> contextMenuVideo = v },
+                autoScrollToLastPlayed = autoScrollToLastPlayed,
                 onToggleVideoWatched = onToggleVideoWatched
             )
             if (inSelectionMode) {
@@ -597,19 +616,6 @@ fun LibraryScreen(
         }
 
         val listState = rememberLazyListState()
-        LaunchedEffect(selectedFolder?.id, autoScrollToLastPlayed) {
-            val activeFolder = selectedFolder
-            if (autoScrollToLastPlayed && activeFolder != null && layoutMode == "LIST") {
-                val snapshotVideos = allVideos
-                val lastIdx = withContext(Dispatchers.Default) {
-                    val folderVideos = sortVideoList(snapshotVideos.filter { it.folderId == activeFolder.id }, sortOption, sortAscending)
-                    folderVideos.indexOfFirst { it.progress > 0f && !it.isWatched }
-                }
-                if (lastIdx > 0) {
-                    runCatching { listState.scrollToItem(lastIdx) }
-                }
-            }
-        }
         var isFabVisible by remember { mutableStateOf(true) }
         LaunchedEffect(listState) {
             var prevIndex = 0
@@ -1045,12 +1051,13 @@ fun LibraryScreen(
                     }
                 }
 
-                if (activeQualityEnum != MediaQualityFilterType.ALL) {
+                if (activeQualityFilters.isNotEmpty()) {
                     item(key = "active_quality_filter_banner") {
+                        val labels = activeQualityFilters.joinToString(", ") { it.label }
                         FilterChip(
                             selected = true,
                             onClick = { AppSettings.setMediaQualityFilter(MediaQualityFilterType.ALL.id) },
-                            label = { Text("Quality: ${activeQualityEnum.label}  ✕") }
+                            label = { Text("Filters: $labels  ✕") }
                         )
                     }
                 }
@@ -1445,6 +1452,8 @@ fun LibraryScreen(
                         onOpenSortSheet = { showSortSheet = true },
                         onVideoClick = { clicked, folderQueue -> handleVideoCardClick(clicked, folderQueue) },
                         onVideoLongClick = { handleVideoCardLongClick(it) },
+                        onVideoMoreClick = { v -> contextMenuVideo = v },
+                        autoScrollToLastPlayed = autoScrollToLastPlayed,
                         onToggleVideoWatched = onToggleVideoWatched
                     )
                 }
@@ -1488,14 +1497,10 @@ fun LibraryScreen(
                         if (target != null) {
                             onVideoQueuePlay(target, sortedVideos)
                         } else {
-                            runCatching { openFilePickerLauncher.launch(arrayOf("video/*")) }
-                                .onFailure { Toast.makeText(context, "No file picker available", Toast.LENGTH_SHORT).show() }
+                            launchVideoPickerSafe()
                         }
                     },
-                    onOpenFile = {
-                        runCatching { openFilePickerLauncher.launch(arrayOf("video/*")) }
-                            .onFailure { Toast.makeText(context, "No file picker available", Toast.LENGTH_SHORT).show() }
-                    },
+                    onOpenFile = { launchVideoPickerSafe() },
                     onOpenRecents = { onNavigateTab("RECENTS") },
                     onPlayLink = { showStreamDialog = true },
                     onOpenNetwork = { onNavigateTab("NETWORK") },
@@ -1649,8 +1654,8 @@ fun LibraryScreen(
     TorrentFilesSheet(
         targetLink = pendingTorrentLink,
         onDismiss = { pendingTorrentLink = null },
-        onPlayFile = { streamUrl, title, artworkUrl, headers ->
-            onPlayResolvedStream(streamUrl, title, artworkUrl, headers)
+        onPlayFile = { streamUrl, title, _, headers ->
+            onPlayResolvedStream(streamUrl, title, null, headers)
         }
     )
 
@@ -1971,15 +1976,20 @@ fun LibraryScreen(
 private fun shareVideoUris(context: android.content.Context, videos: List<MediaVideoItem>) {
     if (videos.isEmpty()) return
     val authority = "${context.packageName}.fileprovider"
-    val shareableUris = videos.map { item ->
+    val shareableUris = videos.mapNotNull { item ->
         val uri = item.uri
         if ("file".equals(uri.scheme, ignoreCase = true) && !uri.path.isNullOrBlank()) {
+            // Never fall back to raw file:// URI (throws FileUriExposedException on API 24+)
             runCatching {
                 FileProvider.getUriForFile(context, authority, File(uri.path!!))
-            }.getOrDefault(uri)
+            }.getOrNull()
         } else {
             uri
         }
+    }
+    if (shareableUris.isEmpty()) {
+        android.widget.Toast.makeText(context, "Unable to share selected file(s)", android.widget.Toast.LENGTH_SHORT).show()
+        return
     }
     val shareIntent = if (shareableUris.size == 1) {
         Intent(Intent.ACTION_SEND).apply {
@@ -1996,6 +2006,8 @@ private fun shareVideoUris(context: android.content.Context, videos: List<MediaV
     }
     runCatching {
         context.startActivity(Intent.createChooser(shareIntent, "Share Video"))
+    }.onFailure {
+        android.widget.Toast.makeText(context, "No app available to share video", android.widget.Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -2300,26 +2312,25 @@ private fun FolderCardItem(
                 ) {
                     val thumbCtx = LocalContext.current
                     val thumbQualityKey by AppSettings.thumbnailQuality.collectAsState()
-                    val folderThumbReq = remember(folder.latestVideoThumbnailUri, folder.totalDurationMs, showThumbnail, thumbQualityKey) {
-                        if (showThumbnail) {
-                            buildVideoThumbnailRequest(thumbCtx, folder.latestVideoThumbnailUri, folder.totalDurationMs)
-                        } else null
+                    val collageRequests = remember(folder.collageThumbnailUris, folder.collageDurationsMs, folder.latestVideoThumbnailUri, folder.totalDurationMs, showThumbnail, thumbQualityKey) {
+                        if (!showThumbnail) emptyList()
+                        else {
+                            val uris = folder.collageThumbnailUris.ifEmpty { listOfNotNull(folder.latestVideoThumbnailUri) }
+                            uris.take(4).mapIndexed { idx, uri ->
+                                buildVideoThumbnailRequest(
+                                    thumbCtx,
+                                    uri,
+                                    folder.collageDurationsMs.getOrNull(idx) ?: folder.totalDurationMs
+                                )
+                            }.filterNotNull()
+                        }
                     }
-                    if (folderThumbReq != null) {
-                        AsyncImage(
-                            model = folderThumbReq,
-                            contentDescription = folder.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Folder,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(48.dp)
-                        )
-                    }
+                    FolderCollageThumbnailBox(
+                        requests = collageRequests,
+                        folderName = folder.name,
+                        fallbackIconSize = 48.dp,
+                        modifier = Modifier.fillMaxSize()
+                    )
 
                     if (isPinned) {
                         Surface(
@@ -2471,6 +2482,87 @@ private fun FolderCardItem(
     }
 }
 
+@Composable
+private fun FolderCollageThumbnailBox(
+    requests: List<coil.request.ImageRequest>,
+    folderName: String,
+    fallbackIconSize: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Icon(
+            imageVector = Icons.Rounded.Folder,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.72f),
+            modifier = Modifier.size(fallbackIconSize)
+        )
+        when {
+            requests.isEmpty() -> Unit
+            requests.size < 4 -> {
+                AsyncImage(
+                    model = requests.first(),
+                    contentDescription = folderName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            else -> {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(1.5.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+                    ) {
+                        AsyncImage(
+                            model = requests[0],
+                            contentDescription = folderName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                        AsyncImage(
+                            model = requests[1],
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+                    ) {
+                        AsyncImage(
+                            model = requests[2],
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                        AsyncImage(
+                            model = requests[3],
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FolderGridCardItem(
@@ -2522,26 +2614,25 @@ private fun FolderGridCardItem(
                 ) {
                     val thumbCtx = LocalContext.current
                     val thumbQualityKey by AppSettings.thumbnailQuality.collectAsState()
-                    val folderThumbReq = remember(folder.latestVideoThumbnailUri, folder.totalDurationMs, showThumbnail, thumbQualityKey) {
-                        if (showThumbnail) {
-                            buildVideoThumbnailRequest(thumbCtx, folder.latestVideoThumbnailUri, folder.totalDurationMs)
-                        } else null
+                    val collageRequests = remember(folder.collageThumbnailUris, folder.collageDurationsMs, folder.latestVideoThumbnailUri, folder.totalDurationMs, showThumbnail, thumbQualityKey) {
+                        if (!showThumbnail) emptyList()
+                        else {
+                            val uris = folder.collageThumbnailUris.ifEmpty { listOfNotNull(folder.latestVideoThumbnailUri) }
+                            uris.take(4).mapIndexed { idx, uri ->
+                                buildVideoThumbnailRequest(
+                                    thumbCtx,
+                                    uri,
+                                    folder.collageDurationsMs.getOrNull(idx) ?: folder.totalDurationMs
+                                )
+                            }.filterNotNull()
+                        }
                     }
-                    if (folderThumbReq != null) {
-                        AsyncImage(
-                            model = folderThumbReq,
-                            contentDescription = folder.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Folder,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(48.dp)
-                        )
-                    }
+                    FolderCollageThumbnailBox(
+                        requests = collageRequests,
+                        folderName = folder.name,
+                        fallbackIconSize = 48.dp,
+                        modifier = Modifier.fillMaxSize()
+                    )
 
                     if (isPinned) {
                         Surface(
@@ -3057,11 +3148,22 @@ private fun FolderVideosDetailView(
     onOpenSortSheet: () -> Unit,
     onVideoClick: (MediaVideoItem, List<MediaVideoItem>) -> Unit,
     onVideoLongClick: (MediaVideoItem) -> Unit,
+    onVideoMoreClick: (MediaVideoItem) -> Unit = onVideoLongClick,
+    autoScrollToLastPlayed: Boolean = false,
     onToggleVideoWatched: (MediaVideoItem) -> Unit
 ) {
     val folderVideos = remember(folder, allVideos, sortOption, sortAscending) {
         val strictMatches = allVideos.filter { it.folderId == folder.id }
         sortVideoList(strictMatches, sortOption, sortAscending)
+    }
+    val folderListState = rememberLazyListState()
+    LaunchedEffect(folder.id, autoScrollToLastPlayed, layoutMode, folderVideos.size) {
+        if (autoScrollToLastPlayed && layoutMode == "LIST" && folderVideos.isNotEmpty()) {
+            val lastIdx = folderVideos.indexOfFirst { it.progress > 0f && !it.isWatched }
+            if (lastIdx > 0) {
+                runCatching { folderListState.scrollToItem(lastIdx) }
+            }
+        }
     }
 
     Column(
@@ -3169,6 +3271,7 @@ private fun FolderVideosDetailView(
             }
         } else {
             LazyColumn(
+                state = folderListState,
                 contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 24.dp + bottomInset),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
@@ -3194,7 +3297,7 @@ private fun FolderVideosDetailView(
                             unlimitedLines = unlimitedLines,
                             onClick = { onVideoClick(video, folderVideos) },
                             onLongClick = { onVideoLongClick(video) },
-                            onMoreClick = { onVideoLongClick(video) }
+                            onMoreClick = { onVideoMoreClick(video) }
                         )
                     }
                 }

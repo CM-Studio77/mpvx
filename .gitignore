@@ -35,6 +35,7 @@ local.properties
 
 # Play Store assets, bundles, staged outputs, and temporary media
 /store_assets/
+/play_store_assets/
 /app/latestUniversal/
 *.aab
 video*.mp4

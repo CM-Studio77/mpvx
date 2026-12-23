@@ -15,7 +15,14 @@ data class CustomPlayerButton(
  * Serialization, safety validation, and starter templates for user-defined quick player buttons.
  */
 object CustomPlayerButtonCatalog {
-    private val blockedCommandPrefixes = setOf("run", "subprocess", "os.execute", "io.popen", "quit")
+    private val safeCommandPrefixes = setOf("no-osd", "osd-auto", "osd-bar", "osd-msg", "osd-msg-bar")
+    private val allowedCommandHeads = setOf(
+        "cycle", "cycle-values", "add", "multiply",
+        "seek", "revert-seek", "frame-step", "frame-back-step",
+        "sub-seek", "sub-step", "ab-loop",
+        "playlist-next", "playlist-prev",
+        "show-text", "show-progress", "screenshot"
+    )
 
     val starterPresets: List<CustomPlayerButton> = listOf(
         CustomPlayerButton(
@@ -43,11 +50,43 @@ object CustomPlayerButtonCatalog {
     fun parseCommandArgs(commandLine: String): List<String>? {
         val clean = commandLine.trim()
         if (clean.isEmpty() || clean.startsWith("#") || clean.startsWith("--")) return null
-        val tokens = clean.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (clean.contains('\n') || clean.contains('\r') || clean.contains(';')) return null
+        val tokens = tokenizeRespectingQuotes(clean)
         if (tokens.isEmpty()) return null
-        val cmdHead = tokens.first().lowercase()
-        if (cmdHead in blockedCommandPrefixes) return null
+        var idx = 0
+        while (idx < tokens.size && tokens[idx].lowercase(java.util.Locale.ROOT) in safeCommandPrefixes) {
+            idx++
+        }
+        val cmdHead = tokens.getOrNull(idx)?.lowercase(java.util.Locale.ROOT) ?: return null
+        if (cmdHead !in allowedCommandHeads) return null
         return tokens
+    }
+
+    private fun tokenizeRespectingQuotes(input: String): List<String> {
+        val out = mutableListOf<String>()
+        val cur = StringBuilder()
+        var quote: Char? = null
+        var escaped = false
+        for (ch in input) {
+            when {
+                escaped -> {
+                    cur.append(ch)
+                    escaped = false
+                }
+                ch == '\\' && quote != null -> escaped = true
+                quote != null && ch == quote -> quote = null
+                quote == null && (ch == '"' || ch == '\'') -> quote = ch
+                quote == null && ch.isWhitespace() -> {
+                    if (cur.isNotEmpty()) {
+                        out.add(cur.toString())
+                        cur.setLength(0)
+                    }
+                }
+                else -> cur.append(ch)
+            }
+        }
+        if (cur.isNotEmpty()) out.add(cur.toString())
+        return out
     }
 
     fun deserialize(rawJson: String?): List<CustomPlayerButton> {

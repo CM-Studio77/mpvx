@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -83,45 +84,152 @@ object OnlineSubtitleClient {
     val SUPPORTED_LANGUAGES = listOf(
         "all" to "All",
         "en" to "English",
-        "hi" to "Hindi",
-        "ta" to "Tamil",
-        "te" to "Telugu",
-        "bn" to "Bengali",
-        "ml" to "Malayalam",
-        "ur" to "Urdu",
-        "es" to "Spanish",
-        "fr" to "French",
-        "de" to "German",
-        "ja" to "Japanese",
-        "ko" to "Korean",
-        "pt" to "Portuguese",
-        "ar" to "Arabic",
-        "ru" to "Russian",
-        "zh" to "Chinese",
-        "id" to "Indonesian",
-        "it" to "Italian",
-        "tr" to "Turkish"
+        // Major Indian / South Asian languages
+        "hi" to "Hindi (हिन्दी)",
+        "bn" to "Bengali (বাংলা)",
+        "ta" to "Tamil (தமிழ்)",
+        "te" to "Telugu (తెలుగు)",
+        "mr" to "Marathi (मराठी)",
+        "gu" to "Gujarati (ગુજરાતી)",
+        "kn" to "Kannada (ಕನ್ನಡ)",
+        "ml" to "Malayalam (മലയാളം)",
+        "pa" to "Punjabi (ਪੰਜਾਬੀ)",
+        "or" to "Odia (ଓଡ଼ିଆ)",
+        "as" to "Assamese (অসমীয়া)",
+        "ur" to "Urdu (اردو)",
+        "ne" to "Nepali (नेपाली)",
+        "si" to "Sinhala (සිංහල)",
+        "sd" to "Sindhi",
+        "sa" to "Sanskrit",
+        // Major global languages
+        "es" to "Spanish (Español)",
+        "fr" to "French (Français)",
+        "de" to "German (Deutsch)",
+        "it" to "Italian (Italiano)",
+        "pt" to "Portuguese (Português)",
+        "pt-br" to "Portuguese - Brazil",
+        "ru" to "Russian (Русский)",
+        "uk" to "Ukrainian (Українська)",
+        "pl" to "Polish (Polski)",
+        "nl" to "Dutch (Nederlands)",
+        "ar" to "Arabic (العربية)",
+        "fa" to "Persian (فارسی)",
+        "he" to "Hebrew (עברית)",
+        "tr" to "Turkish (Türkçe)",
+        "ja" to "Japanese (日本語)",
+        "ko" to "Korean (한국어)",
+        "zh" to "Chinese (中文)",
+        "id" to "Indonesian (Bahasa Indonesia)",
+        "ms" to "Malay (Bahasa Melayu)",
+        "th" to "Thai (ไทย)",
+        "vi" to "Vietnamese (Tiếng Việt)",
+        "tl" to "Filipino / Tagalog",
+        "my" to "Burmese (မြန်မာ)",
+        "km" to "Khmer (ខ្មែរ)",
+        "lo" to "Lao (ລາວ)",
+        "el" to "Greek (Ελληνικά)",
+        "cs" to "Czech (Čeština)",
+        "sk" to "Slovak (Slovenčina)",
+        "hu" to "Hungarian (Magyar)",
+        "ro" to "Romanian (Română)",
+        "bg" to "Bulgarian (Български)",
+        "hr" to "Croatian (Hrvatski)",
+        "sr" to "Serbian (Српски)",
+        "sl" to "Slovenian (Slovenščina)",
+        "bs" to "Bosnian",
+        "sv" to "Swedish (Svenska)",
+        "da" to "Danish (Dansk)",
+        "no" to "Norwegian (Norsk)",
+        "fi" to "Finnish (Suomi)",
+        "is" to "Icelandic",
+        "et" to "Estonian",
+        "lv" to "Latvian",
+        "lt" to "Lithuanian",
+        "ca" to "Catalan",
+        "eu" to "Basque",
+        "gl" to "Galician",
+        "sq" to "Albanian",
+        "mk" to "Macedonian",
+        "az" to "Azerbaijani",
+        "kk" to "Kazakh",
+        "uz" to "Uzbek",
+        "ka" to "Georgian",
+        "hy" to "Armenian",
+        "sw" to "Swahili",
+        "af" to "Afrikaans",
+        "am" to "Amharic",
+        "cy" to "Welsh",
+        "ga" to "Irish"
     )
 
     val TRANSLATION_LANGUAGES = listOf(
-        "hi" to "Hindi",
         "en" to "English",
-        "ta" to "Tamil",
-        "te" to "Telugu",
-        "bn" to "Bengali",
-        "ml" to "Malayalam",
-        "mr" to "Marathi",
-        "ur" to "Urdu",
-        "es" to "Spanish",
-        "fr" to "French",
-        "de" to "German",
-        "pt" to "Portuguese",
-        "ru" to "Russian",
-        "ar" to "Arabic",
-        "ja" to "Japanese",
-        "ko" to "Korean",
-        "id" to "Indonesian",
-        "tr" to "Turkish"
+        "hi" to "Hindi (हिन्दी)",
+        "bn" to "Bengali (বাংলা)",
+        "ta" to "Tamil (தமிழ்)",
+        "te" to "Telugu (తెలుగు)",
+        "mr" to "Marathi (मराठी)",
+        "gu" to "Gujarati (ગુજરાતી)",
+        "kn" to "Kannada (ಕನ್ನಡ)",
+        "ml" to "Malayalam (മലയാളം)",
+        "pa" to "Punjabi (ਪੰਜਾਬੀ)",
+        "or" to "Odia (ଓଡ଼ିଆ)",
+        "as" to "Assamese (অসমীয়া)",
+        "ur" to "Urdu (اردو)",
+        "ne" to "Nepali (नेपाली)",
+        "si" to "Sinhala (සිංහල)",
+        "es" to "Spanish (Español)",
+        "fr" to "French (Français)",
+        "de" to "German (Deutsch)",
+        "it" to "Italian (Italiano)",
+        "pt" to "Portuguese (Português)",
+        "ru" to "Russian (Русский)",
+        "uk" to "Ukrainian (Українська)",
+        "pl" to "Polish (Polski)",
+        "nl" to "Dutch (Nederlands)",
+        "ar" to "Arabic (العربية)",
+        "fa" to "Persian (فارسی)",
+        "he" to "Hebrew (עברית)",
+        "tr" to "Turkish (Türkçe)",
+        "ja" to "Japanese (日本語)",
+        "ko" to "Korean (한국어)",
+        "zh-CN" to "Chinese Simplified (简体中文)",
+        "zh-TW" to "Chinese Traditional (繁體中文)",
+        "id" to "Indonesian (Bahasa Indonesia)",
+        "ms" to "Malay (Bahasa Melayu)",
+        "th" to "Thai (ไทย)",
+        "vi" to "Vietnamese (Tiếng Việt)",
+        "tl" to "Filipino / Tagalog",
+        "my" to "Burmese (မြန်မာ)",
+        "km" to "Khmer (ខ្មែរ)",
+        "el" to "Greek (Ελληνικά)",
+        "cs" to "Czech (Čeština)",
+        "sk" to "Slovak (Slovenčina)",
+        "hu" to "Hungarian (Magyar)",
+        "ro" to "Romanian (Română)",
+        "bg" to "Bulgarian (Български)",
+        "hr" to "Croatian (Hrvatski)",
+        "sr" to "Serbian (Српски)",
+        "sl" to "Slovenian (Slovenščina)",
+        "sv" to "Swedish (Svenska)",
+        "da" to "Danish (Dansk)",
+        "no" to "Norwegian (Norsk)",
+        "fi" to "Finnish (Suomi)",
+        "et" to "Estonian",
+        "lv" to "Latvian",
+        "lt" to "Lithuanian",
+        "ca" to "Catalan",
+        "az" to "Azerbaijani",
+        "kk" to "Kazakh",
+        "uz" to "Uzbek",
+        "ka" to "Georgian",
+        "hy" to "Armenian",
+        "sw" to "Swahili",
+        "af" to "Afrikaans",
+        "am" to "Amharic",
+        "sa" to "Sanskrit (संस्कृतम्)",
+        "sd" to "Sindhi (سنڌي)",
+        "ps" to "Pashto (پښتو)"
     )
 
     private val ISO639_TO_SHORT = mapOf(
@@ -133,6 +241,14 @@ object OnlineSubtitleClient {
         "mal" to "ml", "ml" to "ml",
         "mar" to "mr", "mr" to "mr",
         "kan" to "kn", "kn" to "kn",
+        "guj" to "gu", "gu" to "gu",
+        "pan" to "pa", "pa" to "pa",
+        "ori" to "or", "or" to "or",
+        "asm" to "as", "as" to "as",
+        "nep" to "ne", "ne" to "ne",
+        "sin" to "si", "si" to "si",
+        "snd" to "sd", "sd" to "sd",
+        "san" to "sa", "sa" to "sa",
         "urd" to "ur", "ur" to "ur",
         "spa" to "es", "es" to "es",
         "fre" to "fr", "fra" to "fr", "fr" to "fr",
@@ -141,11 +257,56 @@ object OnlineSubtitleClient {
         "kor" to "ko", "ko" to "ko",
         "por" to "pt", "pob" to "pt", "pt" to "pt",
         "ara" to "ar", "ar" to "ar",
+        "fas" to "fa", "per" to "fa", "fa" to "fa",
+        "heb" to "he", "iw" to "he", "he" to "he",
         "rus" to "ru", "ru" to "ru",
-        "chi" to "zh", "zho" to "zh", "zh" to "zh",
-        "ind" to "id", "id" to "id",
+        "ukr" to "uk", "uk" to "uk",
+        "pol" to "pl", "pl" to "pl",
+        "nld" to "nl", "dut" to "nl", "nl" to "nl",
+        "chi" to "zh", "zho" to "zh", "zhs" to "zh", "zht" to "zh", "zh" to "zh",
+        "ind" to "id", "in" to "id", "id" to "id",
+        "msa" to "ms", "may" to "ms", "ms" to "ms",
+        "tha" to "th", "th" to "th",
+        "vie" to "vi", "vi" to "vi",
+        "fil" to "tl", "tgl" to "tl", "tl" to "tl",
+        "mya" to "my", "bur" to "my", "my" to "my",
+        "khm" to "km", "km" to "km",
+        "lao" to "lo", "lo" to "lo",
         "ita" to "it", "it" to "it",
-        "tur" to "tr", "tr" to "tr"
+        "tur" to "tr", "tr" to "tr",
+        "ell" to "el", "gre" to "el", "el" to "el",
+        "ces" to "cs", "cze" to "cs", "cs" to "cs",
+        "slk" to "sk", "slo" to "sk", "sk" to "sk",
+        "hun" to "hu", "hu" to "hu",
+        "ron" to "ro", "rum" to "ro", "ro" to "ro",
+        "bul" to "bg", "bg" to "bg",
+        "hrv" to "hr", "hr" to "hr",
+        "srp" to "sr", "scc" to "sr", "sr" to "sr",
+        "slv" to "sl", "sl" to "sl",
+        "bos" to "bs", "bs" to "bs",
+        "swe" to "sv", "sv" to "sv",
+        "dan" to "da", "da" to "da",
+        "nor" to "no", "nob" to "no", "nno" to "no", "no" to "no",
+        "fin" to "fi", "fi" to "fi",
+        "isl" to "is", "ice" to "is", "is" to "is",
+        "est" to "et", "et" to "et",
+        "lav" to "lv", "lv" to "lv",
+        "lit" to "lt", "lt" to "lt",
+        "cat" to "ca", "ca" to "ca",
+        "eus" to "eu", "baq" to "eu", "eu" to "eu",
+        "glg" to "gl", "gl" to "gl",
+        "sqi" to "sq", "alb" to "sq", "sq" to "sq",
+        "mkd" to "mk", "mac" to "mk", "mk" to "mk",
+        "aze" to "az", "az" to "az",
+        "kaz" to "kk", "kk" to "kk",
+        "uzb" to "uz", "uz" to "uz",
+        "kat" to "ka", "geo" to "ka", "ka" to "ka",
+        "hye" to "hy", "arm" to "hy", "hy" to "hy",
+        "swa" to "sw", "sw" to "sw",
+        "afr" to "af", "af" to "af",
+        "amh" to "am", "am" to "am",
+        "cym" to "cy", "wel" to "cy", "cy" to "cy",
+        "gle" to "ga", "gae" to "ga", "ga" to "ga"
     )
 
     private val client by lazy {
@@ -175,7 +336,7 @@ object OnlineSubtitleClient {
 
     fun languageDisplayName(code: String): String {
         val norm = normalizeLanguageCode(code)
-        return SUPPORTED_LANGUAGES.firstOrNull { it.first == norm }?.second
+        return SUPPORTED_LANGUAGES.firstOrNull { it.first == norm }?.second?.substringBefore(" (")
             ?: Locale.forLanguageTag(norm).getDisplayLanguage(Locale.ENGLISH).ifBlank { norm.uppercase(Locale.ROOT) }
     }
 
@@ -395,6 +556,26 @@ object OnlineSubtitleClient {
         }.take(12)
     }
 
+    private const val MAX_JSON_RESPONSE_BYTES = 4 * 1024 * 1024
+
+    private fun readBoundedString(body: okhttp3.ResponseBody, maxBytes: Int = MAX_JSON_RESPONSE_BYTES): String {
+        val len = body.contentLength()
+        if (len > maxBytes) throw IllegalStateException("Subtitle response too large ($len bytes)")
+        return body.byteStream().use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) throw IllegalStateException("Subtitle response exceeded $maxBytes bytes")
+                out.write(buf, 0, n)
+            }
+            out.toString(Charsets.UTF_8.name())
+        }
+    }
+
     private fun queryCinemetaCatalog(type: String, encodedTitle: String): List<OnlineMediaMatch> {
         val url = "$CINEMETA_BASE/catalog/$type/top/search=$encodedTitle.json"
         val req = Request.Builder()
@@ -404,7 +585,7 @@ object OnlineSubtitleClient {
             .build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return emptyList()
-            return parseCinemetaJson(resp.body.string(), type)
+            return parseCinemetaJson(readBoundedString(resp.body), type)
         }
     }
 
@@ -417,7 +598,7 @@ object OnlineSubtitleClient {
             .build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return emptyList()
-            return parseWyzieCatalogJson(resp.body.string())
+            return parseWyzieCatalogJson(readBoundedString(resp.body))
         }
     }
 
@@ -506,7 +687,7 @@ object OnlineSubtitleClient {
             .build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
-            val body = resp.body.string()
+            val body = readBoundedString(resp.body)
             val all = parseOpenSubtitlesV3Json(body, "all")
             val filtered = if (requestedLang == "all") all else all.filter {
                 it.languageCode.equals(requestedLang, ignoreCase = true)
@@ -573,7 +754,7 @@ object OnlineSubtitleClient {
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
-            val body = resp.body.string()
+            val body = readBoundedString(resp.body)
             if (resp.code == 400 && body.contains("No subtitles found", ignoreCase = true)) {
                 return emptyList()
             }
@@ -605,7 +786,7 @@ object OnlineSubtitleClient {
             .build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
-            return parseSubDlJson(resp.body.string())
+            return parseSubDlJson(readBoundedString(resp.body))
         }
     }
 
@@ -805,8 +986,16 @@ object OnlineSubtitleClient {
         targetDir: File
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            val rawUrl = item.downloadUrl.trim()
+            val parsedUrl = rawUrl.toHttpUrlOrNull()
+                ?: error("Invalid subtitle download URL")
+            val isLoopbackHttp = parsedUrl.scheme == "http" &&
+                parsedUrl.host in setOf("127.0.0.1", "localhost", "::1")
+            require(parsedUrl.scheme == "https" || isLoopbackHttp) {
+                "Only HTTPS subtitle downloads are permitted"
+            }
             val req = Request.Builder()
-                .url(item.downloadUrl)
+                .url(parsedUrl)
                 .header("User-Agent", "MPVX Player/2.0")
                 .get()
                 .build()
@@ -826,9 +1015,20 @@ object OnlineSubtitleClient {
                     .replace(Regex("""[^A-Za-z0-9._-]"""), "_")
                     .take(48)
                     .ifBlank { "online_sub" }
-                val outFile = File(targetDir, "${safeName}_${item.languageCode}.$resolvedExt")
-
-                outFile.writeText(decodeSubtitleBytes(subBytes), StandardCharsets.UTF_8)
+                val hashSuffix = (item.downloadUrl.hashCode() and 0xFFFF).toString(16)
+                val outFile = File(targetDir, "${safeName}_${item.languageCode}_${hashSuffix}.$resolvedExt")
+                val tmpFile = File(targetDir, ".${outFile.name}.tmp")
+                try {
+                    tmpFile.writeText(decodeSubtitleBytes(subBytes), StandardCharsets.UTF_8)
+                    if (outFile.exists()) outFile.delete()
+                    if (!tmpFile.renameTo(outFile)) {
+                        tmpFile.copyTo(outFile, overwrite = true)
+                        tmpFile.delete()
+                    }
+                } catch (t: Throwable) {
+                    runCatching { tmpFile.delete() }
+                    throw t
+                }
                 outFile
             }
         }
@@ -929,7 +1129,10 @@ object OnlineSubtitleClient {
     fun peekCachedTranslation(text: String, targetLang: String, providerTag: String = "auto"): String? {
         val clean = sanitizeSubtitleCue(text)
         if (clean.isEmpty()) return ""
-        val lang = normalizeLanguageCode(targetLang)
+        val rawTarget = targetLang.trim()
+        val lang = if (rawTarget.equals("zh-CN", ignoreCase = true)) "zh-CN"
+        else if (rawTarget.equals("zh-TW", ignoreCase = true)) "zh-TW"
+        else normalizeLanguageCode(rawTarget)
         val tag = providerTag.trim().ifEmpty { "auto" }
         val scopedKey = "$lang|$tag|$clean"
         synchronized(translationCache) {
@@ -938,6 +1141,115 @@ object OnlineSubtitleClient {
             return translationCache["$lang|$clean"]
         }
     }
+
+    private const val TRANSLATION_PROVIDER_COOLDOWN_MS = 15L * 60L * 1000L
+    private val translationProviderCooldownUntilMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    internal fun isTranslationProviderCooledDown(provider: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val until = translationProviderCooldownUntilMs[provider] ?: return false
+        if (nowMs >= until) {
+            translationProviderCooldownUntilMs.remove(provider, until)
+            return false
+        }
+        return true
+    }
+
+    internal fun tripTranslationProviderCooldown(provider: String, nowMs: Long = System.currentTimeMillis()) {
+        translationProviderCooldownUntilMs[provider] = nowMs + TRANSLATION_PROVIDER_COOLDOWN_MS
+    }
+
+    internal fun resetTranslationProviderCooldowns() {
+        translationProviderCooldownUntilMs.clear()
+    }
+
+    internal fun isLikelyHtmlOrChallenge(rawBody: String): Boolean {
+        val head = rawBody.trimStart().take(120).lowercase(Locale.US)
+        return head.startsWith("<!doctype") ||
+            head.startsWith("<html") ||
+            head.contains("sorry...") ||
+            head.contains("automated queries") ||
+            head.contains("just a moment")
+    }
+
+    internal fun detectSourceLangForMyMemory(clean: String, targetLang: String): String? {
+        val targetBase = targetLang.lowercase(Locale.US).substringBefore('-')
+        var devanagari = 0
+        var bengali = 0
+        var gurmukhi = 0
+        var gujarati = 0
+        var odia = 0
+        var tamil = 0
+        var telugu = 0
+        var kannada = 0
+        var malayalam = 0
+        var sinhala = 0
+        var thai = 0
+        var hebrew = 0
+        var greek = 0
+        var cyrillic = 0
+        var arabic = 0
+        var hangul = 0
+        var hiraganaKatakana = 0
+        var cjk = 0
+        var latin = 0
+        for (ch in clean) {
+            when (ch.code) {
+                in 0x0900..0x097F -> devanagari++
+                in 0x0980..0x09FF -> bengali++
+                in 0x0A00..0x0A7F -> gurmukhi++
+                in 0x0A80..0x0AFF -> gujarati++
+                in 0x0B00..0x0B7F -> odia++
+                in 0x0B80..0x0BFF -> tamil++
+                in 0x0C00..0x0C7F -> telugu++
+                in 0x0C80..0x0CFF -> kannada++
+                in 0x0D00..0x0D7F -> malayalam++
+                in 0x0D80..0x0DFF -> sinhala++
+                in 0x0E00..0x0E7F -> thai++
+                in 0x0590..0x05FF -> hebrew++
+                in 0x0370..0x03FF -> greek++
+                in 0x0400..0x04FF -> cyrillic++
+                in 0x0600..0x06FF -> arabic++
+                in 0xAC00..0xD7AF, in 0x1100..0x11FF -> hangul++
+                in 0x3040..0x30FF -> hiraganaKatakana++
+                in 0x4E00..0x9FFF -> cjk++
+                in 'A'.code..'Z'.code, in 'a'.code..'z'.code -> latin++
+            }
+        }
+        val detected = when {
+            devanagari >= 2 -> "hi"
+            bengali >= 2 -> "bn"
+            gurmukhi >= 2 -> "pa"
+            gujarati >= 2 -> "gu"
+            odia >= 2 -> "or"
+            tamil >= 2 -> "ta"
+            telugu >= 2 -> "te"
+            kannada >= 2 -> "kn"
+            malayalam >= 2 -> "ml"
+            sinhala >= 2 -> "si"
+            thai >= 2 -> "th"
+            hebrew >= 2 -> "he"
+            greek >= 2 -> "el"
+            hangul >= 2 -> "ko"
+            hiraganaKatakana >= 1 -> "ja"
+            cjk >= 2 -> "zh-CN"
+            arabic >= 2 -> "ar"
+            cyrillic >= 2 -> "ru"
+            latin >= 1 -> "en"
+            else -> return null
+        }
+        val detectedBase = detected.lowercase(Locale.US).substringBefore('-')
+        return if (detectedBase == targetBase) null else detected
+    }
+
+    private fun decodeBasicHtmlEntities(raw: String): String = raw
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&#x27;", "'")
+        .replace("&nbsp;", " ")
 
     suspend fun translateCueCached(text: String, targetLang: String): String =
         translateCueSmart(text = text, targetLang = targetLang).text
@@ -952,7 +1264,10 @@ object OnlineSubtitleClient {
         val clean = sanitizeSubtitleCue(text)
         if (clean.isEmpty()) return@withContext SubtitleTranslationOutcome("", succeeded = true, provider = "empty")
 
-        val lang = normalizeLanguageCode(targetLang)
+        val rawTarget = targetLang.trim()
+        val lang = if (rawTarget.equals("zh-CN", ignoreCase = true)) "zh-CN"
+        else if (rawTarget.equals("zh-TW", ignoreCase = true)) "zh-TW"
+        else normalizeLanguageCode(rawTarget)
         val cleanKey = aiApiKey.trim()
         val providerTag = if (cleanKey.isNotEmpty()) {
             "ai:${aiModel.trim().ifBlank { "default" }}"
@@ -976,36 +1291,40 @@ object OnlineSubtitleClient {
             }
         }
 
-        // 2. Primary fast keyless translation with language detection
-        val primary = translateViaGoogleGtx(clean, lang)
-        if (primary != null) {
-            synchronized(translationCache) {
-                translationCache[scopedKey] = primary.first
-                translationCache["$lang|$clean"] = primary.first
+        // 2. Primary fast keyless translation with circuit-breaker cooldown
+        if (!isTranslationProviderCooledDown("gtx")) {
+            val primary = translateViaGoogleGtx(clean, lang)
+            if (primary != null) {
+                synchronized(translationCache) {
+                    translationCache[scopedKey] = primary.first
+                    translationCache["$lang|$clean"] = primary.first
+                }
+                return@withContext SubtitleTranslationOutcome(primary.first, succeeded = true, provider = "Direct")
             }
-            return@withContext SubtitleTranslationOutcome(primary.first, succeeded = true, provider = "Direct")
         }
 
-        // 3. Resilient fallback #1: Lingva public JSON bridge
-        val lingva = translateViaLingva(clean, lang)
-        if (lingva != null) {
-            synchronized(translationCache) {
-                translationCache[scopedKey] = lingva
-                translationCache["$lang|$clean"] = lingva
-            }
-            return@withContext SubtitleTranslationOutcome(lingva, succeeded = true, provider = "Fallback-L")
-        }
-
-        // 4. Resilient fallback #2: MyMemory (when ASCII source differs from target language)
-        val detectedEn = clean.any { it in 'A'..'Z' || it in 'a'..'z' } && lang != "en"
-        if (detectedEn) {
-            val mm = translateViaMyMemory(clean, sourceLang = "en", targetLang = lang)
+        // 3. Resilient fallback #1: MyMemory JSON API (works even when GTX/Lingva are blocked)
+        val myMemorySource = detectSourceLangForMyMemory(clean, lang)
+        if (myMemorySource != null && !isTranslationProviderCooledDown("mymemory")) {
+            val mm = translateViaMyMemory(clean, sourceLang = myMemorySource, targetLang = lang)
             if (mm != null) {
                 synchronized(translationCache) {
                     translationCache[scopedKey] = mm
                     translationCache["$lang|$clean"] = mm
                 }
                 return@withContext SubtitleTranslationOutcome(mm, succeeded = true, provider = "Fallback-M")
+            }
+        }
+
+        // 4. Resilient fallback #2: Lingva public JSON bridge (with circuit-breaker cooldown)
+        if (!isTranslationProviderCooledDown("lingva")) {
+            val lingva = translateViaLingva(clean, lang)
+            if (lingva != null) {
+                synchronized(translationCache) {
+                    translationCache[scopedKey] = lingva
+                    translationCache["$lang|$clean"] = lingva
+                }
+                return@withContext SubtitleTranslationOutcome(lingva, succeeded = true, provider = "Fallback-L")
             }
         }
 
@@ -1022,9 +1341,23 @@ object OnlineSubtitleClient {
             .get()
             .build()
         translateClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@runCatching null
-            val rawBody = resp.body.string()
-            val outer = JSONArray(rawBody)
+            if (!resp.isSuccessful) {
+                if (resp.code == 403 || resp.code == 429 || resp.code >= 500) {
+                    tripTranslationProviderCooldown("gtx")
+                }
+                return@runCatching null
+            }
+            val rawBody = readBoundedString(resp.body, 512 * 1024)
+            if (isLikelyHtmlOrChallenge(rawBody)) {
+                tripTranslationProviderCooldown("gtx")
+                return@runCatching null
+            }
+            val outer = try {
+                JSONArray(rawBody)
+            } catch (_: Throwable) {
+                tripTranslationProviderCooldown("gtx")
+                return@runCatching null
+            }
             val sentences = outer.optJSONArray(0) ?: return@runCatching null
             val sb = StringBuilder()
             for (i in 0 until sentences.length()) {
@@ -1042,8 +1375,23 @@ object OnlineSubtitleClient {
         val url = "https://lingva.ml/api/v1/auto/$targetLang/$encodedPath"
         val req = Request.Builder().url(url).get().build()
         translateClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@runCatching null
-            val obj = JSONObject(resp.body.string())
+            if (!resp.isSuccessful) {
+                if (resp.code == 403 || resp.code == 429 || resp.code >= 500) {
+                    tripTranslationProviderCooldown("lingva")
+                }
+                return@runCatching null
+            }
+            val rawBody = readBoundedString(resp.body, 512 * 1024)
+            if (isLikelyHtmlOrChallenge(rawBody)) {
+                tripTranslationProviderCooldown("lingva")
+                return@runCatching null
+            }
+            val obj = try {
+                JSONObject(rawBody)
+            } catch (_: Throwable) {
+                tripTranslationProviderCooldown("lingva")
+                return@runCatching null
+            }
             obj.optString("translation").trim().takeIf { it.isNotBlank() }
         }
     }.getOrNull()
@@ -1053,11 +1401,38 @@ object OnlineSubtitleClient {
         val url = "https://api.mymemory.translated.net/get?q=$encoded&langpair=$sourceLang|$targetLang"
         val req = Request.Builder().url(url).get().build()
         translateClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@runCatching null
-            val obj = JSONObject(resp.body.string())
-            if (obj.optInt("responseStatus", 0) != 200) return@runCatching null
-            val match = obj.optJSONObject("responseData")?.optString("translatedText")?.trim().orEmpty()
-            if (match.isBlank() || match.contains("MYMEMORY WARNING", ignoreCase = true)) return@runCatching null
+            if (!resp.isSuccessful) {
+                if (resp.code == 403 || resp.code == 429 || resp.code >= 500) {
+                    tripTranslationProviderCooldown("mymemory")
+                }
+                return@runCatching null
+            }
+            val rawBody = readBoundedString(resp.body, 512 * 1024)
+            if (isLikelyHtmlOrChallenge(rawBody)) {
+                tripTranslationProviderCooldown("mymemory")
+                return@runCatching null
+            }
+            val obj = try {
+                JSONObject(rawBody)
+            } catch (_: Throwable) {
+                tripTranslationProviderCooldown("mymemory")
+                return@runCatching null
+            }
+            val status = obj.optInt("responseStatus", 0)
+            if (status == 429) {
+                tripTranslationProviderCooldown("mymemory")
+                return@runCatching null
+            }
+            if (status != 200) return@runCatching null
+            val match = decodeBasicHtmlEntities(
+                obj.optJSONObject("responseData")?.optString("translatedText")?.trim().orEmpty()
+            ).trim()
+            if (match.isBlank() || match.contains("MYMEMORY WARNING", ignoreCase = true)) {
+                if (match.contains("MYMEMORY WARNING", ignoreCase = true)) {
+                    tripTranslationProviderCooldown("mymemory")
+                }
+                return@runCatching null
+            }
             match
         }
     }.getOrNull()
@@ -1094,7 +1469,7 @@ object OnlineSubtitleClient {
             .build()
         translateClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@runCatching null
-            val json = JSONObject(resp.body.string())
+            val json = JSONObject(readBoundedString(resp.body, 512 * 1024))
             val content = json.optJSONArray("choices")
                 ?.optJSONObject(0)
                 ?.optJSONObject("message")

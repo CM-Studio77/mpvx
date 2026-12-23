@@ -124,7 +124,7 @@ object LocalClipTrimmer {
                     ?: return@withContext ClipExportResult(false, message = "Could not create clip file in Downloads/MPVX Clips.")
                 insertedMediaUri = destUri
                 val pfd = resolver.openFileDescriptor(destUri, "w")
-                    ?: return@withContext ClipExportResult(false, message = "Unable to open output clip descriptor.")
+                    ?: throw IllegalStateException("Unable to open output clip descriptor.")
                 pfd.use { fd ->
                     muxer = MediaMuxer(fd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
                     val wrote = muxTracks(extractor, muxer!!, selectedTracks, startMs, endMs) {
@@ -164,6 +164,14 @@ object LocalClipTrimmer {
                     message = "Clip saved to Downloads/MPVX Clips/$fileName"
                 )
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            insertedMediaUri?.let { uri ->
+                runCatching { appCtx.contentResolver.delete(uri, null, null) }
+            }
+            legacyOutFile?.let { file ->
+                if (file.exists()) runCatching { file.delete() }
+            }
+            throw ce
         } catch (t: Throwable) {
             if (muxerStarted) {
                 runCatching { muxer?.stop() }
@@ -184,7 +192,7 @@ object LocalClipTrimmer {
         }
     }
 
-    private fun muxTracks(
+    private suspend fun muxTracks(
         extractor: MediaExtractor,
         muxer: MediaMuxer,
         selectedTracks: List<Pair<Int, MediaFormat>>,
@@ -193,11 +201,22 @@ object LocalClipTrimmer {
         onStarted: () -> Unit
     ): Boolean {
         val indexMap = linkedMapOf<Int, Int>()
+        var bufSize = 1024 * 1024
         selectedTracks.forEach { (srcIdx, fmt) ->
             extractor.selectTrack(srcIdx)
-            val dstIdx = muxer.addTrack(fmt)
-            indexMap[srcIdx] = dstIdx
+            val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
+            val added = runCatching { muxer.addTrack(fmt) }.getOrNull()
+            if (added != null) {
+                indexMap[srcIdx] = added
+                if (fmt.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                    val hint = fmt.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
+                    if (hint > bufSize) bufSize = hint.coerceAtMost(16 * 1024 * 1024)
+                }
+            } else if (!mime.startsWith("audio/")) {
+                throw IllegalStateException("Unsupported video codec for MP4 clip: $mime")
+            }
         }
+        if (indexMap.isEmpty()) throw IllegalStateException("No MP4-compatible tracks found.")
         muxer.start()
         onStarted()
 
@@ -205,24 +224,30 @@ object LocalClipTrimmer {
         val endUs = endMs * 1000L
         extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
 
-        val bufSize = 1024 * 1024
         val buffer = ByteBuffer.allocate(bufSize)
         val info = MediaCodec.BufferInfo()
-        var firstSampleUs = -1L
+        val firstPtsByTrack = mutableMapOf<Int, Long>()
+        val lastPtsByTrack = mutableMapOf<Int, Long>()
         var wroteAny = false
 
         while (true) {
+            kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.let { job ->
+                if (!job.isActive) throw kotlinx.coroutines.CancellationException("Clip export cancelled")
+            }
             info.offset = 0
             info.size = extractor.readSampleData(buffer, 0)
             if (info.size < 0) break
             val sampleTimeUs = extractor.sampleTime
-            if (sampleTimeUs > endUs && wroteAny) break
+            if (sampleTimeUs > endUs + 500_000L && wroteAny) break
 
             val srcTrack = extractor.sampleTrackIndex
             val dstTrack = indexMap[srcTrack]
-            if (dstTrack != null) {
-                if (firstSampleUs < 0L) firstSampleUs = sampleTimeUs
-                info.presentationTimeUs = (sampleTimeUs - firstSampleUs).coerceAtLeast(0L)
+            if (dstTrack != null && sampleTimeUs <= endUs) {
+                val basePts = firstPtsByTrack.getOrPut(dstTrack) { sampleTimeUs }
+                val relPts = (sampleTimeUs - basePts).coerceAtLeast(0L)
+                val prevPts = lastPtsByTrack[dstTrack]
+                info.presentationTimeUs = if (prevPts != null && relPts <= prevPts) prevPts + 1L else relPts
+                lastPtsByTrack[dstTrack] = info.presentationTimeUs
                 info.flags = extractor.sampleFlags
                 muxer.writeSampleData(dstTrack, buffer, info)
                 wroteAny = true

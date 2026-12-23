@@ -56,9 +56,16 @@ public final class TrackNames {
         }
         append(line, codec(format));
         if (format.sampleRate > 0) {
-            // the decimal mark of the app's language: 44,1 kHz in Turkish
-            append(line, String.format(Locale.getDefault(), "%.1f %s", Math.round(format.sampleRate / 100f) / 10f,
-                    context.getString(R.string.unit_kilohertz)));
+            // Keep localized decimal mark (e.g. 44,1 kHz in Turkish) while guarding Android 8.1 Formatter NPEs
+            final float khz = Math.round(format.sampleRate / 100f) / 10f;
+            final String unit = context.getString(R.string.unit_kilohertz);
+            String formatted;
+            try {
+                formatted = String.format(Locale.getDefault(), "%.1f %s", khz, unit);
+            } catch (Throwable ignored) {
+                formatted = String.format(Locale.US, "%.1f %s", khz, unit);
+            }
+            append(line, formatted);
         }
         if (format.bitrate != Format.NO_VALUE && format.bitrate > 0) {
             append(line, (format.bitrate / 1000) + " " + context.getString(R.string.unit_kilobits_per_second));

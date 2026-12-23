@@ -255,6 +255,7 @@ internal fun VideoPlayerClassicHud(
         label = "classicForwardScale"
     )
 
+    Box(modifier = Modifier.fillMaxSize()) {
     AnimatedVisibility(
         visible = controlsVisible,
         enter = fadeIn(),
@@ -424,6 +425,7 @@ internal fun VideoPlayerClassicHud(
                         }
                     }
 
+                    val bgPlayEnabledTop by AppSettings.backgroundPlayback.collectAsState()
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(if (isCompactWidth) 5.dp else 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -453,7 +455,7 @@ internal fun VideoPlayerClassicHud(
                                 isFlippedVertical = isFlippedVertical,
                                 isShuffleEnabled = isShuffleEnabled,
                                 ambientEnabled = ambientEnabled,
-                                bgPlaybackEnabled = AppSettings.backgroundPlayback.collectAsState().value,
+                                bgPlaybackEnabled = bgPlayEnabledTop,
                                 customSkipSec = customSkipSec,
                                 sleepTimerRemainingMs = sleepTimerRemainingMs,
                                 chapters = chapters,
@@ -809,15 +811,19 @@ internal fun VideoPlayerClassicHud(
                         currentPositionMs
                     }
 
-                    val wavePhase by rememberInfiniteTransition(label = "wavySeekbar").animateFloat(
-                        initialValue = 0f,
-                        targetValue = (2f * PI).toFloat(),
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(durationMillis = 1400, easing = LinearEasing),
-                            repeatMode = RepeatMode.Restart
-                        ),
-                        label = "wavePhase"
-                    )
+                    val isWavyStyle = seekbarStyle.equals("WAVY", ignoreCase = true) || seekbarStyle.equals("SQUIGGLE", ignoreCase = true)
+                    val wavePhase = if (isWavyStyle && isPlaying) {
+                        val wp by rememberInfiniteTransition(label = "wavySeekbar").animateFloat(
+                            initialValue = 0f,
+                            targetValue = (2f * PI).toFloat(),
+                            animationSpec = infiniteRepeatable(
+                                animation = tween(durationMillis = 1400, easing = LinearEasing),
+                                repeatMode = RepeatMode.Restart
+                            ),
+                            label = "wavePhase"
+                        )
+                        wp
+                    } else 0f
 
                     SeekThumbnailPreviewBubble(
                         mediaUri = mediaUri,
@@ -1179,9 +1185,11 @@ internal fun VideoPlayerClassicHud(
                         .padding(bottom = 32.dp)
                 )
             }
+        }
+    }
 
-            // Auto-skip trigger for active intro / outro segment
-            LaunchedEffect(activeIntroOutroSegment, autoSkipIntro, autoSkipOutro, autoSkipSponsor) {
+    // Auto-skip trigger and Skip Pill stay mounted outside AnimatedVisibility so they work even when controls auto-hide
+    LaunchedEffect(activeIntroOutroSegment, autoSkipIntro, autoSkipOutro, autoSkipSponsor) {
                 val seg = activeIntroOutroSegment ?: return@LaunchedEffect
                 val shouldAuto = when (seg.kind) {
                     IntroSegmentKind.INTRO, IntroSegmentKind.RECAP -> autoSkipIntro
@@ -1269,7 +1277,6 @@ internal fun VideoPlayerClassicHud(
                     )
                 }
             }
-        }
     }
 }
 

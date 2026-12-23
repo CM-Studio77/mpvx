@@ -20,6 +20,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -90,6 +92,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.cmstudio.player.diagnostics.AppStabilitySnapshot
 import com.cmstudio.player.diagnostics.PlaybackDiagnosticEntry
 import com.cmstudio.player.diagnostics.PlaybackDiagnosticsLog
 import com.cmstudio.player.engine.MpvEngineController
@@ -109,6 +112,7 @@ private enum class DumpLogSourceFilter(val label: String) {
     PROCESS_LOGCAT("System Logcat")
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DumpLogsDetailScreen(
     onBack: () -> Unit
@@ -129,6 +133,7 @@ internal fun DumpLogsDetailScreen(
     var refreshNonce by remember { mutableIntStateOf(0) }
     var menuExpanded by remember { mutableStateOf(false) }
     var includeLogcatEntries by remember { mutableStateOf<List<PlaybackDiagnosticEntry>>(emptyList()) }
+    var stabilitySnapshot by remember { mutableStateOf<AppStabilitySnapshot?>(null) }
     var lastCrashReport by remember { mutableStateOf<String?>(null) }
     var expandCrashReport by remember { mutableStateOf(false) }
     var pendingSaveText by remember { mutableStateOf<String?>(null) }
@@ -157,17 +162,21 @@ internal fun DumpLogsDetailScreen(
     }
 
     LaunchedEffect(refreshNonce, verboseLogging) {
-        val (crashText, logcatParsed) = withContext(Dispatchers.IO) {
+        val (crashText, logcatParsed, stability) = withContext(Dispatchers.IO) {
             val appCtx = context.applicationContext
-            val crash = PlaybackDiagnosticsLog.readLastCrashReport(appCtx)
+            val crash = PlaybackDiagnosticsLog.readLastCrashReport(appCtx)?.let {
+                PlaybackDiagnosticsLog.redactSensitiveInfo(it)
+            }
             val rawLogcat = DeepSettingsSearchIndex.collectOwnProcessLogs(
                 maxLines = if (verboseLogging) 500 else 180,
                 includeVerbose = verboseLogging
             )
-            crash to PlaybackDiagnosticsLog.parseProcessLogLines(rawLogcat).asReversed()
+            val snap = PlaybackDiagnosticsLog.collectAppStabilitySnapshot(appCtx)
+            Triple(crash, PlaybackDiagnosticsLog.parseProcessLogLines(rawLogcat).asReversed(), snap)
         }
         lastCrashReport = crashText
         includeLogcatEntries = logcatParsed
+        stabilitySnapshot = stability
     }
 
     LaunchedEffect(liveRingEntries, isPaused) {
@@ -204,18 +213,29 @@ internal fun DumpLogsDetailScreen(
         }
     }
 
-    fun formatVisibleDumpText(includeHeader: Boolean = true): String {
+    fun formatVisibleDumpText(
+        appContext: Context,
+        entriesSnapshot: List<PlaybackDiagnosticEntry>,
+        sourceLabel: String,
+        verboseFlag: Boolean,
+        crashSnapshot: String?,
+        stabilitySnap: AppStabilitySnapshot?,
+        includeHeader: Boolean = true
+    ): String {
         val fmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
         return PlaybackDiagnosticsLog.redactSensitiveInfo(buildString {
             if (includeHeader) {
-                appendLine("MPVX Player Filtered Dump Logs (${filteredEntries.size} lines)")
-                appendLine("Source: ${sourceFilter.label} | Verbose: $verboseLogging")
-                runCatching { DeepSettingsSearchIndex.collectSystemStats(context.applicationContext).formatReport() }
+                appendLine("MPVX Player Filtered Dump Logs (${entriesSnapshot.size} lines)")
+                appendLine("Source: $sourceLabel | Verbose: $verboseFlag")
+                if (stabilitySnap != null) {
+                    appendLine("Stability: Crashes=${stabilitySnap.javaCrashCount} Native=${stabilitySnap.nativeCrashCount} ANRs=${stabilitySnap.anrCount} OOMs=${stabilitySnap.lowMemCount} Errors=${stabilitySnap.sessionErrorCount} Warnings=${stabilitySnap.sessionWarnCount}")
+                }
+                runCatching { DeepSettingsSearchIndex.collectSystemStats(appContext).formatReport() }
                     .getOrNull()?.let {
                         appendLine()
                         appendLine(it)
                     }
-                lastCrashReport?.takeIf { it.isNotBlank() }?.let { crash ->
+                crashSnapshot?.takeIf { it.isNotBlank() }?.let { crash ->
                     appendLine()
                     appendLine("Last Uncaught Crash")
                     appendLine("-------------------")
@@ -225,7 +245,7 @@ internal fun DumpLogsDetailScreen(
                 appendLine("Entries (Newest First)")
                 appendLine("----------------------")
             }
-            filteredEntries.forEach { e ->
+            entriesSnapshot.forEach { e ->
                 appendLine("[${fmt.format(Date(e.timestampMs))}] ${e.level} [${e.engine}/${e.category}] ${e.message}")
             }
         })
@@ -233,16 +253,32 @@ internal fun DumpLogsDetailScreen(
 
     fun triggerShareDump(fullSystemDump: Boolean) {
         if (isBusyExport) return
+        val appCtx = context.applicationContext
+        val entriesSnap = filteredEntries.toList()
+        val srcLabel = sourceFilter.label
+        val verboseFlag = verboseLogging
+        val crashSnap = lastCrashReport
+        val stabilitySnap = stabilitySnapshot
         isBusyExport = true
         scope.launch {
             val exported = withContext(Dispatchers.IO) {
                 runCatching {
                     if (fullSystemDump) {
-                        PlaybackDiagnosticsLog.exportDumpFile(context)
+                        PlaybackDiagnosticsLog.exportDumpFile(appCtx)
                     } else {
-                        val dir = File(context.applicationContext.cacheDir, "logs").apply { mkdirs() }
+                        val dir = File(appCtx.cacheDir, "logs").apply { mkdirs() }
                         val file = File(dir, PlaybackDiagnosticsLog.buildDumpFileName())
-                        file.writeText(formatVisibleDumpText(includeHeader = true))
+                        file.writeText(
+                            formatVisibleDumpText(
+                                appContext = appCtx,
+                                entriesSnapshot = entriesSnap,
+                                sourceLabel = srcLabel,
+                                verboseFlag = verboseFlag,
+                                crashSnapshot = crashSnap,
+                                stabilitySnap = stabilitySnap,
+                                includeHeader = true
+                            )
+                        )
                         file
                     }
                 }.getOrNull()
@@ -295,7 +331,10 @@ internal fun DumpLogsDetailScreen(
                         contentDescription = if (isPaused) "Resume live logs" else "Pause live logs"
                     )
                 }
-                IconButton(onClick = { refreshNonce++ }) {
+                IconButton(onClick = {
+                    clearedAfterMs = 0L
+                    refreshNonce++
+                }) {
                     Icon(Icons.Rounded.Refresh, contentDescription = "Refresh logs")
                 }
                 Box {
@@ -326,12 +365,17 @@ internal fun DumpLogsDetailScreen(
                         DropdownMenuItem(
                             text = { Text("Save As .txt (Choose folder)") },
                             leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                            enabled = !isBusyExport,
                             onClick = {
                                 menuExpanded = false
+                                if (isBusyExport) return@DropdownMenuItem
+                                isBusyExport = true
+                                val appCtx = context.applicationContext
                                 scope.launch {
                                     val dump = withContext(Dispatchers.IO) {
-                                        PlaybackDiagnosticsLog.buildFullDiagnosticDump(context)
+                                        PlaybackDiagnosticsLog.buildFullDiagnosticDump(appCtx)
                                     }
+                                    isBusyExport = false
                                     pendingSaveText = dump
                                     saveDocumentLauncher.launch(PlaybackDiagnosticsLog.buildDumpFileName())
                                 }
@@ -340,15 +384,20 @@ internal fun DumpLogsDetailScreen(
                         DropdownMenuItem(
                             text = { Text("Save to Downloads folder") },
                             leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+                            enabled = !isBusyExport,
                             onClick = {
                                 menuExpanded = false
+                                if (isBusyExport) return@DropdownMenuItem
+                                isBusyExport = true
+                                val appCtx = context.applicationContext
                                 scope.launch {
                                     val saved = withContext(Dispatchers.IO) {
                                         saveDiagnosticDumpToDownloads(
-                                            context,
-                                            PlaybackDiagnosticsLog.buildFullDiagnosticDump(context)
+                                            appCtx,
+                                            PlaybackDiagnosticsLog.buildFullDiagnosticDump(appCtx)
                                         )
                                     }
+                                    isBusyExport = false
                                     Toast.makeText(
                                         context,
                                         if (saved) "Saved mpvx_logs.txt to Downloads" else "Could not save to Downloads",
@@ -360,15 +409,32 @@ internal fun DumpLogsDetailScreen(
                         DropdownMenuItem(
                             text = { Text("Copy full dump to clipboard") },
                             leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
+                            enabled = !isBusyExport,
                             onClick = {
                                 menuExpanded = false
+                                if (isBusyExport) return@DropdownMenuItem
+                                isBusyExport = true
+                                val appCtx = context.applicationContext
                                 scope.launch {
                                     val dump = withContext(Dispatchers.IO) {
-                                        PlaybackDiagnosticsLog.buildFullDiagnosticDump(context)
+                                        PlaybackDiagnosticsLog.buildFullDiagnosticDump(appCtx)
                                     }
+                                    isBusyExport = false
+                                    val safeDump = if (dump.length > 200_000) {
+                                        "...(truncated to last 200 KB — use Save .txt for full dump)\n" + dump.takeLast(200_000)
+                                    } else dump
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    cm?.setPrimaryClip(ClipData.newPlainText("MPVX Full Dump", dump))
-                                    Toast.makeText(context, "Full diagnostic dump copied", Toast.LENGTH_SHORT).show()
+                                    val ok = runCatching {
+                                        cm?.setPrimaryClip(ClipData.newPlainText("MPVX Full Dump", safeDump))
+                                    }.isSuccess
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) {
+                                            if (dump.length > 200_000) "Copied latest 200 KB (use Save .txt for full dump)"
+                                            else "Full diagnostic dump copied"
+                                        } else "Copy failed — use Save .txt instead",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             }
                         )
@@ -430,6 +496,65 @@ internal fun DumpLogsDetailScreen(
                                 MpvEngineController.setVerboseLogging(next)
                             }
                         )
+                    }
+                }
+
+                // On-device Stability Summary (Crashes, Native, ANRs, OOMs, Session counts)
+                stabilitySnapshot?.let { snap ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "On-Device Stability (Private — secrets & emails redacted)",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(
+                                    "Crashes" to snap.javaCrashCount,
+                                    "Native" to snap.nativeCrashCount,
+                                    "ANRs" to snap.anrCount,
+                                    "OOMs" to snap.lowMemCount,
+                                    "Errors" to snap.sessionErrorCount,
+                                    "Warnings" to snap.sessionWarnCount
+                                ).forEach { (lbl, count) ->
+                                    val alert = count > 0 && lbl != "Warnings"
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (alert) MaterialTheme.colorScheme.errorContainer
+                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                    ) {
+                                        Text(
+                                            text = "$lbl: $count",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (alert) MaterialTheme.colorScheme.onErrorContainer
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            snap.latestExitSummary?.let { summary ->
+                                Text(
+                                    text = "Latest OS Exit: $summary",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -616,14 +741,19 @@ internal fun DumpLogsDetailScreen(
                     }
                     OutlinedButton(
                         onClick = {
+                            if (isBusyExport) return@OutlinedButton
+                            isBusyExport = true
+                            val appCtx = context.applicationContext
                             scope.launch {
                                 val dump = withContext(Dispatchers.IO) {
-                                    PlaybackDiagnosticsLog.buildFullDiagnosticDump(context)
+                                    PlaybackDiagnosticsLog.buildFullDiagnosticDump(appCtx)
                                 }
+                                isBusyExport = false
                                 pendingSaveText = dump
                                 saveDocumentLauncher.launch(PlaybackDiagnosticsLog.buildDumpFileName())
                             }
                         },
+                        enabled = !isBusyExport,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp)
                     ) {
@@ -633,16 +763,49 @@ internal fun DumpLogsDetailScreen(
                     }
                     OutlinedButton(
                         onClick = {
+                            if (isBusyExport) return@OutlinedButton
+                            isBusyExport = true
+                            val appCtx = context.applicationContext
+                            val entriesSnap = filteredEntries.toList()
+                            val srcLabel = sourceFilter.label
+                            val verboseFlag = verboseLogging
+                            val crashSnap = lastCrashReport
+                            val stabilitySnap = stabilitySnapshot
                             scope.launch {
                                 val text = withContext(Dispatchers.IO) {
-                                    if (filteredEntries.isNotEmpty()) formatVisibleDumpText(includeHeader = true)
-                                    else PlaybackDiagnosticsLog.buildFullDiagnosticDump(context)
+                                    if (entriesSnap.isNotEmpty()) {
+                                        formatVisibleDumpText(
+                                            appContext = appCtx,
+                                            entriesSnapshot = entriesSnap,
+                                            sourceLabel = srcLabel,
+                                            verboseFlag = verboseFlag,
+                                            crashSnapshot = crashSnap,
+                                            stabilitySnap = stabilitySnap,
+                                            includeHeader = true
+                                        )
+                                    } else {
+                                        PlaybackDiagnosticsLog.buildFullDiagnosticDump(appCtx)
+                                    }
                                 }
+                                isBusyExport = false
+                                val safeText = if (text.length > 200_000) {
+                                    "...(truncated to last 200 KB — use Save .txt for full dump)\n" + text.takeLast(200_000)
+                                } else text
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("MPVX Dump Logs", text))
-                                Toast.makeText(context, "Dump logs copied", Toast.LENGTH_SHORT).show()
+                                val ok = runCatching {
+                                    cm?.setPrimaryClip(ClipData.newPlainText("MPVX Dump Logs", safeText))
+                                }.isSuccess
+                                Toast.makeText(
+                                    context,
+                                    if (ok) {
+                                        if (text.length > 200_000) "Copied latest 200 KB (use Save .txt for full dump)"
+                                        else "Dump logs copied"
+                                    } else "Copy failed — use Save .txt instead",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         },
+                        enabled = !isBusyExport,
                         modifier = Modifier.weight(0.95f),
                         shape = RoundedCornerShape(12.dp)
                     ) {

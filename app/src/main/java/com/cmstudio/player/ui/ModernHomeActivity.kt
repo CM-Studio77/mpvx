@@ -45,8 +45,10 @@ class ModernHomeActivity : ComponentActivity() {
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        val granted = permissions.entries.any { it.value }
-        if (granted) {
+        val mediaGranted = permissions.entries.any { (perm, granted) ->
+            granted && perm != Manifest.permission.POST_NOTIFICATIONS
+        }
+        if (mediaGranted) {
             viewModel.loadMedia()
         }
     }
@@ -62,6 +64,7 @@ class ModernHomeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lastResumeRefreshMs = android.os.SystemClock.elapsedRealtime()
         AppSettings.init(this)
         val initialDark = when (AppSettings.darkMode.value.uppercase()) {
             "DARK" -> true
@@ -254,6 +257,9 @@ class ModernHomeActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.action == "com.cmstudio.player.action.SHORTCUT_VIDEOS") {
+            requestedNavTab = "HOME"
+        }
         if (intent?.getBooleanExtra(com.cmstudio.player.download.StreamDownloadService.EXTRA_OPEN_DOWNLOADS, false) == true) {
             openDownloadsRequested = true
         }
@@ -267,14 +273,22 @@ class ModernHomeActivity : ComponentActivity() {
         val sharedText = if (intent?.action == Intent.ACTION_SEND) {
             intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.isNotBlank() }
         } else null
-        @Suppress("DEPRECATION")
         val streamExtraUri = if (intent?.action == Intent.ACTION_SEND) {
-            intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
         } else null
         val incomingUri = intent?.data
             ?: streamExtraUri
             ?: intent?.getStringExtra("video_uri")?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
-            ?: sharedText?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            ?: extractSharedDeepLinkToken(sharedText)?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        if (incomingUri != null && isPrivateAppFilePath(incomingUri.toString(), applicationInfo.dataDir)) {
+            Toast.makeText(this, "Blocked access to private app file URI", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (incomingUri != null && incomingUri.scheme.equals("mpvx", ignoreCase = true) &&
             incomingUri.host.equals("syncplay", ignoreCase = true)
         ) {
@@ -296,7 +310,7 @@ class ModernHomeActivity : ComponentActivity() {
             incomingTorrentLink = com.cmstudio.player.ui.servers.TorrentMagnetParser.normalizeSource(uriString) ?: uriString
             return
         }
-        if (incomingUri != null && (intent?.action == Intent.ACTION_VIEW || intent?.hasExtra("video_uri") == true)) {
+        if (incomingUri != null && (intent?.action == Intent.ACTION_VIEW || intent?.action == Intent.ACTION_SEND || intent?.hasExtra("video_uri") == true)) {
             val resolvedTitle = intent.getStringExtra("video_title")?.takeIf { it.isNotBlank() }
                 ?: intent.getStringExtra("title")?.takeIf { it.isNotBlank() }
                 ?: intent.getStringExtra("name")?.takeIf { it.isNotBlank() }
@@ -384,24 +398,33 @@ class ModernHomeActivity : ComponentActivity() {
         if (uris.isEmpty()) return
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val contentUris = uris.filter { it.scheme == "content" }
+                val mediaStoreUris = uris.filter { it.scheme == "content" && it.authority == MediaStore.AUTHORITY }
+                val safUris = uris.filter { it.scheme == "content" && it.authority != MediaStore.AUTHORITY }
                 val fileUris = uris.filter { it.scheme == "file" && !it.path.isNullOrBlank() }
-                if (contentUris.isNotEmpty()) {
-                    val pendingIntent = MediaStore.createDeleteRequest(contentResolver, contentUris)
+                if (mediaStoreUris.isNotEmpty()) {
+                    val pendingIntent = MediaStore.createDeleteRequest(contentResolver, mediaStoreUris)
                     deleteMediaLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
                 }
+                var nonMsDeleted = 0
+                safUris.forEach { u ->
+                    val ok = runCatching {
+                        android.provider.DocumentsContract.deleteDocument(contentResolver, u)
+                    }.getOrDefault(false)
+                    if (ok) nonMsDeleted++
+                }
                 if (fileUris.isNotEmpty()) {
-                    var fileDeleted = 0
                     fileUris.forEach { u ->
                         val f = java.io.File(u.path!!)
-                        if (runCatching { f.delete() }.getOrDefault(false)) fileDeleted++
+                        if (runCatching { f.delete() }.getOrDefault(false)) nonMsDeleted++
                     }
-                    if (fileDeleted > 0) {
-                        Toast.makeText(this, "Deleted $fileDeleted $noun", Toast.LENGTH_SHORT).show()
-                        viewModel.loadMedia()
-                    } else if (contentUris.isEmpty()) {
-                        Toast.makeText(this, "Delete restricted for direct file paths on Android 11+", Toast.LENGTH_SHORT).show()
-                    }
+                }
+                if (nonMsDeleted > 0) {
+                    Toast.makeText(this, "Deleted $nonMsDeleted $noun", Toast.LENGTH_SHORT).show()
+                    viewModel.loadMedia()
+                } else if (mediaStoreUris.isEmpty() && fileUris.isNotEmpty()) {
+                    Toast.makeText(this, "Delete restricted for direct file paths on Android 11+", Toast.LENGTH_SHORT).show()
+                } else if (mediaStoreUris.isEmpty() && safUris.isNotEmpty()) {
+                    Toast.makeText(this, "Could not delete selected document(s)", Toast.LENGTH_SHORT).show()
                 }
                 return
             }
@@ -439,6 +462,12 @@ class ModernHomeActivity : ComponentActivity() {
             }
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 permissions.add(Manifest.permission.READ_MEDIA_AUDIO)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) != PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED
+            ) {
+                permissions.add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
             }
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 permissions.add(Manifest.permission.POST_NOTIFICATIONS)
@@ -479,4 +508,34 @@ class ModernHomeActivity : ComponentActivity() {
         }
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(windowBgColor))
     }
+}
+
+private val SHARED_DEEP_LINK_REGEX = Regex(
+    """(magnet:\?[^\s"'<>]+|\b(?:https?|rtsp|rtmp|torrent|mpvx)://[^\s"'<>]+)""",
+    RegexOption.IGNORE_CASE
+)
+
+internal fun extractSharedDeepLinkToken(rawText: String?): String? {
+    val clean = rawText?.trim().orEmpty()
+    if (clean.isEmpty()) return null
+    val matched = SHARED_DEEP_LINK_REGEX.find(clean)?.value ?: return null
+    return matched.trimEnd('.', ',', ';', ')', ']')
+}
+
+internal fun isPrivateAppFilePath(rawUri: String?, runtimeDataDir: String?): Boolean {
+    val trimmed = rawUri?.trim().orEmpty()
+    if (!trimmed.startsWith("file://", ignoreCase = true) && !trimmed.startsWith("/")) return false
+    val rawPath = trimmed.removePrefix("file://").removePrefix("FILE://")
+        .substringBefore('?').substringBefore('#')
+    val decoded = runCatching {
+        java.net.URLDecoder.decode(rawPath.replace("+", "%2B"), "UTF-8")
+    }.getOrDefault(rawPath)
+    val canonical = runCatching { java.io.File(decoded).canonicalPath }.getOrDefault(decoded)
+    val lower = canonical.replace('\\', '/').lowercase(java.util.Locale.ROOT)
+        .replace(Regex("""^[a-z]:"""), "")
+    val lowerRuntime = runtimeDataDir?.replace('\\', '/')?.trimEnd('/')?.lowercase(java.util.Locale.ROOT)
+        ?.replace(Regex("""^[a-z]:"""), "").orEmpty()
+    return (lowerRuntime.isNotEmpty() && (lower == lowerRuntime || lower.startsWith("$lowerRuntime/"))) ||
+        Regex("""^/data/data/com\.cmstudio\.player(?:\.debug)?(?:/|$)""").containsMatchIn(lower) ||
+        Regex("""^/data/user/\d+/com\.cmstudio\.player(?:\.debug)?(?:/|$)""").containsMatchIn(lower)
 }

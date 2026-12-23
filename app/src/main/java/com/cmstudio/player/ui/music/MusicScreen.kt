@@ -172,14 +172,19 @@ fun MusicScreen(
 
     LaunchedEffect(Unit) {
         AudioPlayerManager.init(context)
-        withContext(Dispatchers.IO) {
-            val songs = AudioLibrary.scanAudio(context)
-            scannedSongs = songs
-            scannedAlbums = AudioLibrary.groupAlbums(songs)
-            scannedArtists = AudioLibrary.groupArtists(songs)
-            scannedFolders = AudioLibrary.groupFolders(songs)
-            isLoading = false
+        val result = withContext(Dispatchers.IO) {
+            val s = AudioLibrary.scanAudio(context)
+            Triple(
+                s,
+                Triple(AudioLibrary.groupAlbums(s), AudioLibrary.groupArtists(s), AudioLibrary.groupFolders(s)),
+                Unit
+            )
         }
+        scannedSongs = result.first
+        scannedAlbums = result.second.first
+        scannedArtists = result.second.second
+        scannedFolders = result.second.third
+        isLoading = false
     }
 
     LaunchedEffect(visibleTabs.size) {
@@ -368,16 +373,26 @@ fun MusicScreen(
                         )
                     }
                     if (selectedGroupTracks.isNotEmpty()) {
-                        TextButton(onClick = {
-                            AudioPlayerManager.playQueue(selectedGroupTracks, 0)
-                            showNowPlayingSheet = true
-                        }) {
-                            Text("Play All", fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = {
+                                AudioPlayerManager.playQueue(selectedGroupTracks.shuffled(), 0)
+                                showNowPlayingSheet = true
+                            }) {
+                                Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Shuffle", fontWeight = FontWeight.Bold)
+                            }
+                            TextButton(onClick = {
+                                AudioPlayerManager.playQueue(selectedGroupTracks, 0)
+                                showNowPlayingSheet = true
+                            }) {
+                                Text("Play All", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
                 LazyColumn(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 132.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
@@ -426,10 +441,58 @@ fun MusicScreen(
                             )
                         } else {
                             LazyColumn(
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 132.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
+                                item(key = "songs_quick_actions") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(bottom = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            onClick = {
+                                                AudioPlayerManager.playQueue(filteredSongs, 0)
+                                                showNowPlayingSheet = true
+                                            },
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center
+                                            ) {
+                                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Play All", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                            }
+                                        }
+                                        Surface(
+                                            onClick = {
+                                                AudioPlayerManager.playQueue(filteredSongs.shuffled(), 0)
+                                                showNowPlayingSheet = true
+                                            },
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.Center
+                                            ) {
+                                                Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Shuffle", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                            }
+                                        }
+                                    }
+                                }
                                 itemsIndexed(
                                     items = filteredSongs,
                                     key = { _, item -> item.id }
@@ -451,7 +514,7 @@ fun MusicScreen(
                     }
                     "ALBUMS" -> {
                         LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 132.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
@@ -506,7 +569,7 @@ fun MusicScreen(
                     }
                     "ARTISTS" -> {
                         LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 132.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
@@ -565,7 +628,7 @@ fun MusicScreen(
                     }
                     "FOLDERS" -> {
                         LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 132.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
@@ -573,9 +636,14 @@ fun MusicScreen(
                                 items = scannedFolders,
                                 key = { _, item -> item.path }
                             ) { _, folder ->
+                                val folderTracks = remember(scannedSongs, folder.path) {
+                                    scannedSongs.filter { track ->
+                                        val parent = java.io.File(track.path).parent?.takeIf { p -> p.isNotBlank() } ?: track.folderName
+                                        parent == folder.path
+                                    }
+                                }
                                 Surface(
                                     onClick = {
-                                        val folderTracks = scannedSongs.filter { it.folderName == folder.name }
                                         selectedGroupTitle = folder.name
                                         selectedGroupTracks = sortMusicTracks(folderTracks, musicSortBy, musicSortAsc)
                                     },
@@ -604,6 +672,17 @@ fun MusicScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(folder.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text("${folder.trackCount} Audio Files", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            if (folder.path.isNotBlank() && folder.path != folder.name) {
+                                                Text(folder.path, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                        if (folderTracks.isNotEmpty()) {
+                                            IconButton(onClick = {
+                                                AudioPlayerManager.playQueue(folderTracks.shuffled(), 0)
+                                                showNowPlayingSheet = true
+                                            }) {
+                                                Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle folder", tint = MaterialTheme.colorScheme.primary)
+                                            }
                                         }
                                     }
                                 }
@@ -621,7 +700,7 @@ fun MusicScreen(
                             }
                         } else {
                             LazyColumn(
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 132.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
@@ -965,11 +1044,14 @@ fun FullNowPlayingContent(
         }
     }
 
+    val primaryGlow = MaterialTheme.colorScheme.primary
+    val secondaryGlow = MaterialTheme.colorScheme.tertiary
     val bgBrush = if (albumPaletteEnabled) {
         androidx.compose.ui.graphics.Brush.verticalGradient(
             colors = listOf(
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.14f),
+                primaryGlow.copy(alpha = 0.28f),
+                secondaryGlow.copy(alpha = 0.14f),
+                MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                 Color.Transparent
             )
         )
@@ -999,31 +1081,48 @@ fun FullNowPlayingContent(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        // Large Square Album Artwork (Never cropped / unwarped)
-        Box(
-            modifier = Modifier
-                .size(240.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(24.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = if (track.isRadio) Icons.Rounded.Radio else Icons.Rounded.Album,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(96.dp)
+        // Elevated Album Artwork Card with Ambient Halo
+        Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(252.dp)
+                    .background(
+                        androidx.compose.ui.graphics.Brush.radialGradient(
+                            colors = listOf(
+                                primaryGlow.copy(alpha = if (isPlaying) 0.34f else 0.16f),
+                                Color.Transparent
+                            )
+                        ),
+                        shape = CircleShape
+                    )
             )
-            if (track.artworkUri != null) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(track.artworkUri)
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = "Album Art",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                shadowElevation = 16.dp,
+                tonalElevation = 4.dp,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = androidx.compose.foundation.BorderStroke(1.2.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                modifier = Modifier.size(256.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Icon(
+                        imageVector = if (track.isRadio) Icons.Rounded.Radio else Icons.Rounded.Album,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(96.dp)
+                    )
+                    if (track.artworkUri != null) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(track.artworkUri)
+                                .crossfade(true)
+                                .build(),
+                            contentDescription = "Album Art",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
             }
         }
 
@@ -1135,61 +1234,71 @@ fun FullNowPlayingContent(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Transport Controls Pod
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+        // Elevated Pill Transport Controls Pod
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            IconButton(onClick = onShuffleClick) {
-                Icon(
-                    imageVector = Icons.Rounded.Shuffle,
-                    contentDescription = "Shuffle",
-                    tint = if (isShuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            IconButton(onClick = onPrevClick) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipPrevious,
-                    contentDescription = "Previous Track",
-                    modifier = Modifier.size(36.dp),
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            // Big Play/Pause Button
-            Box(
+            Row(
                 modifier = Modifier
-                    .size(68.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-                    .clickable { onPlayPauseClick() },
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(36.dp)
-                )
-            }
+                IconButton(onClick = onShuffleClick) {
+                    Icon(
+                        imageVector = Icons.Rounded.Shuffle,
+                        contentDescription = "Shuffle",
+                        tint = if (isShuffle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
-            IconButton(onClick = onNextClick) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = "Next Track",
-                    modifier = Modifier.size(36.dp),
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-            }
+                IconButton(onClick = onPrevClick) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipPrevious,
+                        contentDescription = "Previous Track",
+                        modifier = Modifier.size(36.dp),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
 
-            IconButton(onClick = onRepeatClick) {
-                Icon(
-                    imageVector = Icons.Rounded.Repeat,
-                    contentDescription = "Repeat",
-                    tint = if (isRepeat) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                // Big Play/Pause Button
+                Surface(
+                    onClick = onPlayPauseClick,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.size(68.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(36.dp)
+                        )
+                    }
+                }
+
+                IconButton(onClick = onNextClick) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = "Next Track",
+                        modifier = Modifier.size(36.dp),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                IconButton(onClick = onRepeatClick) {
+                    Icon(
+                        imageVector = Icons.Rounded.Repeat,
+                        contentDescription = "Repeat",
+                        tint = if (isRepeat) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 
@@ -1379,7 +1488,7 @@ private fun SyncedLyricsBottomSheet(
                     CircularProgressIndicator(modifier = Modifier.padding(12.dp).size(24.dp))
                 } else if (searchResults.isNotEmpty()) {
                     LazyColumn(modifier = Modifier.heightIn(max = 220.dp).padding(vertical = 8.dp)) {
-                        items(searchResults, key = { it.id }) { item ->
+                        itemsIndexed(searchResults, key = { idx, item -> "${idx}_${item.id}" }) { _, item ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

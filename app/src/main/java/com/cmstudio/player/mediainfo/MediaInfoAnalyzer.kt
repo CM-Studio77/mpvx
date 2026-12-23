@@ -87,105 +87,132 @@ object MediaInfoAnalyzer {
 
         // ── 3. Bounded Android MediaMetadataRetriever + MediaExtractor (local only) ──
         if (isLocal) {
-            withTimeoutOrNull(2200L) {
-                val mmr = MediaMetadataRetriever()
+            val probeDone = java.util.concurrent.CountDownLatch(1)
+            val probeWorker = Thread({
+                var localMime = ""
+                var localW = 0
+                var localH = 0
+                var localDur = 0L
+                var localBr = 0L
+                val localVideo = mutableListOf<VideoTrackInfo>()
+                val localAudio = mutableListOf<AudioTrackInfo>()
+                val localSubs = mutableListOf<SubtitleTrackInfo>()
                 try {
-                    runCatching { mmr.setDataSource(appContext, uri) }
-                    mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
-                        ?.let { mimeType = it }
-                    mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-                        ?.toIntOrNull()?.let { if (it > 0) width = it }
-                    mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-                        ?.toIntOrNull()?.let { if (it > 0) height = it }
-                    mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                        ?.toLongOrNull()?.let { if (it > 0) fileDurationMs = it }
-                    mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
-                        ?.toLongOrNull()?.let { if (it > 0) overallBitrate = it }
-                } finally {
-                    runCatching { mmr.release() }
-                }
+                    val mmr = MediaMetadataRetriever()
+                    try {
+                        runCatching { mmr.setDataSource(appContext, uri) }
+                        mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+                            ?.let { localMime = it }
+                        mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                            ?.toIntOrNull()?.let { if (it > 0) localW = it }
+                        mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                            ?.toIntOrNull()?.let { if (it > 0) localH = it }
+                        mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                            ?.toLongOrNull()?.let { if (it > 0) localDur = it }
+                        mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
+                            ?.toLongOrNull()?.let { if (it > 0) localBr = it }
+                    } finally {
+                        runCatching { mmr.release() }
+                    }
 
-                val extractor = MediaExtractor()
-                try {
-                    if (runCatching { extractor.setDataSource(appContext, uri, null) }.isSuccess) {
-                        for (i in 0 until extractor.trackCount) {
-                            val fmt = extractor.getTrackFormat(i)
-                            val mime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
-                            when {
-                                mime.startsWith("video/") -> {
-                                    val w = runCatching { fmt.getInteger(MediaFormat.KEY_WIDTH) }.getOrDefault(width)
-                                    val h = runCatching { fmt.getInteger(MediaFormat.KEY_HEIGHT) }.getOrDefault(height)
-                                    val br = runCatching { fmt.getInteger(MediaFormat.KEY_BIT_RATE).toLong() }
-                                        .getOrElse { runCatching { fmt.getLong(MediaFormat.KEY_BIT_RATE) }.getOrDefault(0L) }
-                                    val fps = runCatching { fmt.getFloat(MediaFormat.KEY_FRAME_RATE) }
-                                        .getOrElse { runCatching { fmt.getInteger(MediaFormat.KEY_FRAME_RATE).toFloat() }.getOrDefault(24f) }
-                                    val profile = runCatching { fmt.getInteger(MediaFormat.KEY_PROFILE) }.getOrDefault(0)
-                                    val level = runCatching { fmt.getInteger(MediaFormat.KEY_LEVEL) }.getOrDefault(0)
-                                    val colorStd = runCatching { fmt.getInteger(MediaFormat.KEY_COLOR_STANDARD) }.getOrDefault(0)
-                                    val colorTrans = runCatching { fmt.getInteger(MediaFormat.KEY_COLOR_TRANSFER) }.getOrDefault(0)
-                                    val colorRange = runCatching { fmt.getInteger(MediaFormat.KEY_COLOR_RANGE) }.getOrDefault(0)
-                                    val hdrType = resolveHdrType(colorStd, colorTrans, colorRange, parsedTags.hdrTag)
-                                    val depth = resolveVideoBitDepth(fmt, hdrType, parsedTags.bitDepthTag)
-                                    val codecLabel = mimeToVideoCodecLabel(mime, profile, parsedTags.videoCodecTag)
-                                    if (w > 0 && width == 0) width = w
-                                    if (h > 0 && height == 0) height = h
-                                    mmrVideoTracks += VideoTrackInfo(
-                                        index = i,
-                                        codec = codecLabel,
-                                        width = w.coerceAtLeast(width),
-                                        height = h.coerceAtLeast(height),
-                                        frameRate = fps,
-                                        bitrateBps = br,
-                                        colorSpace = resolveColorSpace(colorStd),
-                                        hdrType = hdrType,
-                                        bitDepth = depth,
-                                        profile = if (profile > 0) profile.toString() else "",
-                                        level = if (level > 0) level.toString() else "",
-                                        colorRange = when (colorRange) {
-                                            MediaFormat.COLOR_RANGE_FULL -> "Full"
-                                            MediaFormat.COLOR_RANGE_LIMITED -> "Limited"
-                                            else -> ""
-                                        }
-                                    )
-                                }
-                                mime.startsWith("audio/") -> {
-                                    val chCount = runCatching { fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT) }.getOrDefault(0)
-                                    val sampleRate = runCatching { fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) }.getOrDefault(0)
-                                    val br = runCatching { fmt.getInteger(MediaFormat.KEY_BIT_RATE).toLong() }
-                                        .getOrElse { runCatching { fmt.getLong(MediaFormat.KEY_BIT_RATE) }.getOrDefault(0L) }
-                                    val lang = runCatching { fmt.getString(MediaFormat.KEY_LANGUAGE) }.getOrNull().orEmpty()
-                                    val title = runCatching { fmt.getString("title") }.getOrNull().orEmpty()
-                                    mmrAudioTracks += AudioTrackInfo(
-                                        index = i,
-                                        codec = mimeToAudioCodecLabel(mime, parsedTags.audioCodecTag),
-                                        language = lang,
-                                        channelCount = chCount,
-                                        sampleRateHz = sampleRate,
-                                        bitrateBps = br,
-                                        isDefault = mmrAudioTracks.isEmpty(),
-                                        title = title
-                                    )
-                                }
-                                mime.startsWith("text/") || mime.contains("subtitle") || mime.contains("ttml") || mime.contains("vtt") || mime.contains("subrip") -> {
-                                    val lang = runCatching { fmt.getString(MediaFormat.KEY_LANGUAGE) }.getOrNull().orEmpty()
-                                    val title = runCatching { fmt.getString("title") }.getOrNull().orEmpty()
-                                    val isSDH = title.contains("SDH", ignoreCase = true)
-                                    mmrSubtitleTracks += SubtitleTrackInfo(
-                                        index = i,
-                                        language = lang,
-                                        format = mimeToSubtitleLabel(mime),
-                                        isDefault = mmrSubtitleTracks.isEmpty(),
-                                        isForced = false,
-                                        isHearingImpaired = isSDH,
-                                        title = title
-                                    )
+                    val extractor = MediaExtractor()
+                    try {
+                        if (runCatching { extractor.setDataSource(appContext, uri, null) }.isSuccess) {
+                            for (i in 0 until extractor.trackCount) {
+                                val fmt = extractor.getTrackFormat(i)
+                                val mime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
+                                when {
+                                    mime.startsWith("video/") -> {
+                                        val w = runCatching { fmt.getInteger(MediaFormat.KEY_WIDTH) }.getOrDefault(localW)
+                                        val h = runCatching { fmt.getInteger(MediaFormat.KEY_HEIGHT) }.getOrDefault(localH)
+                                        val br = runCatching { fmt.getInteger(MediaFormat.KEY_BIT_RATE).toLong() }
+                                            .getOrElse { runCatching { fmt.getLong(MediaFormat.KEY_BIT_RATE) }.getOrDefault(0L) }
+                                        val fps = runCatching { fmt.getFloat(MediaFormat.KEY_FRAME_RATE) }
+                                            .getOrElse { runCatching { fmt.getInteger(MediaFormat.KEY_FRAME_RATE).toFloat() }.getOrDefault(24f) }
+                                        val profile = runCatching { fmt.getInteger(MediaFormat.KEY_PROFILE) }.getOrDefault(0)
+                                        val level = runCatching { fmt.getInteger(MediaFormat.KEY_LEVEL) }.getOrDefault(0)
+                                        val colorStd = runCatching { fmt.getInteger(MediaFormat.KEY_COLOR_STANDARD) }.getOrDefault(0)
+                                        val colorTrans = runCatching { fmt.getInteger(MediaFormat.KEY_COLOR_TRANSFER) }.getOrDefault(0)
+                                        val colorRange = runCatching { fmt.getInteger(MediaFormat.KEY_COLOR_RANGE) }.getOrDefault(0)
+                                        val hdrType = resolveHdrType(colorStd, colorTrans, colorRange, parsedTags.hdrTag)
+                                        val depth = resolveVideoBitDepth(fmt, hdrType, parsedTags.bitDepthTag)
+                                        val codecLabel = mimeToVideoCodecLabel(mime, profile, parsedTags.videoCodecTag)
+                                        if (w > 0 && localW == 0) localW = w
+                                        if (h > 0 && localH == 0) localH = h
+                                        localVideo += VideoTrackInfo(
+                                            index = i,
+                                            codec = codecLabel,
+                                            width = w.coerceAtLeast(localW),
+                                            height = h.coerceAtLeast(localH),
+                                            frameRate = fps,
+                                            bitrateBps = br,
+                                            colorSpace = resolveColorSpace(colorStd),
+                                            hdrType = hdrType,
+                                            bitDepth = depth,
+                                            profile = if (profile > 0) profile.toString() else "",
+                                            level = if (level > 0) level.toString() else "",
+                                            colorRange = when (colorRange) {
+                                                MediaFormat.COLOR_RANGE_FULL -> "Full"
+                                                MediaFormat.COLOR_RANGE_LIMITED -> "Limited"
+                                                else -> ""
+                                            }
+                                        )
+                                    }
+                                    mime.startsWith("audio/") -> {
+                                        val chCount = runCatching { fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT) }.getOrDefault(0)
+                                        val sampleRate = runCatching { fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) }.getOrDefault(0)
+                                        val br = runCatching { fmt.getInteger(MediaFormat.KEY_BIT_RATE).toLong() }
+                                            .getOrElse { runCatching { fmt.getLong(MediaFormat.KEY_BIT_RATE) }.getOrDefault(0L) }
+                                        val lang = runCatching { fmt.getString(MediaFormat.KEY_LANGUAGE) }.getOrNull().orEmpty()
+                                        val title = runCatching { fmt.getString("title") }.getOrNull().orEmpty()
+                                        localAudio += AudioTrackInfo(
+                                            index = i,
+                                            codec = mimeToAudioCodecLabel(mime, parsedTags.audioCodecTag),
+                                            language = lang,
+                                            channelCount = chCount,
+                                            sampleRateHz = sampleRate,
+                                            bitrateBps = br,
+                                            isDefault = localAudio.isEmpty(),
+                                            title = title
+                                        )
+                                    }
+                                    mime.startsWith("text/") || mime.contains("subtitle") || mime.contains("ttml") || mime.contains("vtt") || mime.contains("subrip") -> {
+                                        val lang = runCatching { fmt.getString(MediaFormat.KEY_LANGUAGE) }.getOrNull().orEmpty()
+                                        val title = runCatching { fmt.getString("title") }.getOrNull().orEmpty()
+                                        val isSDH = title.contains("SDH", ignoreCase = true)
+                                        localSubs += SubtitleTrackInfo(
+                                            index = i,
+                                            language = lang,
+                                            format = mimeToSubtitleLabel(mime),
+                                            isDefault = localSubs.isEmpty(),
+                                            isForced = false,
+                                            isHearingImpaired = isSDH,
+                                            title = title
+                                        )
+                                    }
                                 }
                             }
                         }
+                    } finally {
+                        runCatching { extractor.release() }
+                    }
+                    if (!Thread.currentThread().isInterrupted) {
+                        if (localMime.isNotEmpty()) mimeType = localMime
+                        if (localW > 0) width = localW
+                        if (localH > 0) height = localH
+                        if (localDur > 0L) fileDurationMs = localDur
+                        if (localBr > 0L) overallBitrate = localBr
+                        synchronized(mmrVideoTracks) { mmrVideoTracks.addAll(localVideo) }
+                        synchronized(mmrAudioTracks) { mmrAudioTracks.addAll(localAudio) }
+                        synchronized(mmrSubtitleTracks) { mmrSubtitleTracks.addAll(localSubs) }
                     }
                 } finally {
-                    runCatching { extractor.release() }
+                    probeDone.countDown()
                 }
+            }, "mpvx-mediainfo-probe").apply { isDaemon = true }
+            probeWorker.start()
+            if (!probeDone.await(2200L, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                probeWorker.interrupt()
             }
         }
 
@@ -598,7 +625,7 @@ object MediaInfoAnalyzer {
                     channelLayout = channelsToLayoutString(ch),
                     frameRateFps = frameRate,
                     compressionMode = if (ct.codecId.contains("TRUEHD", true) || ct.codecId.contains("FLAC", true)) "Lossless" else "Lossy",
-                    streamSizeBytes = streamSize.takeIf { it in 1L..fileSizeBytes.coerceAtLeast(Long.MAX_VALUE) } ?: 0L,
+                    streamSizeBytes = if (fileSizeBytes > 0L) streamSize.takeIf { it in 1L..fileSizeBytes } ?: 0L else streamSize.coerceAtLeast(0L),
                     serviceKind = if (ct.codecId.contains("AC3", true)) "Complete Main" else "",
                     isForced = ct.isForced
                 )
@@ -743,7 +770,10 @@ object MediaInfoAnalyzer {
             String.format(Locale.US, "%.3f", br.toDouble() / (t.width.toDouble() * t.height.toDouble() * t.frameRate.toDouble()))
         } else ""
         val estStreamSize = t.streamSizeBytes.takeIf { it > 0L }
-            ?: if (br > 0L && durMs > 1000L) ((br * (durMs / 1000.0)) / 8.0).toLong().coerceAtMost(fileSizeBytes.coerceAtLeast(Long.MAX_VALUE)) else 0L
+            ?: if (br > 0L && durMs > 1000L) {
+                val est = ((br * (durMs / 1000.0)) / 8.0).toLong().coerceAtLeast(0L)
+                if (fileSizeBytes > 0L) est.coerceAtMost(fileSizeBytes) else est
+            } else 0L
         return t.copy(
             id = t.id.ifBlank { "${t.index + 1}" },
             format = t.format.ifBlank { codecToShortFormat(t.codec) },
@@ -998,9 +1028,9 @@ object MediaInfoAnalyzer {
     private fun resolveHdrType(colorStd: Int, colorTrans: Int, colorRange: Int, tagHdr: String?): String {
         val isPQ = colorTrans == MediaFormat.COLOR_TRANSFER_ST2084
         val isHLG = colorTrans == MediaFormat.COLOR_TRANSFER_HLG
-        val isDV = colorStd == 6
+        // NOTE: MediaFormat.COLOR_STANDARD_BT2020 == 6 is shared by HDR10/HLG/BT.2020 SDR, NOT Dolby Vision.
         return when {
-            tagHdr == "Dolby Vision" || isDV -> "Dolby Vision"
+            tagHdr == "Dolby Vision"         -> "Dolby Vision"
             tagHdr == "HDR10+"               -> "HDR10+"
             isPQ                             -> "HDR10"
             isHLG                            -> "HLG"

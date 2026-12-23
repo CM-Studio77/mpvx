@@ -56,7 +56,9 @@ import com.cmstudio.player.ui.AppSettings
 import com.cmstudio.player.ui.FolderPlaybackProfile
 import com.cmstudio.player.ui.model.MediaFolderItem
 import com.cmstudio.player.ui.model.MediaVideoItem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun WatchInsightsAndHealthDialog(
@@ -71,11 +73,30 @@ fun WatchInsightsAndHealthDialog(
     val history by produceState(initialValue = emptyList<PlaybackHistoryEntry>(), reloadNonce) {
         value = PlaybackHistoryBridge.loadHistoryAsync(context.applicationContext)
     }
-    val stats = remember(history) {
-        SmartCollectionsAndStats.computeWatchStatistics(history)
+    val stats by produceState(
+        initialValue = SmartCollectionsAndStats.computeWatchStatistics(emptyList()),
+        history
+    ) {
+        value = withContext(Dispatchers.IO) {
+            SmartCollectionsAndStats.computeWatchStatistics(history)
+        }
     }
-    val health = remember(allVideos, history) {
-        SmartCollectionsAndStats.computeLibraryHealth(allVideos, history)
+    val health by produceState(
+        initialValue = SmartCollectionsAndStats.computeLibraryHealth(emptyList(), emptyList()),
+        allVideos,
+        history
+    ) {
+        value = withContext(Dispatchers.IO) {
+            SmartCollectionsAndStats.computeLibraryHealth(allVideos, history)
+        }
+    }
+    val tvShowGroups by produceState(
+        initialValue = emptyList<com.cmstudio.player.library.TvShowGroup>(),
+        allVideos
+    ) {
+        value = withContext(Dispatchers.Default) {
+            com.cmstudio.player.library.TvShowGroupingHelper.groupMediaVideos(allVideos)
+        }
     }
 
     AlertDialog(
@@ -193,6 +214,36 @@ fun WatchInsightsAndHealthDialog(
                                 Icon(Icons.Rounded.CleaningServices, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Clean ${health.missingFileEntries.size} Missing Entries")
+                            }
+                        }
+                    }
+                }
+
+                if (tvShowGroups.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Detected TV Shows (${tvShowGroups.size})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            tvShowGroups.take(6).forEach { show ->
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(
+                                        text = show.showTitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "${show.seasons.size}S • ${show.episodes.size} Ep",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
                     }

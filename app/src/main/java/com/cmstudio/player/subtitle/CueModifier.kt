@@ -18,7 +18,8 @@ class CueModifier(context: Context) {
     enum class EdgeStyle { DEFAULT, NONE, OUTLINE, OUTLINE_SHADOW, DROP_SHADOW, RAISED, DEPRESSED }
     enum class FontWeightStyle { REGULAR, MEDIUM, BOLD }
 
-    private val shadowSpan: ShadowSpan
+    private val shadowRadiusPx: Float
+    private var shadowColor: Int = 0
 
     var subtitleTypeface: FontWeightStyle = FontWeightStyle.REGULAR
         private set
@@ -37,8 +38,7 @@ class CueModifier(context: Context) {
 
     init {
         val displayMetrics: DisplayMetrics = context.resources.displayMetrics
-        val oneDpInPx = Math.round((1f * displayMetrics.densityDpi) / DisplayMetrics.DENSITY_DEFAULT)
-        shadowSpan = ShadowSpan(oneDpInPx.toFloat(), oneDpInPx.toFloat())
+        shadowRadiusPx = Math.round((1f * displayMetrics.densityDpi) / DisplayMetrics.DENSITY_DEFAULT).toFloat()
     }
 
     // same units and direction as the value given to mpv
@@ -61,16 +61,18 @@ class CueModifier(context: Context) {
         this.subtitleTypeface = subtitleTypeface
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && typeface != null) {
             this.italicTypeface = Typeface.create(typeface, FontStyle.FONT_WEIGHT_MEDIUM, true)
+        } else {
+            this.italicTypeface = null
         }
     }
 
     fun setShadowColor(@ColorInt shadowColor: Int) {
-        shadowSpan.setShadowColor(shadowColor)
+        this.shadowColor = shadowColor
     }
 
     @ColorInt
     fun getShadowColor(): Int {
-        return shadowSpan.shadowColor
+        return shadowColor
     }
 
     fun modifyCues(cues: List<Cue>): List<Cue> {
@@ -84,8 +86,7 @@ class CueModifier(context: Context) {
     private fun modifyCue(cue: Cue): Cue {
         val spannableString: SpannableString = when (val text = cue.text) {
             null -> return cue
-            is SpannableString -> text
-            else -> SpannableString.valueOf(text)
+            else -> SpannableString(text)
         }
 
         addTextPaintModifier(spannableString)
@@ -119,6 +120,9 @@ class CueModifier(context: Context) {
     }
 
     private fun addTextPaintModifier(spannableString: SpannableString): Boolean {
+        if (spannableString.getSpans(0, spannableString.length, TextPaintModifierSpan::class.java).isNotEmpty()) {
+            return false
+        }
         spannableString.setSpan(TextPaintModifierSpan(), 0, spannableString.length, 0)
         return true
     }
@@ -147,7 +151,11 @@ class CueModifier(context: Context) {
 
     private fun addShadow(spannableString: SpannableString): Boolean {
         if (subtitleEdgeType == EdgeStyle.OUTLINE_SHADOW) {
-            spannableString.setSpan(shadowSpan, 0, spannableString.length, 0)
+            if (spannableString.getSpans(0, spannableString.length, ShadowSpan::class.java).isNotEmpty()) {
+                return false
+            }
+            val span = ShadowSpan(shadowRadiusPx, shadowRadiusPx).also { it.setShadowColor(shadowColor) }
+            spannableString.setSpan(span, 0, spannableString.length, 0)
             return true
         }
         return false

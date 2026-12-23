@@ -24,6 +24,7 @@ import java.io.OutputStreamWriter
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
@@ -49,9 +50,9 @@ internal class SyncplayTcpClient {
     suspend fun connect(host: String, port: Int): Boolean = withContext(Dispatchers.IO) {
         val s = Socket()
         try {
-            socket = s
             s.connect(InetSocketAddress(host, port), 10_000)
             s.tcpNoDelay = true
+            socket = s
             reader = BufferedReader(InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8))
             writer = BufferedWriter(OutputStreamWriter(s.getOutputStream(), StandardCharsets.UTF_8))
             true
@@ -64,10 +65,31 @@ internal class SyncplayTcpClient {
 
     suspend fun listen() = withContext(Dispatchers.IO) {
         try {
-            var line: String?
-            while (reader?.readLine().also { line = it } != null) {
-                val raw = line ?: continue
-                SyncplayProtocol.parseMessage(raw)?.let { _messages.tryEmit(it) }
+            val r = reader ?: return@withContext
+            val sb = StringBuilder()
+            val maxLineChars = 64 * 1024
+            while (true) {
+                sb.setLength(0)
+                var eof = false
+                var overflow = false
+                while (true) {
+                    val ch = r.read()
+                    if (ch == -1) {
+                        eof = true
+                        break
+                    }
+                    if (ch == '\n'.code) break
+                    if (ch == '\r'.code) continue
+                    if (sb.length < maxLineChars) {
+                        sb.append(ch.toChar())
+                    } else {
+                        overflow = true
+                    }
+                }
+                if (!overflow && sb.isNotEmpty()) {
+                    SyncplayProtocol.parseMessage(sb.toString())?.let { _messages.tryEmit(it) }
+                }
+                if (eof) break
             }
         } catch (_: Exception) {
         }
@@ -173,12 +195,13 @@ object SyncplayManager {
     private var averagedClientRtt = 0.0
     @Volatile
     private var lastForwardDelay = 0.0
+    private val clientIgnoringOnTheFly = AtomicInteger(0)
+    private val serverIgnoringOnTheFly = AtomicInteger(0)
     @Volatile
-    private var clientIgnoringOnTheFly = 0
-    @Volatile
-    private var serverIgnoringOnTheFly = 0
+    private var appContextRef: Context? = null
 
     fun init(context: Context) {
+        appContextRef = context.applicationContext
         if (prefs == null) {
             prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         }
@@ -187,23 +210,42 @@ object SyncplayManager {
     fun loadSavedCredentials(context: Context? = null): SyncplayCredentials {
         context?.let { init(it) }
         val p = prefs ?: return SyncplayCredentials()
+        val ctx = appContextRef
+        val legacyPwd = p.getString(KEY_PASSWORD, "").orEmpty()
+        val storedPwd = if (ctx != null) {
+            val enc = com.cmstudio.player.security.EncryptedCredentialStore.getSecret(ctx, "syncplay_room_password")
+            if (enc.isEmpty() && legacyPwd.isNotEmpty()) {
+                com.cmstudio.player.security.EncryptedCredentialStore.putSecret(ctx, "syncplay_room_password", legacyPwd)
+                p.edit().remove(KEY_PASSWORD).apply()
+                legacyPwd
+            } else {
+                enc
+            }
+        } else {
+            legacyPwd
+        }
         return SyncplayCredentials(
             host = p.getString(KEY_HOST, "syncplay.pl") ?: "syncplay.pl",
             port = p.getInt(KEY_PORT, 8999),
             username = p.getString(KEY_USERNAME, "") ?: "",
             room = p.getString(KEY_ROOM, "") ?: "",
-            password = p.getString(KEY_PASSWORD, "") ?: ""
+            password = storedPwd
         )
     }
 
     private fun saveCredentials(creds: SyncplayCredentials) {
-        prefs?.edit()
+        val ctx = appContextRef
+        val editor = prefs?.edit()
             ?.putString(KEY_HOST, creds.host)
             ?.putInt(KEY_PORT, creds.port)
             ?.putString(KEY_USERNAME, creds.username)
             ?.putString(KEY_ROOM, creds.room)
-            ?.putString(KEY_PASSWORD, creds.password)
-            ?.apply()
+        if (ctx != null) {
+            com.cmstudio.player.security.EncryptedCredentialStore.putSecret(ctx, "syncplay_room_password", creds.password)
+            editor?.remove(KEY_PASSWORD)?.apply()
+        } else {
+            editor?.putString(KEY_PASSWORD, creds.password)?.apply()
+        }
     }
 
     fun connect(
@@ -251,7 +293,12 @@ object SyncplayManager {
                 if (sessionGen.get() == gen) {
                     loggedIn = false
                     pingJob?.cancel()
-                    _state.value = _state.value.copy(isConnected = false)
+                    _state.value = _state.value.copy(
+                        isConnected = false,
+                        isConnecting = false,
+                        connectionFailed = true,
+                        error = _state.value.error ?: "Disconnected from Syncplay server"
+                    )
                 }
             }
             client.sendRaw(SyncplayProtocol.buildHelloJson(creds.username, creds.room, creds.password))
@@ -321,8 +368,8 @@ object SyncplayManager {
         pingJob = null
         listenJob = null
         collectorJob = null
-        clientIgnoringOnTheFly = 0
-        serverIgnoringOnTheFly = 0
+        clientIgnoringOnTheFly.set(0)
+        serverIgnoringOnTheFly.set(0)
         lastServerLatencyCalculation = null
         lastClientRtt = 0.0
         averagedClientRtt = 0.0
@@ -374,10 +421,10 @@ object SyncplayManager {
 
         msg.ignoringOnTheFly?.let { ignoring ->
             ignoring["server"]?.let { s ->
-                serverIgnoringOnTheFly = s
-                clientIgnoringOnTheFly = 0
+                serverIgnoringOnTheFly.set(s)
+                clientIgnoringOnTheFly.set(0)
             } ?: ignoring["client"]?.let { c ->
-                if (clientIgnoringOnTheFly == c) clientIgnoringOnTheFly = 0
+                clientIgnoringOnTheFly.compareAndSet(c, 0)
             }
         }
 
@@ -404,7 +451,7 @@ object SyncplayManager {
             _latestToastChat.value = incoming
         }
 
-        if (clientIgnoringOnTheFly == 0) {
+        if (clientIgnoringOnTheFly.get() == 0) {
             handleRemotePlaystate(msg.playstate)
         }
     }
@@ -444,8 +491,9 @@ object SyncplayManager {
 
     private suspend fun sendState(playbackState: SyncplayPlaybackState, forced: Boolean, doSeek: Boolean?) {
         if (!client.isConnected() || !loggedIn) return
-        if (forced) clientIgnoringOnTheFly += 1
-        val canSendPlaystate = clientIgnoringOnTheFly == 0 || serverIgnoringOnTheFly != 0
+        val clientIgn = if (forced) clientIgnoringOnTheFly.incrementAndGet() else clientIgnoringOnTheFly.get()
+        val serverIgn = serverIgnoringOnTheFly.getAndSet(0)
+        val canSendPlaystate = clientIgn == 0 || serverIgn != 0
         val payload = SyncplayProtocol.buildStateJson(
             clientLatencyCalc = nowSeconds(),
             clientRtt = lastClientRtt,
@@ -453,10 +501,9 @@ object SyncplayManager {
             paused = if (canSendPlaystate) playbackState.paused else null,
             positionSec = if (canSendPlaystate) playbackState.positionSec else null,
             doSeek = if (canSendPlaystate) doSeek else null,
-            ignoringClient = clientIgnoringOnTheFly,
-            ignoringServer = serverIgnoringOnTheFly
+            ignoringClient = clientIgn,
+            ignoringServer = serverIgn
         )
-        serverIgnoringOnTheFly = 0
         client.sendRaw(payload)
     }
 

@@ -81,6 +81,8 @@ public final class App extends Application implements ImageLoaderFactory {
         }
         long maxDiskBytes = (long) cacheMb * 1024L * 1024L;
         okhttp3.OkHttpClient coilClient = new okhttp3.OkHttpClient.Builder()
+                .connectTimeout(10L, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(15L, java.util.concurrent.TimeUnit.SECONDS)
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .addInterceptor(chain -> {
@@ -108,8 +110,20 @@ public final class App extends Application implements ImageLoaderFactory {
                     return chain.proceed(rb.build());
                 })
                 .build();
+        final java.util.concurrent.ExecutorService thumbDecoderPool =
+                java.util.concurrent.Executors.newFixedThreadPool(2, runnable -> {
+                    Thread t = new Thread(runnable, "mpvx-coil-decoder");
+                    t.setDaemon(true);
+                    t.setPriority(Thread.NORM_PRIORITY - 1);
+                    return t;
+                });
         return new ImageLoader.Builder(this)
                 .okHttpClient(coilClient)
+                .allowRgb565(true)
+                .decoderDispatcher(kotlinx.coroutines.ExecutorsKt.from(thumbDecoderPool))
+                .memoryCache(() -> new coil.memory.MemoryCache.Builder(this)
+                        .maxSizePercent(0.12)
+                        .build())
                 .components(new ComponentRegistry.Builder()
                         .add(new VideoFrameDecoder.Factory())
                         .build())

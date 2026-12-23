@@ -971,8 +971,14 @@ internal fun VideoPlayerUtilitySheets(
                 FrameStepNavButton("-1s") { onSeek((currentPositionMs - 1000L).coerceAtLeast(0L)) }
                 FrameStepNavButton("◀ 1F") { onFrameStep(-1) }
                 FrameStepNavButton("1F ▶") { onFrameStep(1) }
-                FrameStepNavButton("+1s") { onSeek((currentPositionMs + 1000L).coerceAtMost(durationMs.coerceAtLeast(0L))) }
-                FrameStepNavButton("+5s") { onSeek((currentPositionMs + 5000L).coerceAtMost(durationMs.coerceAtLeast(0L))) }
+                FrameStepNavButton("+1s") {
+                    val raw = currentPositionMs + 1000L
+                    onSeek(if (durationMs > 0L) raw.coerceAtMost(durationMs) else raw)
+                }
+                FrameStepNavButton("+5s") {
+                    val raw = currentPositionMs + 5000L
+                    onSeek(if (durationMs > 0L) raw.coerceAtMost(durationMs) else raw)
+                }
             }
 
             Spacer(modifier = Modifier.height(18.dp))
@@ -1138,11 +1144,15 @@ internal fun VideoPlayerUtilitySheets(
 
     // 6. Runtime Telemetry & Hardware Codec Capabilities Inspector Sheet
     var inspectionResult by remember { mutableStateOf<CodecInspector.InspectionResult?>(null) }
+    var inspectionFailed by remember { mutableStateOf(false) }
     LaunchedEffect(showCodecInspectorSheet) {
         if (showCodecInspectorSheet && inspectionResult == null) {
-            inspectionResult = withContext(Dispatchers.IO) {
+            inspectionFailed = false
+            val res = withContext(Dispatchers.IO) {
                 runCatching { CodecInspector.inspect(context.applicationContext) }.getOrNull()
             }
+            inspectionResult = res
+            inspectionFailed = (res == null)
         }
     }
     AdaptivePlayerSheet(
@@ -1164,11 +1174,13 @@ internal fun VideoPlayerUtilitySheets(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Stream Telemetry & Codecs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                    if (!isLandscape) {
+                        Text("Stream Telemetry & Codecs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
                     Text(
                         text = inspectionResult?.let {
                             "${it.hardwareCount} HW Codecs • ${it.videoCount} Video Decoders"
-                        } ?: "Scanning device codecs...",
+                        } ?: if (inspectionFailed) "Codec scan unavailable on this device" else "Scanning device codecs...",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.7f)
                     )
@@ -1285,23 +1297,15 @@ internal fun VideoPlayerUtilitySheets(
                                 color = Color.White
                             )
                             Text(
-                                text = "Scanning Wi-Fi receivers & Miracast displays",
+                                text = "Use Android's system Cast / Wireless Display picker",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.68f)
                             )
                         }
                     }
 
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(4.dp)),
-                        color = playerSheetAccent(),
-                        trackColor = Color.White.copy(alpha = 0.14f)
-                    )
-
                     Text(
-                        text = "Ensure your TV or wireless display receiver is on the same Wi-Fi network, or launch Android's system Cast picker directly.",
+                        text = "Ensure your TV or wireless display receiver is on the same Wi-Fi network, then open System Cast to mirror or cast playback.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.78f)
                     )

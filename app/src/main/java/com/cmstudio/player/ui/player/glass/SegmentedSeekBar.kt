@@ -82,55 +82,70 @@ fun SegmentedSeekBar(
         label = "trackScale"
     )
 
+    val latestOnSeekCommitted by androidx.compose.runtime.rememberUpdatedState(onSeekCommitted)
+    val latestOnScrubbingChange by androidx.compose.runtime.rememberUpdatedState(onScrubbingChange)
+    val latestOnPreviewPositionChange by androidx.compose.runtime.rememberUpdatedState(onPreviewPositionChange)
+    val latestProgressState by androidx.compose.runtime.rememberUpdatedState(progressState)
+
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            if (isDragging) {
+                isDragging = false
+                latestOnScrubbingChange?.invoke(false)
+                latestOnPreviewPositionChange?.invoke(null)
+            }
+        }
+    }
+
     Canvas(
         modifier = modifier
             .fillMaxWidth()
             .height(30.dp)
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
-                    val dur = progressState.durationMs.coerceAtLeast(0L)
+                    val dur = latestProgressState.durationMs.coerceAtLeast(0L)
                     if (dur <= 0L) return@detectTapGestures
                     val w = size.width.toFloat().coerceAtLeast(1f)
                     val frac = (offset.x / w).coerceIn(0f, 1f)
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSeekCommitted((frac * dur).toLong())
+                    latestOnSeekCommitted((frac * dur).toLong())
                 }
             }
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
-                        val dur = progressState.durationMs.coerceAtLeast(0L)
+                        val dur = latestProgressState.durationMs.coerceAtLeast(0L)
                         if (dur <= 0L) return@detectHorizontalDragGestures
                         isDragging = true
-                        onScrubbingChange?.invoke(true)
+                        latestOnScrubbingChange?.invoke(true)
                         val w = size.width.toFloat().coerceAtLeast(1f)
                         dragFraction = (offset.x / w).coerceIn(0f, 1f)
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onPreviewPositionChange?.invoke((dragFraction * dur).toLong())
+                        latestOnPreviewPositionChange?.invoke((dragFraction * dur).toLong())
                     },
                     onDragEnd = {
                         val wasDragging = isDragging
                         isDragging = false
-                        onScrubbingChange?.invoke(false)
-                        onPreviewPositionChange?.invoke(null)
+                        latestOnScrubbingChange?.invoke(false)
+                        latestOnPreviewPositionChange?.invoke(null)
                         if (!wasDragging) return@detectHorizontalDragGestures
-                        val dur = progressState.durationMs.coerceAtLeast(0L)
+                        val dur = latestProgressState.durationMs.coerceAtLeast(0L)
                         if (dur > 0L) {
-                            onSeekCommitted((dragFraction * dur).toLong())
+                            latestOnSeekCommitted((dragFraction * dur).toLong())
                         }
                     },
                     onDragCancel = {
                         isDragging = false
-                        onScrubbingChange?.invoke(false)
-                        onPreviewPositionChange?.invoke(null)
+                        latestOnScrubbingChange?.invoke(false)
+                        latestOnPreviewPositionChange?.invoke(null)
                     },
                     onHorizontalDrag = { change, _ ->
-                        val dur = progressState.durationMs.coerceAtLeast(0L)
+                        val dur = latestProgressState.durationMs.coerceAtLeast(0L)
                         if (dur <= 0L || !isDragging) return@detectHorizontalDragGestures
                         change.consume()
                         val w = size.width.toFloat().coerceAtLeast(1f)
                         dragFraction = (change.position.x / w).coerceIn(0f, 1f)
-                        onPreviewPositionChange?.invoke((dragFraction * dur).toLong())
+                        latestOnPreviewPositionChange?.invoke((dragFraction * dur).toLong())
                     }
                 )
             }

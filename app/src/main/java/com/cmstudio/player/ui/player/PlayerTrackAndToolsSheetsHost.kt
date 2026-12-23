@@ -208,7 +208,10 @@ internal fun VideoPlayerAllSheetsHost(
             onCaptureScreenshot = onCaptureScreenshot,
             onPipClick = onPipClick,
             onCycleAspectRatio = cycleAspectMode,
-            onOpenEngineSheet = { ui.showEngineSheet = true },
+            onOpenEngineSheet = {
+                ui.showCinematicSettingsSheet = false
+                ui.showEngineSheet = true
+            },
             onSeekTo = onSeek
         )
     }
@@ -454,7 +457,10 @@ internal fun VideoPlayerAllSheetsHost(
             queueSize = queueTitles.size,
             onOpenSleepTimer = { ui.showSleepTimerSheet = true },
             onOpenEqualizer = { ui.showEqualizerSheet = true },
-            onOpenEngineSheet = { ui.showEngineSheet = true },
+            onOpenEngineSheet = {
+                ui.showCinematicSettingsSheet = false
+                ui.showEngineSheet = true
+            },
             onOpenEdgeDrawer = { ui.showEdgeDrawer = true },
             onOpenOnlineSubs = { ui.showOnlineSubtitleSearchSheet = true },
             onSelectStatsPage = { page -> AppSettings.setStatsOverlayPage(page) },
@@ -543,6 +549,17 @@ internal fun VideoPlayerAllSheetsHost(
                 AppSettings.resetVideoFilters()
                 AppSettings.setMpvDebanding("NONE")
             },
+            selectedEqPreset = selectedEqPreset,
+            nightModeCompressor = AppSettings.nightModeCompressor.collectAsState().value,
+            volumeNormalization = AppSettings.volumeNormalization.collectAsState().value,
+            onApplyAudioEnhancement = { eqPreset, nightComp, norm ->
+                AppSettings.setEqualizerPreset(eqPreset)
+                AppSettings.setNightModeCompressor(nightComp)
+                AppSettings.setVolumeNormalization(norm)
+                onEqualizerPresetChange(eqPreset)
+            },
+            onOpenFullEqualizer = { ui.showEqualizerSheet = true },
+            onOpenAdvancedShaders = { ui.showEngineSheet = true },
             onDismiss = { ui.showFiltersSheet = false }
         )
     }

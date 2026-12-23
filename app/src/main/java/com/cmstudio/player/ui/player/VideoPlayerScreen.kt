@@ -63,7 +63,8 @@ data class PlayerTrackOption(
     val label: String,
     val selected: Boolean,
     val secondarySelected: Boolean = false,
-    val isExternal: Boolean = false
+    val isExternal: Boolean = false,
+    val isSupported: Boolean = true
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -190,6 +191,7 @@ fun VideoPlayerScreen(
     autoCropActive: Boolean = false,
     onAutoCropClick: () -> Unit = {},
     onRunCustomButton: (CustomPlayerButton) -> Unit = {},
+    onControlsVisibilityChanged: (Boolean) -> Unit = {},
     onPipClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -394,6 +396,7 @@ fun VideoPlayerScreen(
         delay(800L)
         ui.doubleTapRippleSide = null
         ui.accumulatedDoubleTapSec = 0
+        ui.pendingDoubleTapTargetMs = null
     }
     LaunchedEffect(ui.actionFeedbackPillText) {
         if (ui.actionFeedbackPillText != null) {
@@ -403,14 +406,37 @@ fun VideoPlayerScreen(
     }
     LaunchedEffect(ui.showBrightnessHud, ui.isBrightnessDragging, ui.brightnessHudSeq, ui.currentBrightness) {
         if (ui.showBrightnessHud && !ui.isBrightnessDragging) {
-            delay(1100L)
+            delay(750L)
             ui.showBrightnessHud = false
         }
     }
     LaunchedEffect(ui.showVolumeHud, ui.isVolumeDragging, ui.volumeHudSeq, ui.currentVolume) {
         if (ui.showVolumeHud && !ui.isVolumeDragging) {
-            delay(1100L)
+            delay(750L)
             ui.showVolumeHud = false
+        }
+    }
+    LaunchedEffect(ui.isSpeedLocked, ui.speedLockBannerSeq, ui.showSpeedLockBanner) {
+        if (ui.isSpeedLocked && ui.showSpeedLockBanner) {
+            delay(2600L)
+            ui.showSpeedLockBanner = false
+        }
+    }
+    LaunchedEffect(currentSpeed, mediaUri) {
+        if (kotlin.math.abs(currentSpeed - 1.0f) < 0.02f) {
+            ui.isSpeedLocked = false
+            ui.showSpeedLockBanner = false
+        }
+    }
+    LaunchedEffect(mediaUri) {
+        ui.isSpeedLocked = false
+        ui.showSpeedLockBanner = false
+        ui.showZoomBanner = false
+    }
+    LaunchedEffect(ui.showZoomBanner, ui.zoomBannerSeq) {
+        if (ui.showZoomBanner) {
+            delay(2400L)
+            ui.showZoomBanner = false
         }
     }
     LaunchedEffect(screenshotEventId) {
@@ -419,6 +445,9 @@ fun VideoPlayerScreen(
             delay(2200L)
             ui.visibleScreenshotMsg = null
         }
+    }
+    LaunchedEffect(ui.controlsVisible, isInPipMode) {
+        onControlsVisibilityChanged(ui.controlsVisible && !isInPipMode)
     }
     LaunchedEffect(ui.controlsVisible, isPlaying, ui.isAnySheetOpen, isLocked, isInPipMode, hudAutoHideMs, ui.isScrubbingGlassSeekbar, ui.userHudInteractionSeq) {
         if (isInPipMode) {
@@ -743,9 +772,11 @@ fun VideoPlayerScreen(
                 showLockBtn = true,
                 showBgAudioBtn = true,
                 showVolumeHud = ui.showVolumeHud && !ui.showSeekPreviewHud,
+                isVolumeDragging = ui.isVolumeDragging,
                 volumeLevel = ui.currentVolume,
                 volumeBoostCap = volumeBoostCap,
                 showBrightnessHud = ui.showBrightnessHud && !ui.showSeekPreviewHud,
+                isBrightnessDragging = ui.isBrightnessDragging,
                 brightnessLevel = ui.currentBrightness,
                 doubleTapRippleSide = ui.doubleTapRippleSide,
                 accumulatedDoubleTapSec = ui.accumulatedDoubleTapSec,
@@ -782,7 +813,7 @@ fun VideoPlayerScreen(
                 onToggleAbLoop = { ui.showAbLoopSheet = true },
                 onToggleBackgroundAudio = onToggleBackgroundPlayback,
                 onCaptureScreenshot = onCaptureScreenshot,
-                onClipTrimClick = { ui.showAbLoopSheet = true },
+                onClipTrimClick = { ui.showClipTrimmerSheet = true },
                 onZoomClick = { ui.showZoomSheet = true },
                 onPipClick = onPipClick,
                 onFullscreenAspectClick = cycleAspectMode,
@@ -943,6 +974,7 @@ fun VideoPlayerScreen(
                 onNextTrack = onNextTrack,
                 onSeek = onSeek
             )
+            }
 
             if (hasNextTrack && durationMs > 30_000L && currentQueueIndex + 1 in queueTitles.indices) {
                 UpNextCountdownOverlay(
@@ -964,7 +996,7 @@ fun VideoPlayerScreen(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 66.dp)
+                    .padding(top = if (isLandscape) 66.dp else 118.dp)
             ) {
                 Surface(
                     shape = CircleShape,
@@ -981,7 +1013,6 @@ fun VideoPlayerScreen(
                     )
                 }
             }
-        }
     }
 
     VideoPlayerAllSheetsHost(

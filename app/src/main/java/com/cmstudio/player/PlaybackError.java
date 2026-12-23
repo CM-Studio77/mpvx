@@ -59,11 +59,15 @@ public final class PlaybackError {
             text.append(summary);
         }
         if (error != null) {
+            final String safeMsg = com.cmstudio.player.diagnostics.PlaybackDiagnosticsLog.INSTANCE
+                    .redactSensitiveInfo(error.getMessage() == null ? "" : error.getMessage());
             text.append("Code: ").append(error.getErrorCodeName())
                     .append(" (").append(error.errorCode).append(")\n")
-                    .append("Message: ").append(error.getMessage()).append('\n');
+                    .append("Message: ").append(safeMsg).append('\n');
             if (error.getCause() != null) {
-                text.append("Cause: ").append(error.getCause()).append('\n');
+                final String safeCause = com.cmstudio.player.diagnostics.PlaybackDiagnosticsLog.INSTANCE
+                        .redactSensitiveInfo(String.valueOf(error.getCause()));
+                text.append("Cause: ").append(safeCause).append('\n');
             }
         }
         return text.toString();

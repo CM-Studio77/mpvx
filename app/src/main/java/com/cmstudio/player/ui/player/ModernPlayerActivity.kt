@@ -52,7 +52,20 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.cmstudio.player.torrent.BuiltInTorrentStatus
+import com.cmstudio.player.torrent.MpvxTorrentEngine
+import com.cmstudio.player.torrent.MpvxTorrentRangeMath
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -183,6 +196,19 @@ class ModernPlayerActivity : ComponentActivity() {
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var equalizer: Equalizer? = null
     private var dynamicsProcessing: DynamicsProcessing? = null
+    private val audioFxLock = Any()
+    private val audioFxGeneration = AtomicInteger(0)
+    private val audioFxExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "mpvx-audio-fx").apply { isDaemon = true }
+    }
+    @Volatile private var lastAppliedScreenBrightness: Float = -1f
+    @Volatile private var lastExoHadEffects: Boolean = false
+    @Volatile private var lastExoEffectSignature: String = "0,0,0,0,0,0"
+    @Volatile private var lastExoFilterFlushMs: Long = 0L
+    private var pendingBoostPrefValue: Int? = null
+    private var pendingBrightPrefValue: Float? = null
+    private var pendingZoomPrefValue: Float? = null
+    private val gesturePrefsFlushRunnable = Runnable { flushPendingGesturePrefs() }
     private var activeAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var boundVideoAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var intentIoJob: Job? = null
@@ -204,6 +230,8 @@ class ModernPlayerActivity : ComponentActivity() {
     private var isSwitchingEngineState by mutableStateOf(false)
     @Volatile
     private var pendingAutoPlayOnSwitch: Boolean = true
+    @Volatile
+    private var isActivityInForeground: Boolean = true
     private var lastKnownVideoRotation by mutableIntStateOf(0)
     private var orientationModeState by mutableStateOf("Auto-Rotate")
 
@@ -288,6 +316,7 @@ class ModernPlayerActivity : ComponentActivity() {
     private var secondarySubTitleState by mutableStateOf("")
     private var activePrimaryCueTextState by mutableStateOf("")
     private var translatedCueTextState by mutableStateOf("")
+    private var playerControlsVisibleState by mutableStateOf(true)
 
     private var sleepTimerRemainingMsState by mutableLongStateOf(0L)
     private var sleepTimerUntilEndState by mutableStateOf(false)
@@ -300,6 +329,13 @@ class ModernPlayerActivity : ComponentActivity() {
     private var resolvingYtdlpForUri: String? = null
     @Volatile
     private var nativeFallbackAttemptedForUri: String? = null
+    @Volatile
+    private var frameProcessingRetryCount: Int = 0
+    @Volatile
+    private var appliedAudioOverrideForUri: String? = null
+    @Volatile
+    private var appliedSubtitleOverrideForUri: String? = null
+    @Volatile
     private var intentHttpHeadersState: Map<String, String> = emptyMap()
     private var probedMimeTypeState by mutableStateOf<String?>(null)
     private var hasExplicitIntentTitleState by mutableStateOf(false)
@@ -307,6 +343,35 @@ class ModernPlayerActivity : ComponentActivity() {
     private var streamArtworkUrlState by mutableStateOf<String?>(null)
     private var lastResolvedIsLandscape: Boolean? = null
     private var folderProfileState by mutableStateOf<com.cmstudio.player.ui.FolderPlaybackProfile?>(null)
+
+    private var pendingFallbackPicker: ((Uri) -> Unit)? = null
+
+    private val fallbackGetContentLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { pickedUri: Uri? ->
+        val callback = pendingFallbackPicker
+        pendingFallbackPicker = null
+        if (pickedUri != null) {
+            callback?.invoke(pickedUri)
+        }
+    }
+
+    private fun launchDocumentPickerSafe(
+        openLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>,
+        mimeTypes: Array<String>,
+        fallbackMime: String,
+        onPicked: (Uri) -> Unit
+    ) {
+        val opened = runCatching { openLauncher.launch(mimeTypes) }.isSuccess
+        if (!opened) {
+            pendingFallbackPicker = onPicked
+            val fallbackOpened = runCatching { fallbackGetContentLauncher.launch(fallbackMime) }.isSuccess
+            if (!fallbackOpened) {
+                pendingFallbackPicker = null
+                Toast.makeText(this@ModernPlayerActivity, "No file picker available", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     private val subtitlePickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -397,7 +462,11 @@ class ModernPlayerActivity : ComponentActivity() {
                     }
                 }
                 Intent.ACTION_USER_PRESENT -> {
-                    if (pausedByScreenLock && AppSettings.autoplayAfterScreenUnlock.value && !isDestroyed) {
+                    if (pausedByScreenLock &&
+                        AppSettings.autoplayAfterScreenUnlock.value &&
+                        !isDestroyed &&
+                        lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                    ) {
                         pausedByScreenLock = false
                         if (activeEngineMode == PlaybackEngineMode.MPV) {
                             MpvEngineController.play()
@@ -465,12 +534,16 @@ class ModernPlayerActivity : ComponentActivity() {
         activeEngineMode = resolveEffectiveEngineForCurrentMedia()
 
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val savedBoostCap = AppSettings.volumeBoostCapPct.value.coerceIn(100, 200).toFloat()
+        val savedBoostPct = AppSettings.audioBoost.value.toFloat().coerceIn(0f, savedBoostCap)
         val initialVolPct = if (audioManager != null) {
             val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
             val cur = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-            ((cur.toFloat() / max.toFloat()) * 100f).coerceIn(0f, 100f)
+            val isSysMuted = cur <= 0 || runCatching { audioManager.isStreamMute(AudioManager.STREAM_MUSIC) }.getOrDefault(false)
+            val sysPct = if (isSysMuted) 0f else ((cur.toFloat() / max.toFloat()) * 100f).coerceIn(0f, 100f)
+            if (isSysMuted) 0f else if (savedBoostPct > 100f && cur >= (max - 1)) savedBoostPct else sysPct
         } else {
-            AppSettings.audioBoost.value.toFloat()
+            savedBoostPct
         }
         val initialBright = if (AppSettings.rememberBrightness.value) {
             AppSettings.savedPlayerBrightness.value.coerceIn(0.01f, 2.0f).also { b ->
@@ -667,6 +740,7 @@ class ModernPlayerActivity : ComponentActivity() {
                         } else {
                             // Clear previous cue's translation immediately so stale dialogue never lingers on screen
                             translatedCueTextState = ""
+                            kotlinx.coroutines.delay(180L)
                             val outcome = com.cmstudio.player.subtitle.OnlineSubtitleClient.translateCueSmart(
                                 text = cueSnapshot,
                                 targetLang = translateSubsLang,
@@ -676,7 +750,12 @@ class ModernPlayerActivity : ComponentActivity() {
                             )
                             val latestClean = com.cmstudio.player.subtitle.OnlineSubtitleClient.sanitizeSubtitleCue(activePrimaryCueTextState)
                             if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == true && latestClean == cueSnapshot) {
-                                translatedCueTextState = outcome.text
+                                val translated = outcome.text.trim()
+                                translatedCueTextState = if (outcome.succeeded && translated.isNotEmpty() && !translated.equals(cueSnapshot, ignoreCase = true)) {
+                                    translated
+                                } else {
+                                    ""
+                                }
                             }
                         }
                     }
@@ -791,7 +870,7 @@ class ModernPlayerActivity : ComponentActivity() {
                 }
                 while (ambientModeEnabled && !isInPipState && activeEngineMode == PlaybackEngineMode.NATIVE) {
                     val pv = playerView
-                    if (pv != null) {
+                    if (pv != null && isPlayingState) {
                         sampleAmbientAuraColor(pv)
                     }
                     delay(1200L)
@@ -952,7 +1031,9 @@ class ModernPlayerActivity : ComponentActivity() {
                     }
                     videoTrackOptionsState = mpvSnap.videoTracks
                     audioTrackOptionsState = mpvSnap.audioTracks
+                    tryRestoreRememberedAudioTrack(mpvSnap.audioTracks, isMpv = true)
                     subtitleTrackOptionsState = mpvSnap.subtitleTracks
+                    tryRestoreRememberedSubtitleTrack(mpvSnap.subtitleTracks, isMpv = true)
                     subtitlesDisabledState = mpvSnap.subtitleTracks.none { it.selected }
                     activePrimaryCueTextState = if (subtitlesDisabledState) "" else mpvSnap.currentSubText
                     if (mpvSnap.lastError != null && activePlaybackError == null) {
@@ -1113,7 +1194,8 @@ class ModernPlayerActivity : ComponentActivity() {
                     MpvEngineController.setVideoFilter("hue", filterHue)
                     MpvEngineController.setVideoFilter("sharpen", filterSharpness)
                 } else if (activeEngineMode == PlaybackEngineMode.NATIVE) {
-                    // Exo applies the same colour filters through Media3 GPU effects.
+                    // Debounce Media3 GL effect pipeline rebuilds so dragging sliders never freezes ExoPlayer.
+                    delay(450L)
                     applyExoVideoFilters()
                 }
             }
@@ -1146,7 +1228,9 @@ class ModernPlayerActivity : ComponentActivity() {
                 if (!mediaReady) return@LaunchedEffect
 
                 delay(450L)
-                val rawCandidate = videoTitleState.ifBlank { resolveDisplayName(mediaUri) }
+                val rawCandidate = videoTitleState.ifBlank {
+                    withContext(Dispatchers.IO) { resolveDisplayName(mediaUri) }
+                }
                 val searchTitleWithExt = StreamTitleResolver.cleanSubtitleSearchQuery(rawCandidate)
                 if (searchTitleWithExt.isBlank()) return@LaunchedEffect
                 val queryTitle = searchTitleWithExt
@@ -1197,7 +1281,7 @@ class ModernPlayerActivity : ComponentActivity() {
             }
 
             // Apply SubtitleView / MPV styles in real time
-            LaunchedEffect(subFontSize, subColor, subBgColor, subBgOpacity, subEdgeType, subBottomPadding, subBold, subItalic, subAlignment, subCustomFontUri, subOverrideAss, subScaleByWindow, playerView, activeEngineMode) {
+            LaunchedEffect(subFontSize, subColor, subBgColor, subBgOpacity, subEdgeType, subBottomPadding, subBold, subItalic, subAlignment, subCustomFontUri, subOverrideAss, subScaleByWindow, playerControlsVisibleState, playerView, activeEngineMode) {
                 applySubtitleStyling(playerView?.subtitleView)
             }
 
@@ -1480,20 +1564,29 @@ class ModernPlayerActivity : ComponentActivity() {
                         onResetVideoQualityAuto = { resetVideoQualityToAuto() },
                         onSelectAudioTrack = { g, t -> selectTrack(C.TRACK_TYPE_AUDIO, g, t) },
                         onRequestExternalAudioFile = {
-                            runCatching { audioPickerLauncher.launch(arrayOf("audio/*", "*/*")) }
-                                .onFailure { Toast.makeText(this@ModernPlayerActivity, "No file picker available", Toast.LENGTH_SHORT).show() }
+                            launchDocumentPickerSafe(
+                                openLauncher = audioPickerLauncher,
+                                mimeTypes = arrayOf("audio/*", "application/octet-stream", "*/*"),
+                                fallbackMime = "audio/*"
+                            ) { pickedUri -> attachExternalAudioUri(pickedUri) }
                         },
                         onSelectSubtitleTrack = { g, t -> selectTrack(C.TRACK_TYPE_TEXT, g, t) },
                         onSelectSecondarySubtitleTrack = { sub -> selectSecondarySubtitleOption(sub) },
                         onDisableSubtitles = { disableTrackType(C.TRACK_TYPE_TEXT) },
                         onRequestSubtitleFile = {
-                            runCatching { subtitlePickerLauncher.launch(arrayOf("*/*")) }
-                                .onFailure { Toast.makeText(this@ModernPlayerActivity, "No file picker available", Toast.LENGTH_SHORT).show() }
+                            launchDocumentPickerSafe(
+                                openLauncher = subtitlePickerLauncher,
+                                mimeTypes = arrayOf("*/*"),
+                                fallbackMime = "*/*"
+                            ) { pickedUri -> attachExternalSubtitleUri(pickedUri) }
                         },
                         onAttachExternalSubtitleUri = { subUri -> attachExternalSubtitleUri(subUri) },
                         onRequestSecondarySubtitleFile = {
-                            runCatching { secondarySubtitlePickerLauncher.launch(arrayOf("*/*")) }
-                                .onFailure { Toast.makeText(this@ModernPlayerActivity, "No file picker available", Toast.LENGTH_SHORT).show() }
+                            launchDocumentPickerSafe(
+                                openLauncher = secondarySubtitlePickerLauncher,
+                                mimeTypes = arrayOf("*/*"),
+                                fallbackMime = "*/*"
+                            ) { pickedUri -> loadSecondarySubtitleUri(pickedUri) }
                         },
                         onClearSecondarySubtitle = {
                             secondaryCuesState = emptyList()
@@ -1501,15 +1594,19 @@ class ModernPlayerActivity : ComponentActivity() {
                             secondarySubTitleState = ""
                         },
                         onRequestCustomSubtitleFont = {
-                            runCatching { customFontPickerLauncher.launch(arrayOf("*/*")) }
-                                .onFailure { Toast.makeText(this@ModernPlayerActivity, "No file picker available", Toast.LENGTH_SHORT).show() }
+                            launchDocumentPickerSafe(
+                                openLauncher = customFontPickerLauncher,
+                                mimeTypes = arrayOf("*/*"),
+                                fallbackMime = "*/*"
+                            ) { pickedUri -> importCustomSubtitleFont(pickedUri) }
                         },
                         onClearCustomSubtitleFont = { AppSettings.setSubtitleCustomFont("", "System Default") },
                         onSubtitleDelayChange = { ms ->
-                            subtitleDelayAtomic.set(ms)
-                            AppSettings.setSubtitleDelayMs(ms)
+                            val clamped = ms.coerceIn(-60_000, 60_000)
+                            subtitleDelayAtomic.set(clamped)
+                            AppSettings.setSubtitleDelayMs(clamped)
                             if (activeEngineMode == PlaybackEngineMode.MPV) {
-                                MpvEngineController.setSubtitleDelayMs(ms)
+                                MpvEngineController.setSubtitleDelayMs(clamped)
                             }
                         },
                         onSubtitleSpeedChange = { milli ->
@@ -1664,7 +1761,8 @@ class ModernPlayerActivity : ComponentActivity() {
                             abLoopActiveState = enabled
                             if (enabled && abLoopStartMsState >= 0L) {
                                 val pos = currentPositionMsState
-                                if (pos < abLoopStartMsState || pos > abLoopEndMsState) {
+                                val pastEnd = abLoopEndMsState >= 0L && pos > abLoopEndMsState
+                                if (pos < abLoopStartMsState || pastEnd) {
                                     if (activeEngineMode == PlaybackEngineMode.MPV) {
                                         MpvEngineController.seekTo(abLoopStartMsState)
                                     } else {
@@ -1691,20 +1789,28 @@ class ModernPlayerActivity : ComponentActivity() {
                             currentUriState?.let { u -> AppSettings.setVideoAspectOverride(u.toString(), mode) }
                         },
                         onZoomPanChange = { scale, panX, panY ->
-
                             val clampedZoom = scale.coerceIn(0.5f, 4.0f)
                             zoomScaleState = clampedZoom
-                            if (AppSettings.rememberPinchZoom.value) AppSettings.setSavedPinchZoomScale(clampedZoom)
+                            if (AppSettings.rememberPinchZoom.value) {
+                                pendingZoomPrefValue = clampedZoom
+                                scheduleGesturePrefsFlush()
+                            }
                             panOffsetXState = panX
                             panOffsetYState = panY
                         },
                         onBrightnessChange = { brightness ->
                             val clamped = brightness.coerceIn(0.01f, 2.0f)
-                            val params = window.attributes
-                            params.screenBrightness = clamped.coerceIn(0.01f, 1.0f); brightnessBoostAlphaState = if (clamped > 1.0f) ((clamped - 1.0f) * 0.20f).coerceIn(0f, 0.20f) else 0f
-                            window.attributes = params
+                            val winBright = clamped.coerceIn(0.01f, 1.0f)
+                            brightnessBoostAlphaState = if (clamped > 1.0f) ((clamped - 1.0f) * 0.20f).coerceIn(0f, 0.20f) else 0f
+                            if (abs(winBright - lastAppliedScreenBrightness) >= 0.004f) {
+                                lastAppliedScreenBrightness = winBright
+                                val params = window.attributes
+                                params.screenBrightness = winBright
+                                window.attributes = params
+                            }
                             if (AppSettings.rememberBrightness.value) {
-                                AppSettings.setSavedPlayerBrightness(clamped)
+                                pendingBrightPrefValue = clamped
+                                scheduleGesturePrefsFlush()
                             }
                         },
                         onVolumeChange = { volPct -> applyVolumeAndBoost(volPct) },
@@ -1721,6 +1827,9 @@ class ModernPlayerActivity : ComponentActivity() {
                                 Toast.makeText(this@ModernPlayerActivity, "${btn.title}: MPV command active in libmpv mode", Toast.LENGTH_SHORT).show()
                             }
                         },
+                        onControlsVisibilityChanged = { visible ->
+                            playerControlsVisibleState = visible
+                        },
                         onPipClick = { enterPiPMode() },
                         onBackClick = {
                             if (AppSettings.videoMiniPlayerEnabled.value &&
@@ -1728,6 +1837,12 @@ class ModernPlayerActivity : ComponentActivity() {
                                 isPlayingState && !isInPipState
                             ) {
                                 enterPiPMode()
+                            } else if (AppSettings.backgroundPlayback.value && isPlayingState) {
+                                persistCurrentPlayback()
+                                activeVideoPlayerForService()?.let { svcPlayer ->
+                                    MediaPlaybackService.attachVideoPlayer(this@ModernPlayerActivity, svcPlayer)
+                                }
+                                moveTaskToBack(true)
                             } else {
                                 persistCurrentPlayback()
                                 MediaPlaybackService.detachVideoPlayer(this@ModernPlayerActivity, activeVideoPlayerForService())
@@ -1735,6 +1850,37 @@ class ModernPlayerActivity : ComponentActivity() {
                             }
                         }
                     )
+
+                    val torrentStatus by MpvxTorrentEngine.status.collectAsState()
+                    val isBuiltInTorrentPlayback = MpvxTorrentEngine.isBuiltInStreamUrl(currentUriState?.toString())
+                    val showP2pHud = isBuiltInTorrentPlayback &&
+                        !isInPipState &&
+                        (debouncedStreamBuffering || playerControlsVisibleState)
+                    val streamingTelemetry = torrentStatus as? BuiltInTorrentStatus.Streaming
+                    if (showP2pHud && streamingTelemetry != null) {
+                        val speedLabel = MpvxTorrentRangeMath.formatRateBytesPerSec(streamingTelemetry.downloadRateBytes)
+                        val bufferPct = (streamingTelemetry.bufferProgress * 100f).roundToInt().coerceIn(0, 100)
+                        Surface(
+                            shape = CircleShape,
+                            color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.68f),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .statusBarsPadding()
+                                .padding(top = 56.dp, end = 16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "P2P ↓ $speedLabel • ${streamingTelemetry.seeds}/${streamingTelemetry.peers} • $bufferPct%",
+                                    color = androidx.compose.ui.graphics.Color(0xFFE2E8F0),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1742,6 +1888,7 @@ class ModernPlayerActivity : ComponentActivity() {
 
     private fun extractMediaDimensionsAndOrientation(ctx: Context, uri: Uri) {
         val appCtx = ctx.applicationContext
+        val gen = mediaPrepGeneration
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching {
                 val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
@@ -1760,6 +1907,7 @@ class ModernPlayerActivity : ComponentActivity() {
                     if (rawW > 0 && rawH > 0) {
                         val (dispW, dispH) = PlayerControlCatalog.resolveDisplayDimensions(rawW, rawH, rot)
                         withContext(Dispatchers.Main) {
+                            if (isDestroyed || mediaPrepGeneration != gen || currentUriState != uri) return@withContext
                             lastKnownVideoRotation = rot
                             if (!hasResolvedVideoSize || (videoWidthPx == 0 && videoHeightPx == 0)) {
                                 videoWidthPx = dispW
@@ -1780,6 +1928,7 @@ class ModernPlayerActivity : ComponentActivity() {
 
     private fun parseAndLoadIntent(intent: Intent?, rebuildPlayer: Boolean) {
         if (intent == null) return
+        flushPendingGesturePrefs()
         val extractedUri: Uri? = when (intent.action) {
             Intent.ACTION_SEND -> {
                 val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1788,10 +1937,9 @@ class ModernPlayerActivity : ComponentActivity() {
                     @Suppress("DEPRECATION")
                     intent.getParcelableExtra(Intent.EXTRA_STREAM)
                 }
-                streamUri ?: intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.let { txt ->
-                    val token = txt.lineSequence().firstOrNull { it.contains("://") }?.trim() ?: txt
-                    runCatching { Uri.parse(token) }.getOrNull()
-                }
+                streamUri ?: com.cmstudio.player.ui.extractSharedDeepLinkToken(
+                    intent.getStringExtra(Intent.EXTRA_TEXT)
+                )?.let { token -> runCatching { Uri.parse(token) }.getOrNull() }
             }
             else -> {
                 intent.data ?: intent.getStringExtra("video_uri")?.let { runCatching { Uri.parse(it) }.getOrNull() }
@@ -1802,6 +1950,33 @@ class ModernPlayerActivity : ComponentActivity() {
             if (currentUriState == null) {
                 activePlaybackError = "No playable media URI was provided."
             }
+            return
+        }
+
+        // Guard against external intents targeting private app storage (cookies, prefs, databases, scripts)
+        if (!intent.getBooleanExtra("from_home", false) &&
+            com.cmstudio.player.ui.isPrivateAppFilePath(extractedUri.toString(), applicationInfo.dataDir)
+        ) {
+            Toast.makeText(this, "Blocked access to private app file URI", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+
+        // Route Syncplay invite links & magnet/torrent links shared via ACTION_SEND cleanly to ModernHomeActivity
+        val schemeLower = extractedUri.scheme?.lowercase(Locale.ROOT).orEmpty()
+        val isSyncplayInvite = schemeLower == "mpvx" && extractedUri.host.equals("syncplay", ignoreCase = true)
+        val isTorrentLink = com.cmstudio.player.ui.servers.TorrentMagnetParser.isTorrentOrMagnet(
+            extractedUri.toString(),
+            intent.type
+        )
+        if (isSyncplayInvite || isTorrentLink) {
+            val forward = Intent(this, com.cmstudio.player.ui.ModernHomeActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                data = extractedUri
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            runCatching { startActivity(forward) }
+            finish()
             return
         }
 
@@ -1912,6 +2087,10 @@ class ModernPlayerActivity : ComponentActivity() {
         hasResolvedVideoSize = false
         videoWidthPx = 0
         videoHeightPx = 0
+        appliedSubtitleOverrideForUri = null
+        appliedAudioOverrideForUri = null
+        activePrimaryCueTextState = ""
+        translatedCueTextState = ""
         lastKnownVideoRotation = 0
         naturalVideoAspect = 16f / 9f
 
@@ -1920,7 +2099,12 @@ class ModernPlayerActivity : ComponentActivity() {
 
         // Merge local sibling sidecar subtitles + third-party launcher intent subtitles (`subs` / `subs.enable`)
         val intentSubs = parseLaunchSubtitles(intent.extras)
-        addedSubtitles = intentSubs
+        val savedSubConfig = restoreSavedExternalSubtitleConfigFor(extractedUri)
+        addedSubtitles = if (savedSubConfig != null && intentSubs.none { it.uri == savedSubConfig.uri }) {
+            intentSubs + savedSubConfig
+        } else {
+            intentSubs
+        }
 
         val intentExtraAudios = mutableListOf<Uri>()
         intent.getStringExtra("extra_audio_uri")?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
@@ -1934,6 +2118,9 @@ class ModernPlayerActivity : ComponentActivity() {
         addedExternalAudioUris = intentExtraAudios
         resolvingYtdlpForUri = null
         nativeFallbackAttemptedForUri = null
+        frameProcessingRetryCount = 0
+        appliedAudioOverrideForUri = null
+        appliedSubtitleOverrideForUri = null
 
         perVideoEngineOverride = AppSettings.getVideoEngineOverride(extractedUri.toString())
         loadedMpvInitial = false
@@ -2011,7 +2198,7 @@ class ModernPlayerActivity : ComponentActivity() {
             if (queueUrisState.size == 1 && tokenEntries == null && urisExtra.isNullOrEmpty()) {
                 queueTitlesState = listOf(titleFromUri)
             }
-            addedSubtitles = (sidecarSubs + intentSubs).distinctBy { it.uri }
+            addedSubtitles = (addedSubtitles + sidecarSubs + intentSubs).distinctBy { it.uri }
             if (savedResume != null) {
                 pendingResumePositionMs = savedResume
             }
@@ -2127,6 +2314,7 @@ class ModernPlayerActivity : ComponentActivity() {
     }
 
     private fun switchEngineInternal(targetMode: PlaybackEngineMode, resumePosMs: Long, autoPlay: Boolean) {
+        flushPendingGesturePrefs()
         PlaybackDiagnosticsLog.info(
             engine = targetMode.name,
             category = "ENGINE",
@@ -2144,6 +2332,12 @@ class ModernPlayerActivity : ComponentActivity() {
         hasResolvedVideoSize = false
         videoWidthPx = 0
         videoHeightPx = 0
+        appliedSubtitleOverrideForUri = null
+        appliedAudioOverrideForUri = null
+        audioTrackOptionsState = emptyList()
+        subtitleTrackOptionsState = emptyList()
+        activePrimaryCueTextState = ""
+        translatedCueTextState = ""
 
         val resumePos = resumePosMs.coerceAtLeast(0L)
         pendingResumePositionMs = resumePos
@@ -2295,6 +2489,8 @@ class ModernPlayerActivity : ComponentActivity() {
                     }
                 }
             }
+            val oldPv = playerView
+            val existingExo = exoPlayer
             playerView = pv
             applySubtitleStyling(pv.subtitleView)
 
@@ -2307,12 +2503,21 @@ class ModernPlayerActivity : ComponentActivity() {
             )
             applyAspectAndSurfaceZoom()
 
-            createAndPreparePlayer(
-                container.context,
-                pv,
-                startPosOverride = pendingResumePositionMs.takeIf { it >= 0L },
-                autoPlay = pendingAutoPlayOnSwitch
-            )
+            if (existingExo != null) {
+                // Switching SURFACE_VIEW <-> TEXTURE_VIEW (e.g. Mirror / Vertical Flip):
+                // rebind the live ExoPlayer instead of destroying it and resetting playback to 00:00.
+                PlayerView.switchTargetView(existingExo, oldPv, pv)
+                pv.keepScreenOn = true
+                oldPv?.player = null
+            } else {
+                oldPv?.player = null
+                createAndPreparePlayer(
+                    container.context,
+                    pv,
+                    startPosOverride = pendingResumePositionMs.takeIf { it >= 0L },
+                    autoPlay = pendingAutoPlayOnSwitch
+                )
+            }
             pv.post {
                 if (playerView === pv && activeEngineMode == PlaybackEngineMode.NATIVE) {
                     applyAspectAndSurfaceZoom()
@@ -2327,10 +2532,33 @@ class ModernPlayerActivity : ComponentActivity() {
         val targetUri = currentUriState ?: return
         activePlaybackError = null
         activePlaybackErrorDetails = null
+        appliedSubtitleOverrideForUri = null
+        appliedAudioOverrideForUri = null
+        audioTrackOptionsState = emptyList()
+        activePrimaryCueTextState = ""
+        translatedCueTextState = ""
+        subtitleTrackOptionsState = emptyList()
         val appCtx = ctx.applicationContext
         val renderCfg = AppSettings.currentEngineRenderConfig()
-        val subsSnapshot = if (AppSettings.subtitlesEnabled.value) addedSubtitles.map { it.uri } else emptyList()
+        val subsSnapshot = buildList {
+            val savedSub = currentUriState?.let { AppSettings.getVideoSubtitleOverride(it.toString()) }
+            val hasSavedExternal = savedSub != null && !savedSub.disabled && savedSub.uriString.isNotBlank()
+            if (AppSettings.subtitlesEnabled.value || hasSavedExternal) {
+                addedSubtitles.forEach { add(it.uri) }
+                if (hasSavedExternal) {
+                    val savedUri = runCatching { Uri.parse(savedSub!!.uriString) }.getOrNull()
+                    val exists = savedUri?.let { u ->
+                        u.scheme != "file" || (u.path != null && File(u.path!!).isFile)
+                    } == true
+                    if (exists && savedUri != null && none { it == savedUri }) {
+                        add(savedUri)
+                    }
+                }
+            }
+        }
         val audioSnapshot = addedExternalAudioUris.toList()
+        val initMuted = isSystemOrBoostMuted()
+        val initVolPct = if (initMuted) 0 else resolveInitialMpvVolumePct()
         mpvLoadJob?.cancel()
         mpvLoadJob = lifecycleScope.launch {
             val ok = MpvEngineController.ensureInitializedAsync(appCtx, renderCfg)
@@ -2380,6 +2608,11 @@ class ModernPlayerActivity : ComponentActivity() {
                 putAll(com.cmstudio.player.ui.network.NetworkPlaybackHeaders.getHeadersForUrl(targetUri.toString()))
                 putAll(intentHttpHeadersState)
             }
+            val allowAutoPlayNow = autoPlay && (
+                isActivityInForeground ||
+                    AppSettings.backgroundPlayback.value ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode)
+                )
             MpvEngineController.loadMediaAsync(
                 context = appCtx,
                 uri = targetUri,
@@ -2391,7 +2624,9 @@ class ModernPlayerActivity : ComponentActivity() {
                 repeatMode = AppSettings.playerRepeatMode.value,
                 initialSubUris = subsSnapshot,
                 initialAudioUris = audioSnapshot,
-                autoPlay = autoPlay
+                autoPlay = allowAutoPlayNow,
+                initialVolumePct = initVolPct,
+                initialMuted = initMuted
             )
             if (!isActive || currentUriState != targetUri || activeEngineMode != PlaybackEngineMode.MPV) return@launch
             applySubtitleStyling(null)
@@ -2400,7 +2635,7 @@ class ModernPlayerActivity : ComponentActivity() {
             MpvEngineController.setSubtitleSpeedMilli(subtitleSpeedAtomic.get())
             val bands = EqualizerPresetsCatalog.bandsForPreset(AppSettings.eqPreset.value, AppSettings.eqCustomBandsDb.value)
             MpvEngineController.applyAudioEffects(
-                boostPct = AppSettings.audioBoost.value,
+                boostPct = if (isSystemOrBoostMuted()) 0 else AppSettings.audioBoost.value.coerceIn(0, AppSettings.volumeBoostCapPct.value),
                 eqBandsDb = bands,
                 channelMode = AppSettings.audioChannelMode.value,
                 nightCompressor = AppSettings.nightModeCompressor.value,
@@ -2459,24 +2694,42 @@ class ModernPlayerActivity : ComponentActivity() {
 
     private fun applyExoVideoFilters(player: ExoPlayer? = exoPlayer) {
         val target = player ?: return
+        if (target.playbackState == Player.STATE_BUFFERING || target.playbackState == Player.STATE_IDLE) {
+            return
+        }
+        val c = AppSettings.filterContrast.value
+        val b = AppSettings.filterBrightness.value
+        val s = AppSettings.filterSaturation.value
+        val g = AppSettings.filterGamma.value
+        val h = AppSettings.filterHue.value
+        val sh = AppSettings.filterSharpness.value
+        val signature = "$c,$b,$s,$g,$h,$sh"
+        if (signature == lastExoEffectSignature) {
+            return
+        }
         val effects = ExoVideoFilterEffects.build(
-            contrast = AppSettings.filterContrast.value,
-            brightness = AppSettings.filterBrightness.value,
-            saturation = AppSettings.filterSaturation.value,
-            gamma = AppSettings.filterGamma.value,
-            hue = AppSettings.filterHue.value,
-            sharpness = AppSettings.filterSharpness.value
+            contrast = c,
+            brightness = b,
+            saturation = s,
+            gamma = g,
+            hue = h,
+            sharpness = sh
         )
+        if (effects.isEmpty() && !lastExoHadEffects) {
+            lastExoEffectSignature = signature
+            return
+        }
+        lastExoEffectSignature = signature
+        lastExoHadEffects = effects.isNotEmpty()
         // HDR / Dolby Vision streams can reject the GL effect pipeline on some
         // devices; fall back to an unfiltered picture instead of breaking playback.
 
         runCatching {
             target.setVideoEffects(effects)
-            if (!target.isPlaying && target.playbackState == Player.STATE_READY) {
-                target.seekTo(target.currentPosition)
-            }
         }
             .onFailure { error ->
+                lastExoHadEffects = false
+                lastExoEffectSignature = "0,0,0,0,0,0"
                 PlaybackDiagnosticsLog.warn(
                     engine = "EXO",
                     category = "VIDEO_FILTERS",
@@ -2495,6 +2748,12 @@ class ModernPlayerActivity : ComponentActivity() {
         val appCtx = ctx.applicationContext
         pv.player = null
         releaseEffectsAndPlayer()
+        appliedSubtitleOverrideForUri = null
+        appliedAudioOverrideForUri = null
+        audioTrackOptionsState = emptyList()
+        activePrimaryCueTextState = ""
+        translatedCueTextState = ""
+        subtitleTrackOptionsState = emptyList()
 
         val selector = DefaultTrackSelector(appCtx).apply {
             setParameters(
@@ -2574,7 +2833,7 @@ class ModernPlayerActivity : ComponentActivity() {
             perUriHeadersProvider = { reqUrl ->
                 linkedMapOf<String, String>().apply {
                     AppSettings.ytdlCustomReferer.value.takeIf { it.isNotBlank() }?.let { put("Referer", it) }
-                    putAll(activeIntentHeaders)
+                    putAll(intentHttpHeadersState)
                     putAll(com.cmstudio.player.ui.network.NetworkPlaybackHeaders.getHeadersForUrl(reqUrl))
                 }
             },
@@ -2643,12 +2902,20 @@ class ModernPlayerActivity : ComponentActivity() {
         val bufRebuffer = AppSettings.bufferForPlaybackAfterRebufferMs.value.coerceIn(500, 20000)
         val safeMinBuf = maxOf(AppSettings.minBufferMs.value.coerceAtLeast(1500), bufPlay, bufRebuffer)
         val safeMaxBuf = maxOf(AppSettings.maxBufferMs.value.coerceAtLeast(5000), safeMinBuf)
+        val am = appCtx.getSystemService(android.app.ActivityManager::class.java)
+        val memClassMb = am?.memoryClass ?: 192
+        val targetBufferBytes = when {
+            am?.isLowRamDevice == true || memClassMb <= 128 -> 16 * 1024 * 1024
+            memClassMb <= 256 -> 28 * 1024 * 1024
+            memClassMb <= 384 -> 40 * 1024 * 1024
+            else -> 48 * 1024 * 1024
+        }
         val loadControl = PatientLoadControl(
             DefaultLoadControl.Builder()
                 .setBufferDurationsMs(safeMinBuf, safeMaxBuf, bufPlay, bufRebuffer)
                 .setBackBuffer(10_000, false)
-                .setTargetBufferBytes(128 * 1024 * 1024)
-                .setPrioritizeTimeOverSizeThresholds(true)
+                .setTargetBufferBytes(targetBufferBytes)
+                .setPrioritizeTimeOverSizeThresholds(false)
                 .build()
         )
 
@@ -2665,7 +2932,7 @@ class ModernPlayerActivity : ComponentActivity() {
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
-            .setStuckBufferingDetectionTimeoutMs(Int.MAX_VALUE)
+            .setStuckBufferingDetectionTimeoutMs(60_000)
             .setSeekParameters(
                 if (AppSettings.fastSeekKeyframes.value) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT
             )
@@ -2678,12 +2945,16 @@ class ModernPlayerActivity : ComponentActivity() {
         }
         val pitch = if (AppSettings.audioPitchCorrection.value) 1.0f else currentSpeedState
         player.playbackParameters = PlaybackParameters(currentSpeedState, pitch)
+        player.volume = if (isSystemOrBoostMuted()) 0f else 1f
 
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 isNativeBufferingState = false
                 if (activeEngineMode != PlaybackEngineMode.NATIVE || isDestroyed) return
-                if (error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED) {
+                if (error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED &&
+                    frameProcessingRetryCount < 1
+                ) {
+                    frameProcessingRetryCount += 1
                     PlaybackDiagnosticsLog.warn(
                         engine = "EXO",
                         category = "VIDEO_FILTERS",
@@ -2765,6 +3036,9 @@ class ModernPlayerActivity : ComponentActivity() {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isNativeBufferingState = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_READY && isSystemOrBoostMuted()) {
+                    exoPlayer?.volume = 0f
+                }
                 if (playbackState == Player.STATE_READY && isSwitchingEngineState) {
                     isSwitchingEngineState = false
                     pv.post {
@@ -2803,12 +3077,14 @@ class ModernPlayerActivity : ComponentActivity() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                isPlayingState = isPlaying
                 if (isPlaying && isSwitchingEngineState) {
                     isSwitchingEngineState = false
                 }
             }
 
             override fun onRenderedFirstFrame() {
+                frameProcessingRetryCount = 0
                 if (isSwitchingEngineState) {
                     isSwitchingEngineState = false
                 }
@@ -2849,7 +3125,22 @@ class ModernPlayerActivity : ComponentActivity() {
                 val subList = collectTrackOptions(tracks, C.TRACK_TYPE_TEXT)
                 audioTrackOptionsState = audioList
                 liveExoTracksState = tracks
+                val selAudioCh = tracks.groups
+                    .firstOrNull { it.type == C.TRACK_TYPE_AUDIO && (0 until it.length).any { idx -> it.isTrackSelected(idx) } }
+                    ?.let { grp -> (0 until grp.length).firstOrNull { grp.isTrackSelected(it) }?.let { grp.getTrackFormat(it).channelCount } }
+                    ?: 0
+                if (selAudioCh > 0) {
+                    channelLayoutTextState = when (selAudioCh) {
+                        1 -> "Mono"
+                        2 -> "Stereo"
+                        6 -> "5.1"
+                        8 -> "7.1"
+                        else -> "${selAudioCh}ch"
+                    }
+                }
+                tryRestoreRememberedAudioTrack(audioList, isMpv = false)
                 subtitleTrackOptionsState = subList
+                tryRestoreRememberedSubtitleTrack(subList, isMpv = false)
                 subtitlesDisabledState = subList.none { it.selected }
                 if (subtitlesDisabledState) activePrimaryCueTextState = ""
                 updatePipAspectParams()
@@ -3109,6 +3400,7 @@ class ModernPlayerActivity : ComponentActivity() {
         } else {
             player.setMediaItem(mainItem)
         }
+        player.volume = if (isSystemOrBoostMuted()) 0f else 1f
         player.prepare()
         if (resumePosMs > 0L) {
             player.seekTo(resumePosMs)
@@ -3144,12 +3436,16 @@ class ModernPlayerActivity : ComponentActivity() {
 
     private fun jumpToQueueIndex(targetIndex: Int) {
         if (targetIndex !in queueUrisState.indices) return
+        flushPendingGesturePrefs()
         val nextUri = runCatching { Uri.parse(queueUrisState[targetIndex]) }.getOrNull() ?: return
         persistCurrentPlayback()
         currentQueueIndexState = targetIndex
         currentUriState = nextUri
         resolvingYtdlpForUri = null
         nativeFallbackAttemptedForUri = null
+        frameProcessingRetryCount = 0
+        appliedAudioOverrideForUri = null
+        appliedSubtitleOverrideForUri = null
         probedMimeTypeState = null
         intentHttpHeadersState = emptyMap()
         sourceStreamUrlState = nextUri.toString()
@@ -3157,6 +3453,10 @@ class ModernPlayerActivity : ComponentActivity() {
         hasResolvedVideoSize = false
         videoWidthPx = 0
         videoHeightPx = 0
+        appliedSubtitleOverrideForUri = null
+        appliedAudioOverrideForUri = null
+        activePrimaryCueTextState = ""
+        translatedCueTextState = ""
         lastKnownVideoRotation = 0
         naturalVideoAspect = 16f / 9f
         extractMediaDimensionsAndOrientation(this, nextUri)
@@ -3168,7 +3468,8 @@ class ModernPlayerActivity : ComponentActivity() {
         autoCropActiveState = false
         MpvEngineController.setVideoCrop("")
         droppedFramesTotalState = 0
-        addedSubtitles = emptyList()
+        appliedSubtitleOverrideForUri = null
+        addedSubtitles = listOfNotNull(restoreSavedExternalSubtitleConfigFor(nextUri))
         addedExternalAudioUris = emptyList()
         activePrimaryCueTextState = ""
         translatedCueTextState = ""
@@ -3229,7 +3530,12 @@ class ModernPlayerActivity : ComponentActivity() {
         val target = (player.currentPosition + stepSign * stepMs).coerceIn(0L, dur)
         player.setSeekParameters(SeekParameters.EXACT)
         player.seekTo(target)
-        player.setSeekParameters(if (AppSettings.fastSeekKeyframes.value) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT)
+        val restoreParams = if (AppSettings.fastSeekKeyframes.value) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT
+        ambientAuraHandler.postDelayed({
+            if (!isDestroyed && exoPlayer === player) {
+                runCatching { player.setSeekParameters(restoreParams) }
+            }
+        }, 250L)
         currentPositionMsState = target
     }
 
@@ -3263,6 +3569,17 @@ class ModernPlayerActivity : ComponentActivity() {
                     return@launch
                 }
                 val (subUri, config) = payload
+                val videoKey = currentUriState?.toString().orEmpty()
+                if (videoKey.isNotBlank()) {
+                    AppSettings.setVideoSubtitleOverride(
+                        videoKey = videoKey,
+                        uriString = subUri.toString(),
+                        displayName = displayName,
+                        trackIndex = -1,
+                        disabled = false
+                    )
+                    appliedSubtitleOverrideForUri = videoKey
+                }
                 if (activeEngineMode == PlaybackEngineMode.MPV) {
                     AppSettings.setSubtitlesEnabled(true)
                     val added = MpvEngineController.addExternalSubtitleAsync(appCtx, subUri)
@@ -3455,7 +3772,8 @@ class ModernPlayerActivity : ComponentActivity() {
         tracks.groups.forEachIndexed { groupIndex, group ->
             if (group.type == trackType) {
                 for (tIdx in 0 until group.length) {
-                    if (!group.isTrackSupported(tIdx)) continue
+                    val isSupported = group.isTrackSupported(tIdx)
+                    if (!isSupported && trackType != C.TRACK_TYPE_AUDIO) continue
                     val fmt = group.getTrackFormat(tIdx)
                     val fullLabel = if (trackType == C.TRACK_TYPE_VIDEO) {
                         val res = if (fmt.height > 0) "${fmt.height}p" else if (fmt.width > 0) "${fmt.width}w" else "Track $trackNum"
@@ -3468,7 +3786,13 @@ class ModernPlayerActivity : ComponentActivity() {
                                 locale.getDisplayLanguage(Locale.ENGLISH).ifBlank { lang.uppercase(Locale.US) }
                             }
                             ?: "Track $trackNum"
-                        val codecTag = fmt.sampleMimeType?.substringAfter('/')?.uppercase(Locale.US)
+                        val rawCodecTag = fmt.sampleMimeType?.substringAfter('/')?.uppercase(Locale.US)
+                        val codecTag = when (rawCodecTag) {
+                            "MP4A-LATM", "MP4A" -> "AAC"
+                            "MPEG" -> "MP3"
+                            "EAC3", "E-AC3" -> "E-AC3"
+                            else -> rawCodecTag
+                        }
                         val chTag = if (trackType == C.TRACK_TYPE_AUDIO && fmt.channelCount > 0) {
                             when (fmt.channelCount) {
                                 1 -> "Mono"
@@ -3479,14 +3803,25 @@ class ModernPlayerActivity : ComponentActivity() {
                             }
                         } else null
                         val meta = listOfNotNull(codecTag, chTag).joinToString(" • ")
-                        val full = if (meta.isNotBlank()) "$label ($meta)" else label
-                        val isExt = trackType == C.TRACK_TYPE_TEXT &&
-                            addedSubtitles.any { cfg -> (cfg.label != null && label.contains(cfg.label!!, ignoreCase = true)) }
-                        result.add(PlayerTrackOption(groupIndex, tIdx, full, group.isTrackSelected(tIdx), isExternal = isExt))
+                        val base = if (meta.isNotBlank()) "$label ($meta)" else label
+                        val full = if (!isSupported && trackType == C.TRACK_TYPE_AUDIO) "$base • Needs MPV" else base
+                        val isExt = (trackType == C.TRACK_TYPE_TEXT &&
+                            addedSubtitles.any { cfg -> (cfg.label != null && label.contains(cfg.label!!, ignoreCase = true)) }) ||
+                            (trackType == C.TRACK_TYPE_AUDIO && addedExternalAudioUris.isNotEmpty() && groupIndex > 0)
+                        result.add(
+                            PlayerTrackOption(
+                                groupIndex = groupIndex,
+                                trackIndex = tIdx,
+                                label = full,
+                                selected = group.isTrackSelected(tIdx),
+                                isExternal = isExt,
+                                isSupported = isSupported
+                            )
+                        )
                         trackNum++
                         continue
                     }
-                    result.add(PlayerTrackOption(groupIndex, tIdx, fullLabel, group.isTrackSelected(tIdx)))
+                    result.add(PlayerTrackOption(groupIndex, tIdx, fullLabel, group.isTrackSelected(tIdx), isSupported = isSupported))
                     trackNum++
                 }
             }
@@ -3514,8 +3849,22 @@ class ModernPlayerActivity : ComponentActivity() {
                     }
                     val copied = SubtitleFiles.copy(appCtx, pickedUri, "dual_$displayName") ?: pickedUri
                     val mime = SubtitleUtils.getSubtitleMime(appCtx, copied)
-                    val bytes = appCtx.contentResolver.openInputStream(copied)?.use { it.readBytes() }
-                        ?: return@withContext Triple(displayName, "", emptyList<SecondaryCueItem>() to false)
+                    val bytes = appCtx.contentResolver.openInputStream(copied)?.use { input ->
+                        val maxBytes = 4 * 1024 * 1024
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8 * 1024)
+                        var total = 0
+                        while (true) {
+                            val r = input.read(buf)
+                            if (r <= 0) break
+                            total += r
+                            if (total > maxBytes) {
+                                throw java.io.IOException("Subtitle file exceeds 4 MB limit")
+                            }
+                            out.write(buf, 0, r)
+                        }
+                        out.toByteArray()
+                    } ?: return@withContext Triple(displayName, "", emptyList<SecondaryCueItem>() to false)
                     val parser = EnhancedSubtitleParserFactory(fpsSnapshot).create(
                         Format.Builder().setSampleMimeType(mime).build()
                     )
@@ -3588,28 +3937,42 @@ class ModernPlayerActivity : ComponentActivity() {
         }
     }
 
+    private val ambientAuraHandler by lazy { Handler(Looper.getMainLooper()) }
+
     private fun sampleAmbientAuraColor(pv: PlayerView) {
+        if (isDestroyed || isFinishing) return
         val tex = pv.videoSurfaceView as? TextureView
         if (tex != null && tex.isAvailable) {
-            val bmp = tex.getBitmap(24, 14) ?: return
-            ambientColorArgbState = averageDominantEdgeArgb(bmp)
-            bmp.recycle()
+            val bmp = runCatching { tex.getBitmap(24, 14) }.getOrNull() ?: return
+            try {
+                ambientColorArgbState = averageDominantEdgeArgb(bmp)
+            } finally {
+                bmp.recycle()
+            }
             return
         }
         val sv = pv.videoSurfaceView as? SurfaceView ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && sv.holder.surface.isValid && sv.width > 0 && sv.height > 0) {
-            val bmp = Bitmap.createBitmap(24, 14, Bitmap.Config.ARGB_8888)
-            PixelCopy.request(
-                sv,
-                bmp,
-                { res ->
-                    if (res == PixelCopy.SUCCESS) {
-                        ambientColorArgbState = averageDominantEdgeArgb(bmp)
-                    }
-                    bmp.recycle()
-                },
-                Handler(Looper.getMainLooper())
-            )
+            val bmp = try {
+                Bitmap.createBitmap(24, 14, Bitmap.Config.ARGB_8888)
+            } catch (_: Throwable) {
+                return
+            }
+            try {
+                PixelCopy.request(
+                    sv,
+                    bmp,
+                    { res ->
+                        if (res == PixelCopy.SUCCESS && !isDestroyed && !isFinishing) {
+                            ambientColorArgbState = averageDominantEdgeArgb(bmp)
+                        }
+                        bmp.recycle()
+                    },
+                    ambientAuraHandler
+                )
+            } catch (_: Throwable) {
+                bmp.recycle()
+            }
         }
     }
 
@@ -3631,7 +3994,144 @@ class ModernPlayerActivity : ComponentActivity() {
         return (0xFFL shl 24) or (r.toLong() shl 16) or (g.toLong() shl 8) or b.toLong()
     }
 
-    private fun selectTrack(trackType: Int, groupIndex: Int, trackIndex: Int) {
+    private fun tryRestoreRememberedAudioTrack(audioList: List<PlayerTrackOption>, isMpv: Boolean) {
+        if (audioList.size <= 1) return
+        val uriKey = currentUriState?.toString()?.takeIf { it.isNotBlank() } ?: return
+        if (appliedAudioOverrideForUri == uriKey) return
+        val saved = AppSettings.getVideoAudioTrackOverrideDetail(uriKey) ?: run {
+            appliedAudioOverrideForUri = uriKey
+            return
+        }
+        val matchIdx = MpvBackendOptions.resolveCrossEngineAudioListIndex(
+            savedTrackIndex = saved.trackIndex,
+            savedOrdinal = saved.listOrdinal,
+            savedLabel = saved.trackLabel,
+            targetLabels = audioList.map { it.label },
+            targetTrackIndices = audioList.map { it.trackIndex },
+            targetIsMpv = isMpv
+        )
+        val match = audioList.getOrNull(matchIdx)
+        if (match != null) {
+            appliedAudioOverrideForUri = uriKey
+            if (!match.selected) {
+                selectTrack(C.TRACK_TYPE_AUDIO, match.groupIndex, match.trackIndex, persistOverride = false)
+            }
+        }
+    }
+
+    private fun restoreSavedExternalSubtitleConfigFor(videoUri: Uri): MediaItem.SubtitleConfiguration? {
+        val saved = AppSettings.getVideoSubtitleOverride(videoUri.toString()) ?: return null
+        if (saved.disabled || saved.uriString.isBlank()) return null
+        val subUri = runCatching { Uri.parse(saved.uriString) }.getOrNull() ?: return null
+        if (subUri.scheme == "file" && (subUri.path == null || !File(subUri.path!!).isFile)) {
+            return null
+        }
+        return runCatching {
+            SubtitleUtils.buildSubtitle(applicationContext, subUri, saved.displayName.ifBlank { "Saved Subtitle" }, null, true)
+        }.getOrNull()
+    }
+
+    private fun tryRestoreRememberedSubtitleTrack(subList: List<PlayerTrackOption>, isMpv: Boolean) {
+        val uriKey = currentUriState?.toString()?.takeIf { it.isNotBlank() } ?: return
+        if (appliedSubtitleOverrideForUri == uriKey) return
+        val saved = AppSettings.getVideoSubtitleOverride(uriKey) ?: run {
+            appliedSubtitleOverrideForUri = uriKey
+            return
+        }
+        if (saved.disabled) {
+            appliedSubtitleOverrideForUri = uriKey
+            if (subList.any { it.selected }) {
+                if (isMpv) MpvEngineController.selectSubtitleTrack(0)
+                else trackSelector?.let { sel ->
+                    sel.setParameters(sel.parameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build())
+                }
+            }
+            return
+        }
+        if (subList.isEmpty()) return
+        val normalizeTrackName: (String) -> String = { raw ->
+            raw.replace(Regex("^#\\d+:\\s*"), "")
+                .replace(Regex("\\s*\\([^)]*\\)\\s*$"), "")
+                .substringBefore(" • ")
+                .trim()
+        }
+        val savedNorm = normalizeTrackName(saved.displayName)
+        val savedLooksMpv = saved.displayName.contains(" • ") && !saved.displayName.contains("(")
+        val savedLooksExo = saved.displayName.contains("(") && saved.displayName.contains(")")
+        val crossEngineToExo = savedLooksMpv && !isMpv
+        val crossEngineToMpv = savedLooksExo && isMpv
+
+        val match = (if (saved.displayName.isNotBlank()) {
+            subList.firstOrNull { it.label.equals(saved.displayName, ignoreCase = true) }
+                ?: run {
+                    // When multiple tracks share the same normalized title (e.g., "#1" and "#2: TG: [@ClipmateZone]"),
+                    // translate MPV 1-based track IDs to ExoPlayer 0-based list ordinals so #1 never jumps to #2.
+                    val ordinal = when {
+                        crossEngineToExo && saved.trackIndex >= 1 -> saved.trackIndex - 1
+                        crossEngineToMpv && saved.trackIndex >= 0 -> saved.trackIndex
+                        !isMpv && saved.trackIndex >= 0 -> saved.trackIndex
+                        isMpv && saved.trackIndex >= 1 -> saved.trackIndex - 1
+                        else -> -1
+                    }
+                    val ordinalCandidate = subList.getOrNull(ordinal)
+                    if (ordinalCandidate != null && savedNorm.isNotBlank() &&
+                        normalizeTrackName(ordinalCandidate.label).equals(savedNorm, ignoreCase = true)
+                    ) {
+                        ordinalCandidate
+                    } else {
+                        subList.firstOrNull {
+                            savedNorm.isNotBlank() && normalizeTrackName(it.label).equals(savedNorm, ignoreCase = true)
+                        }
+                    }
+                }
+        } else null) ?: if (!crossEngineToExo && !crossEngineToMpv) {
+            subList.firstOrNull { it.trackIndex == saved.trackIndex && saved.trackIndex >= 0 }
+        } else {
+            val mappedOrdinal = if (crossEngineToExo && saved.trackIndex >= 1) saved.trackIndex - 1 else saved.trackIndex
+            subList.getOrNull(mappedOrdinal)
+        }
+        if (match != null) {
+            appliedSubtitleOverrideForUri = uriKey
+            if (!match.selected) {
+                selectTrack(C.TRACK_TYPE_TEXT, match.groupIndex, match.trackIndex, persistOverride = false)
+            }
+        }
+    }
+
+    private fun selectTrack(
+        trackType: Int,
+        groupIndex: Int,
+        trackIndex: Int,
+        persistOverride: Boolean = true
+    ) {
+        if (persistOverride && trackType == C.TRACK_TYPE_AUDIO) {
+            currentUriState?.toString()?.takeIf { it.isNotBlank() }?.let { uriKey ->
+                val listOrdinal = audioTrackOptionsState
+                    .indexOfFirst { it.groupIndex == groupIndex && it.trackIndex == trackIndex }
+                val chosenLabel = audioTrackOptionsState
+                    .getOrNull(listOrdinal)
+                    ?.label
+                    .orEmpty()
+                AppSettings.setVideoAudioTrackOverride(uriKey, trackIndex, chosenLabel, listOrdinal)
+                appliedAudioOverrideForUri = uriKey
+            }
+        }
+        if (persistOverride && trackType == C.TRACK_TYPE_TEXT) {
+            currentUriState?.toString()?.takeIf { it.isNotBlank() }?.let { uriKey ->
+                val chosenLabel = subtitleTrackOptionsState
+                    .firstOrNull { it.groupIndex == groupIndex && it.trackIndex == trackIndex }
+                    ?.label
+                    .orEmpty()
+                AppSettings.setVideoSubtitleOverride(
+                    videoKey = uriKey,
+                    uriString = "",
+                    displayName = chosenLabel,
+                    trackIndex = trackIndex,
+                    disabled = false
+                )
+                appliedSubtitleOverrideForUri = uriKey
+            }
+        }
         if (activeEngineMode == PlaybackEngineMode.MPV) {
             when (trackType) {
                 C.TRACK_TYPE_AUDIO -> MpvEngineController.selectAudioTrack(trackIndex)
@@ -3645,21 +4145,49 @@ class ModernPlayerActivity : ComponentActivity() {
         val selector = trackSelector ?: return
         val currentTracks = exoPlayer?.currentTracks ?: return
         val group = currentTracks.groups.getOrNull(groupIndex) ?: return
+        if (trackIndex !in 0 until group.length) return
+        if (trackType == C.TRACK_TYPE_AUDIO && !group.isTrackSupported(trackIndex)) {
+            Toast.makeText(this, "Switching to MPV engine to play this audio codec", Toast.LENGTH_SHORT).show()
+            val curPos = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: currentPositionMsState
+            val wasPlaying = exoPlayer?.playWhenReady ?: isPlayingState
+            switchEngineInternal(PlaybackEngineMode.MPV, curPos, wasPlaying)
+            return
+        }
         val builder = selector.parameters.buildUpon()
             .setTrackTypeDisabled(trackType, false)
             .clearOverridesOfType(trackType)
             .addOverride(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
         selector.setParameters(builder.build())
+        if (trackType == C.TRACK_TYPE_AUDIO) {
+            audioTrackOptionsState = audioTrackOptionsState.map {
+                it.copy(selected = it.groupIndex == groupIndex && it.trackIndex == trackIndex)
+            }
+            val ch = group.getTrackFormat(trackIndex).channelCount
+            if (ch > 0) {
+                channelLayoutTextState = when (ch) {
+                    1 -> "Mono"
+                    2 -> "Stereo"
+                    6 -> "5.1"
+                    8 -> "7.1"
+                    else -> "${ch}ch"
+                }
+            }
+        }
         if (trackType == C.TRACK_TYPE_TEXT) {
             AppSettings.setSubtitlesEnabled(true)
         }
     }
 
     private fun disableTrackType(trackType: Int) {
+        if (trackType == C.TRACK_TYPE_TEXT) {
+            currentUriState?.toString()?.takeIf { it.isNotBlank() }?.let { uriKey ->
+                AppSettings.setVideoSubtitleOverride(videoKey = uriKey, disabled = true)
+                appliedSubtitleOverrideForUri = uriKey
+            }
+        }
         if (activeEngineMode == PlaybackEngineMode.MPV) {
             if (trackType == C.TRACK_TYPE_TEXT) {
                 MpvEngineController.disableSubtitles()
-                AppSettings.setSubtitlesEnabled(false)
             }
             return
         }
@@ -3670,14 +4198,12 @@ class ModernPlayerActivity : ComponentActivity() {
                 .setTrackTypeDisabled(trackType, true)
                 .build()
         )
-        if (trackType == C.TRACK_TYPE_TEXT) {
-            AppSettings.setSubtitlesEnabled(false)
-        }
     }
 
     private fun applySubtitleStyling(subtitleView: SubtitleView?) {
         val overrideAss = AppSettings.subOverrideAssMode.value
         val scaleByWindow = AppSettings.subScaleByWindow.value
+        val controlsVisible = playerControlsVisibleState && !isInPictureInPictureMode
         if (activeEngineMode == PlaybackEngineMode.MPV) {
             MpvEngineController.applySubtitleStyle(
                 fontSizeSp = AppSettings.subtitleFontSize.value,
@@ -3689,7 +4215,9 @@ class ModernPlayerActivity : ComponentActivity() {
                 italic = AppSettings.subtitleItalic.value,
                 alignment = AppSettings.subtitleAlignment.value,
                 overrideAssMode = overrideAss,
-                scaleByWindow = scaleByWindow
+                scaleByWindow = scaleByWindow,
+                edgeType = AppSettings.subtitleEdgeType.value,
+                controlsVisible = controlsVisible
             )
         }
         subtitleView ?: return
@@ -3747,7 +4275,8 @@ class ModernPlayerActivity : ComponentActivity() {
             TypedValue.COMPLEX_UNIT_SP,
             (AppSettings.subtitleFontSize.value.coerceIn(12f, 44f) * windowScale).coerceIn(12f, 56f)
         )
-        subtitleView.setBottomPaddingFraction((AppSettings.subtitleBottomPaddingDp.value / 400f).coerceIn(0.02f, 0.35f))
+        val effectiveBottomPadDp = AppSettings.subtitleBottomPaddingDp.value + if (controlsVisible) 78 else 0
+        subtitleView.setBottomPaddingFraction((effectiveBottomPadDp / 400f).coerceIn(0.02f, 0.42f))
     }
 
     private fun applyAspectAndSurfaceZoom() {
@@ -3791,9 +4320,8 @@ class ModernPlayerActivity : ComponentActivity() {
         pv.clipChildren = false
         pv.clipToPadding = false
         // Expand PlayerView layout to full display metrics so there are no side black bars
-        val dm = resources.displayMetrics
         val lp = pv.layoutParams
-        if (lp != null && (lp.width != dm.widthPixels || lp.height != dm.heightPixels)) {
+        if (lp != null && (lp.width != ViewGroup.LayoutParams.MATCH_PARENT || lp.height != ViewGroup.LayoutParams.MATCH_PARENT)) {
             lp.width = ViewGroup.LayoutParams.MATCH_PARENT
             lp.height = ViewGroup.LayoutParams.MATCH_PARENT
             pv.layoutParams = lp
@@ -3863,100 +4391,186 @@ class ModernPlayerActivity : ComponentActivity() {
         surface.translationY = ty
     }
 
+    private fun scheduleGesturePrefsFlush() {
+        ambientAuraHandler.removeCallbacks(gesturePrefsFlushRunnable)
+        ambientAuraHandler.postDelayed(gesturePrefsFlushRunnable, 180L)
+    }
+
+    private fun flushPendingGesturePrefs() {
+        ambientAuraHandler.removeCallbacks(gesturePrefsFlushRunnable)
+        pendingBoostPrefValue?.let { v ->
+            pendingBoostPrefValue = null
+            if (AppSettings.audioBoost.value != v) AppSettings.setAudioBoost(v)
+        }
+        pendingBrightPrefValue?.let { b ->
+            pendingBrightPrefValue = null
+            AppSettings.setSavedPlayerBrightness(b)
+        }
+        pendingZoomPrefValue?.let { z ->
+            pendingZoomPrefValue = null
+            AppSettings.setSavedPinchZoomScale(z)
+        }
+    }
+
+    private fun isSystemOrBoostMuted(overrideBoostPct: Float? = null): Boolean {
+        val boostVal = overrideBoostPct ?: AppSettings.audioBoost.value.toFloat()
+        if (boostVal <= 0.5f) return true
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        val sysVol = runCatching { am.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(1)
+        val sysMuted = runCatching { am.isStreamMute(AudioManager.STREAM_MUSIC) }.getOrDefault(false)
+        return sysVol <= 0 || sysMuted
+    }
+
+    private fun resolveInitialMpvVolumePct(): Int {
+        val maxCap = AppSettings.volumeBoostCapPct.value.coerceIn(100, 200)
+        return AppSettings.audioBoost.value.coerceIn(0, maxCap)
+    }
+
     private fun applyVolumeAndBoost(volPct: Float) {
         val maxCap = AppSettings.volumeBoostCapPct.value.coerceIn(100, 200).toFloat()
         val clamped = volPct.coerceIn(0f, maxCap)
-        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val shouldMute = clamped <= 0.5f
+        val roundedInt = clamped.roundToInt()
+        pendingBoostPrefValue = roundedInt
+        scheduleGesturePrefsFlush()
+        if (activeEngineMode == PlaybackEngineMode.NATIVE) {
+            exoPlayer?.volume = if (shouldMute) 0f else 1f
+        } else {
+            MpvEngineController.setMuted(shouldMute)
+        }
+        val appCtx = applicationContext
         val systemRatio = (clamped / 100f).coerceIn(0f, 1f)
-        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (systemRatio * maxVol).roundToInt(), 0)
-        AppSettings.setAudioBoost(clamped.roundToInt())
+        val gen = audioFxGeneration.get()
+        if (!audioFxExecutor.isShutdown) {
+            runCatching {
+                audioFxExecutor.execute {
+                    if (isDestroyed || audioFxGeneration.get() != gen) return@execute
+                    val audioManager = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return@execute
+                    val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    val targetStreamVol = (systemRatio * maxVol).roundToInt().coerceIn(0, maxVol)
+                    val currentStreamVol = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(-1)
+                    if (currentStreamVol != targetStreamVol) {
+                        runCatching { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetStreamVol, 0) }
+                    }
+                }
+            }
+        }
         applyAudioEffects(activeAudioSessionId, clamped)
     }
 
-    private fun applyAudioEffects(sessionId: Int, overrideVolPct: Float? = null) {
-        val boostCap = AppSettings.volumeBoostCapPct.value.coerceIn(100, 200)
-        val normalize = AppSettings.volumeNormalization.value
-        if (activeEngineMode == PlaybackEngineMode.MPV) {
-            val boostPct = (overrideVolPct ?: AppSettings.audioBoost.value.toFloat()).roundToInt().coerceIn(0, boostCap)
-            val eqBands = EqualizerPresetsCatalog.bandsForPreset(AppSettings.eqPreset.value, AppSettings.eqCustomBandsDb.value)
-            MpvEngineController.applyAudioEffects(
-                boostPct = boostPct,
-                eqBandsDb = eqBands,
-                channelMode = AppSettings.audioChannelMode.value,
-                nightCompressor = AppSettings.nightModeCompressor.value,
-                normalizeVolume = normalize,
-                boostCapPct = boostCap
-            )
-            return
-        }
-        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
-
-        if (boundVideoAudioSessionId != sessionId) {
+    private fun releaseAudioEffectsLocked() {
+        synchronized(audioFxLock) {
             runCatching { dynamicsProcessing?.release() }
             dynamicsProcessing = null
             runCatching { equalizer?.release() }
             equalizer = null
             runCatching { loudnessEnhancer?.release() }
             loudnessEnhancer = null
-            boundVideoAudioSessionId = sessionId
+            boundVideoAudioSessionId = C.AUDIO_SESSION_ID_UNSET
         }
+    }
 
-        val boostPct = (overrideVolPct ?: AppSettings.audioBoost.value.toFloat()).coerceIn(0f, boostCap.toFloat())
-        try {
-            if (boostPct > 100f) {
-                val enhancer = loudnessEnhancer ?: LoudnessEnhancer(sessionId).also { loudnessEnhancer = it }
-                val gainMb = (((boostPct - 100f) / 100f) * 1500f).roundToInt().coerceIn(0, 1500)
-                enhancer.setTargetGain(gainMb)
-                enhancer.enabled = true
-            } else {
-                loudnessEnhancer?.enabled = false
-            }
-        } catch (_: Throwable) {
-        }
-
+    private fun applyAudioEffects(sessionId: Int, overrideVolPct: Float? = null) {
+        val boostCap = AppSettings.volumeBoostCapPct.value.coerceIn(100, 200)
+        val normalize = AppSettings.volumeNormalization.value
         val eqPreset = AppSettings.eqPreset.value
-        val bandGainsDb = EqualizerPresetsCatalog.bandsForPreset(eqPreset, AppSettings.eqCustomBandsDb.value)
-        try {
-            val eq = equalizer ?: Equalizer(0, sessionId).also { equalizer = it }
-            eq.enabled = true
-            val bands = eq.numberOfBands.toInt()
-            val minLv = eq.bandLevelRange[0]
-            val maxLv = eq.bandLevelRange[1]
-            for (b in 0 until bands) {
-                val targetDb = bandGainsDb.getOrElse((b * 5) / bands.coerceAtLeast(1)) { 0f }
-                val ratio = (targetDb / 12f).coerceIn(-1f, 1f)
-                val level: Short = if (ratio >= 0f) {
-                    (ratio * maxLv).roundToInt().toShort()
-                } else {
-                    (-ratio * minLv).roundToInt().toShort()
-                }
-                eq.setBandLevel(b.toShort(), level.coerceIn(minLv, maxLv))
-            }
-        } catch (_: Throwable) {
+        val eqCustomCsv = AppSettings.eqCustomBandsDb.value
+        val channelMode = AppSettings.audioChannelMode.value
+        val nightMode = AppSettings.nightModeCompressor.value
+        val boostVal = overrideVolPct ?: AppSettings.audioBoost.value.toFloat()
+        val shouldMute = boostVal <= 0.5f || isSystemOrBoostMuted(boostVal)
+        if (activeEngineMode == PlaybackEngineMode.MPV) {
+            val boostPct = if (shouldMute) 0 else boostVal.roundToInt().coerceIn(0, boostCap)
+            val eqBands = EqualizerPresetsCatalog.bandsForPreset(eqPreset, eqCustomCsv)
+            MpvEngineController.applyAudioEffects(
+                boostPct = boostPct,
+                eqBandsDb = eqBands,
+                channelMode = channelMode,
+                nightCompressor = nightMode,
+                normalizeVolume = normalize,
+                boostCapPct = boostCap
+            )
+            return
         }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try {
-                val nightMode = AppSettings.nightModeCompressor.value
-                val normMode = AppSettings.volumeNormalization.value
-                if (nightMode || normMode) {
-                    val cfg = DynamicsProcessing.Config.Builder(
-                        DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-                        2, true, 0, true, 1, false, 0, true
-                    ).build()
-                    val dp = dynamicsProcessing ?: DynamicsProcessing(0, sessionId, cfg).also { dynamicsProcessing = it }
-                    val limiter = if (nightMode) {
-                        DynamicsProcessing.Limiter(true, true, 0, 10f, 60f, 4f, -4f, 4f)
-                    } else {
-                        DynamicsProcessing.Limiter(true, true, 0, 18f, 160f, 2.2f, -10f, 3f)
+        runOnUiThread {
+            exoPlayer?.volume = if (shouldMute) 0f else 1f
+        }
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
+        val boostPct = boostVal.coerceIn(0f, boostCap.toFloat())
+        val bandGainsDb = EqualizerPresetsCatalog.bandsForPreset(eqPreset, eqCustomCsv)
+        val gen = audioFxGeneration.get()
+        if (audioFxExecutor.isShutdown) return
+        runCatching {
+            audioFxExecutor.execute {
+                if (isDestroyed || audioFxGeneration.get() != gen) return@execute
+                // Execute all AudioFlinger/mediaserver Binder IPC off the Main thread to prevent Input Dispatching ANRs.
+                synchronized(audioFxLock) {
+                    if (isDestroyed || audioFxGeneration.get() != gen) return@synchronized
+                    if (boundVideoAudioSessionId != sessionId) {
+                        runCatching { dynamicsProcessing?.release() }
+                        dynamicsProcessing = null
+                        runCatching { equalizer?.release() }
+                        equalizer = null
+                        runCatching { loudnessEnhancer?.release() }
+                        loudnessEnhancer = null
+                        boundVideoAudioSessionId = sessionId
                     }
-                    dp.setLimiterAllChannelsTo(limiter)
-                    dp.enabled = true
-                } else {
-                    dynamicsProcessing?.enabled = false
+
+                    try {
+                        if (boostPct > 100f) {
+                            val enhancer = loudnessEnhancer ?: LoudnessEnhancer(sessionId).also { loudnessEnhancer = it }
+                            val gainMb = (((boostPct - 100f) / 100f) * 1500f).roundToInt().coerceIn(0, 1500)
+                            enhancer.setTargetGain(gainMb)
+                            enhancer.enabled = true
+                        } else {
+                            loudnessEnhancer?.enabled = false
+                        }
+                    } catch (_: Throwable) {
+                    }
+
+                    try {
+                        val eq = equalizer ?: Equalizer(0, sessionId).also { equalizer = it }
+                        eq.enabled = true
+                        val bands = eq.numberOfBands.toInt()
+                        val minLv = eq.bandLevelRange[0]
+                        val maxLv = eq.bandLevelRange[1]
+                        for (b in 0 until bands) {
+                            val targetDb = bandGainsDb.getOrElse((b * 5) / bands.coerceAtLeast(1)) { 0f }
+                            val ratio = (targetDb / 12f).coerceIn(-1f, 1f)
+                            val level: Short = if (ratio >= 0f) {
+                                (ratio * maxLv).roundToInt().toShort()
+                            } else {
+                                (-ratio * minLv).roundToInt().toShort()
+                            }
+                            eq.setBandLevel(b.toShort(), level.coerceIn(minLv, maxLv))
+                        }
+                    } catch (_: Throwable) {
+                    }
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        try {
+                            if (nightMode || normalize) {
+                                val dp = dynamicsProcessing ?: run {
+                                    val cfg = DynamicsProcessing.Config.Builder(
+                                        DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                                        2, true, 0, true, 1, false, 0, true
+                                    ).build()
+                                    DynamicsProcessing(0, sessionId, cfg).also { dynamicsProcessing = it }
+                                }
+                                val limiter = if (nightMode) {
+                                    DynamicsProcessing.Limiter(true, true, 0, 10f, 60f, 4f, -4f, 4f)
+                                } else {
+                                    DynamicsProcessing.Limiter(true, true, 0, 18f, 160f, 2.2f, -10f, 3f)
+                                }
+                                dp.setLimiterAllChannelsTo(limiter)
+                                dp.enabled = true
+                            } else {
+                                dynamicsProcessing?.enabled = false
+                            }
+                        } catch (_: Throwable) {
+                        }
+                    }
                 }
-            } catch (_: Throwable) {
             }
         }
     }
@@ -4030,6 +4644,7 @@ class ModernPlayerActivity : ComponentActivity() {
                     samples.firstOrNull { it.hasCrop }
                 }
             }
+            if (isDestroyed || currentUriState != uri) return@launch
             if (detected == null || !detected.hasCrop) {
                 Toast.makeText(this@ModernPlayerActivity, "No black bars detected on current video", Toast.LENGTH_SHORT).show()
                 return@launch
@@ -4065,12 +4680,25 @@ class ModernPlayerActivity : ComponentActivity() {
             }
             val sv = mpvSurfaceView
             if (sv != null && sv.holder.surface.isValid && sv.width > 0 && sv.height > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                val bitmap = Bitmap.createBitmap(sv.width, sv.height, Bitmap.Config.ARGB_8888)
+                val bitmap = try {
+                    Bitmap.createBitmap(sv.width, sv.height, Bitmap.Config.ARGB_8888)
+                } catch (_: OutOfMemoryError) {
+                    Toast.makeText(this, "Not enough memory for screenshot", Toast.LENGTH_SHORT).show()
+                    captureMpvGrabAsync()
+                    return
+                } catch (_: Throwable) {
+                    captureMpvGrabAsync()
+                    return
+                }
                 try {
                     PixelCopy.request(
                         sv,
                         bitmap,
                         { copyResult ->
+                            if (isDestroyed || isFinishing) {
+                                bitmap.recycle()
+                                return@request
+                            }
                             if (copyResult == PixelCopy.SUCCESS) {
                                 saveBitmapToGallery(bitmap)
                             } else {
@@ -4078,7 +4706,7 @@ class ModernPlayerActivity : ComponentActivity() {
                                 captureMpvGrabAsync()
                             }
                         },
-                        Handler(Looper.getMainLooper())
+                        ambientAuraHandler
                     )
                 } catch (_: Throwable) {
                     bitmap.recycle()
@@ -4108,13 +4736,25 @@ class ModernPlayerActivity : ComponentActivity() {
         }
 
         if (surfaceView != null && surfaceView.holder.surface.isValid && surfaceView.width > 0 && surfaceView.height > 0) {
-            val bitmap = Bitmap.createBitmap(surfaceView.width, surfaceView.height, Bitmap.Config.ARGB_8888)
+            val bitmap = try {
+                Bitmap.createBitmap(surfaceView.width, surfaceView.height, Bitmap.Config.ARGB_8888)
+            } catch (_: OutOfMemoryError) {
+                Toast.makeText(this, "Not enough memory for screenshot", Toast.LENGTH_SHORT).show()
+                return
+            } catch (_: Throwable) {
+                Toast.makeText(this, "Video surface is not ready", Toast.LENGTH_SHORT).show()
+                return
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 try {
                     PixelCopy.request(
                         surfaceView,
                         bitmap,
                         { copyResult ->
+                            if (isDestroyed || isFinishing) {
+                                bitmap.recycle()
+                                return@request
+                            }
                             if (copyResult == PixelCopy.SUCCESS) {
                                 compositeSubtitlesIfRequested(bitmap)
                             } else {
@@ -4122,7 +4762,7 @@ class ModernPlayerActivity : ComponentActivity() {
                                 Toast.makeText(this, "Frame capture failed (code $copyResult)", Toast.LENGTH_SHORT).show()
                             }
                         },
-                        Handler(Looper.getMainLooper())
+                        ambientAuraHandler
                     )
                 } catch (_: Throwable) {
                     bitmap.recycle()
@@ -4174,9 +4814,14 @@ class ModernPlayerActivity : ComponentActivity() {
             dateText = dateText,
             extension = ext
         )
+        if (isDestroyed || isFinishing) {
+            if (!bitmap.isRecycled) bitmap.recycle()
+            return
+        }
         val appCtx = applicationContext
-        lifecycleScope.launch {
+        val job = lifecycleScope.launch {
             val savedError = withContext(Dispatchers.IO) {
+                var pendingUri: Uri? = null
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         val values = ContentValues().apply {
@@ -4187,21 +4832,26 @@ class ModernPlayerActivity : ComponentActivity() {
                         }
                         val uri = appCtx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                             ?: throw IllegalStateException("MediaStore insert returned null")
-                        appCtx.contentResolver.openOutputStream(uri)?.use { out ->
+                        pendingUri = uri
+                        val ok = appCtx.contentResolver.openOutputStream(uri)?.use { out ->
                             bitmap.compress(compressFmt, quality, out)
-                        }
+                        } ?: throw IllegalStateException("Unable to open gallery output stream")
+                        if (!ok) throw IllegalStateException("Image encoding failed")
                         values.clear()
                         values.put(MediaStore.Images.Media.IS_PENDING, 0)
                         appCtx.contentResolver.update(uri, values, null, null)
+                        pendingUri = null
                     } else {
                         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), folderName)
                         dir.mkdirs()
-                        FileOutputStream(File(dir, fileName)).use { out ->
+                        val ok = FileOutputStream(File(dir, fileName)).use { out ->
                             bitmap.compress(compressFmt, quality, out)
                         }
+                        if (!ok) throw IllegalStateException("Image encoding failed")
                     }
                     null
                 } catch (e: Exception) {
+                    pendingUri?.let { orphan -> runCatching { appCtx.contentResolver.delete(orphan, null, null) } }
                     e.localizedMessage ?: "Unknown save error"
                 } finally {
                     if (!bitmap.isRecycled) {
@@ -4215,6 +4865,11 @@ class ModernPlayerActivity : ComponentActivity() {
                 screenshotEventCounter++
             } else {
                 Toast.makeText(this@ModernPlayerActivity, "Save failed: $savedError", Toast.LENGTH_SHORT).show()
+            }
+        }
+        job.invokeOnCompletion { cause ->
+            if (cause != null && !bitmap.isRecycled) {
+                bitmap.recycle()
             }
         }
     }
@@ -4270,7 +4925,11 @@ class ModernPlayerActivity : ComponentActivity() {
 
     @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
     private fun buildPipParams(): PictureInPictureParams {
-        val rawAspect = if (videoHeightPx > 0) videoWidthPx.toFloat() / videoHeightPx.toFloat() else (16f / 9f)
+        val rawAspect = when {
+            naturalVideoAspect > 0.05f -> naturalVideoAspect
+            videoHeightPx > 0 -> videoWidthPx.toFloat() / videoHeightPx.toFloat()
+            else -> 16f / 9f
+        }
         // Android mandates PiP ratio strictly between 1/2.39 and 2.39/1
         val clamped = rawAspect.coerceIn(0.42f, 2.38f)
         val num = (clamped * 1000).roundToInt()
@@ -4344,12 +5003,16 @@ class ModernPlayerActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        isActivityInForeground = true
         MediaPlaybackService.detachVideoPlayer(this, activeVideoPlayerForService())
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPipState = isInPictureInPictureMode
+        if (!isInPictureInPictureMode) {
+            hideSystemUI()
+        }
     }
 
     override fun onUserLeaveHint() {
@@ -4361,6 +5024,8 @@ class ModernPlayerActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        isActivityInForeground = true
+        MediaPlaybackService.detachVideoPlayer(this, activeVideoPlayerForService())
         hideSystemUI()
         if (activeEngineMode == PlaybackEngineMode.NATIVE) {
             playerView?.onResume()
@@ -4376,26 +5041,71 @@ class ModernPlayerActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        flushPendingGesturePrefs()
         persistCurrentPlayback()
         if (activeEngineMode == PlaybackEngineMode.NATIVE) {
             playerView?.onPause()
         }
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        if (!inPip) {
+            isActivityInForeground = false
+        }
         if (!inPip && !AppSettings.backgroundPlayback.value) {
             if (activeEngineMode == PlaybackEngineMode.MPV) {
                 MpvEngineController.pause()
             } else {
                 exoPlayer?.pause()
             }
+        } else if (!inPip && !isChangingConfigurations && !isFinishing &&
+            AppSettings.backgroundPlayback.value && isPlayingState
+        ) {
+            // Promote while Activity is still foreground-eligible on Android 12–16 to prevent FGS start crashes
+            activeVideoPlayerForService()?.let { servicePlayer ->
+                runCatching {
+                    MediaPlaybackService.attachVideoPlayer(this, servicePlayer)
+                }.onFailure { err ->
+                    PlaybackDiagnosticsLog.warn("SERVICE", "LIFECYCLE", "Background handoff skipped: ${err.message}")
+                }
+            }
         }
+    }
+
+    override fun finish() {
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        if (!inPip) {
+            isActivityInForeground = false
+        }
+        if (!inPip && !AppSettings.backgroundPlayback.value) {
+            if (activeEngineMode == PlaybackEngineMode.MPV) {
+                MpvEngineController.muteForTeardown()
+            } else {
+                exoPlayer?.volume = 0f
+            }
+        }
+        super.finish()
     }
 
     override fun onStop() {
         super.onStop()
         val servicePlayer = activeVideoPlayerForService()
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        if (!inPip && !isChangingConfigurations) {
+            isActivityInForeground = false
+            if (isFinishing || !AppSettings.backgroundPlayback.value) {
+                MpvEngineController.pause()
+                exoPlayer?.pause()
+                if (isFinishing) {
+                    MpvEngineController.muteForTeardown()
+                    exoPlayer?.volume = 0f
+                    MediaPlaybackService.detachVideoPlayer(this, servicePlayer)
+                }
+                return
+            }
+        }
         if (!inPip && !isChangingConfigurations && !isFinishing &&
-            AppSettings.backgroundPlayback.value && servicePlayer != null && isPlayingState
+            AppSettings.backgroundPlayback.value && servicePlayer != null && isPlayingState &&
+            MediaPlaybackService.attachedVideoPlayer !== servicePlayer &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S
         ) {
             runCatching {
                 MediaPlaybackService.attachVideoPlayer(this, servicePlayer)
@@ -4545,18 +5255,35 @@ class ModernPlayerActivity : ComponentActivity() {
         boundAssHandlerObj = null
         try { assHandlerRef?.release() } catch (_: Throwable) {}
         assHandlerRef = null
-        try { dynamicsProcessing?.release() } catch (_: Throwable) {}
-        dynamicsProcessing = null
-        try { equalizer?.release() } catch (_: Throwable) {}
-        equalizer = null
-        try { loudnessEnhancer?.release() } catch (_: Throwable) {}
-        loudnessEnhancer = null
-        boundVideoAudioSessionId = C.AUDIO_SESSION_ID_UNSET
+        audioFxGeneration.incrementAndGet()
+        if (!audioFxExecutor.isShutdown) {
+            runCatching { audioFxExecutor.execute { releaseAudioEffectsLocked() } }
+        }
         activeAudioSessionId = C.AUDIO_SESSION_ID_UNSET
+        lastExoHadEffects = false
+        lastExoEffectSignature = "0,0,0,0,0,0"
         try { exoPlayer?.release() } catch (_: Throwable) {}
         exoPlayer = null
         activeMediaSourceFactory = null
         activeCachedMediaSourceFactory = null
+    }
+
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP ||
+            keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN ||
+            keyCode == android.view.KeyEvent.KEYCODE_VOLUME_MUTE
+        ) {
+            ambientAuraHandler.postDelayed({
+                if (isDestroyed) return@postDelayed
+                val muted = isSystemOrBoostMuted()
+                if (activeEngineMode == PlaybackEngineMode.MPV) {
+                    MpvEngineController.setMuted(muted)
+                } else {
+                    exoPlayer?.volume = if (muted) 0f else 1f
+                }
+            }, 40L)
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onDestroy() {
@@ -4569,8 +5296,11 @@ class ModernPlayerActivity : ComponentActivity() {
         runCatching { unregisterReceiver(pipActionReceiver) }
         runCatching { unregisterReceiver(screenLockReceiver) }
         MediaPlaybackService.detachVideoPlayer(this, activeVideoPlayerForService())
+        flushPendingGesturePrefs()
+        ambientAuraHandler.removeCallbacksAndMessages(null)
         persistCurrentPlayback()
         releaseEffectsAndPlayer()
+        runCatching { audioFxExecutor.shutdown() }
         MpvEngineController.setOnPlaybackEndedListener(null)
         if (isFinishing) {
             com.cmstudio.player.torrent.MpvxTorrentEngine.stopActiveStream()

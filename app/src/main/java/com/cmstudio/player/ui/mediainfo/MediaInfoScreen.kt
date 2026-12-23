@@ -106,7 +106,7 @@ fun MediaInfoScreen(
     var report by remember { mutableStateOf<MediaInfoReport?>(null) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(uri, displayName, sizeBytes, durationMs, liveExoTracks) {
+    LaunchedEffect(uri, displayName, sizeBytes, durationMs, liveSnapshot, liveExoTracks, playerChapters, playerAudioTracks, playerSubtitleTracks) {
         isLoading = true
         report = runCatching {
             MediaInfoAnalyzer.analyze(
@@ -126,9 +126,11 @@ fun MediaInfoScreen(
     }
 
     val copyTextToClipboard: (String, String) -> Unit = { label, text ->
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText(label, text))
-        Toast.makeText(context, "Copied media info", Toast.LENGTH_SHORT).show()
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText(label, text))
+            Toast.makeText(context, "Copied media info", Toast.LENGTH_SHORT).show()
+        }
     }
 
     val onCopyAll: () -> Unit = {

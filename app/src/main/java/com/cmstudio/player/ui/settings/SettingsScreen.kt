@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -59,11 +60,13 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
@@ -76,6 +79,7 @@ import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Palette
@@ -90,6 +94,8 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -102,6 +108,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -111,6 +118,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -122,6 +130,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -161,6 +170,7 @@ enum class SettingsDestinationPage {
     DASHBOARD,
     GENERAL,
     APPEARANCE,
+    LIQUID_GLASS,
     NAVIGATION,
     VIDEO_PLAYER,
     PLAYBACK,
@@ -175,6 +185,8 @@ enum class SettingsDestinationPage {
     YTDLP_STREAMING,
     CASTING,
     MEDIA_LIBRARY,
+    SECURE_FOLDER,
+    AI_INTEGRATION,
     EXTRA_FEATURES,
     SUPPORTED_CODECS,
     ADVANCED,
@@ -318,10 +330,11 @@ private fun SettingsDetailRouter(
 ) {
     when (target) {
         SettingsDestinationPage.DASHBOARD, SettingsDestinationPage.GENERAL -> GeneralDetailScreen(onBack)
-        SettingsDestinationPage.APPEARANCE -> AppearanceDetailScreen(onBack)
+        SettingsDestinationPage.APPEARANCE -> AppearanceDetailScreen(onBack = onBack, onNavigate = onNavigate)
+        SettingsDestinationPage.LIQUID_GLASS -> LiquidGlassDetailScreen(onBack)
         SettingsDestinationPage.NAVIGATION -> NavigationDetailScreen(onBack)
         SettingsDestinationPage.VIDEO_PLAYER -> VideoPlayerDetailScreen(onBack = onBack, onNavigate = onNavigate)
-        SettingsDestinationPage.PLAYBACK -> PlaybackDetailScreen(onBack)
+        SettingsDestinationPage.PLAYBACK -> PlaybackDetailScreen(onBack = onBack, onNavigate = onNavigate)
         SettingsDestinationPage.VIDEO_RENDERING -> VideoRenderingDetailScreen(onBack)
         SettingsDestinationPage.DECODER_ENGINE -> DecoderEngineDetailScreen(onBack)
         SettingsDestinationPage.AUDIO -> AudioDetailScreen(onBack)
@@ -333,6 +346,8 @@ private fun SettingsDetailRouter(
         SettingsDestinationPage.YTDLP_STREAMING -> YtdlpStreamingDetailScreen(onBack)
         SettingsDestinationPage.CASTING -> CastingDetailScreen(onBack)
         SettingsDestinationPage.MEDIA_LIBRARY -> MediaLibraryDetailScreen(onBack)
+        SettingsDestinationPage.SECURE_FOLDER -> SecureFolderDetailScreen(onBack)
+        SettingsDestinationPage.AI_INTEGRATION -> AiIntegrationDetailScreen(onBack)
         SettingsDestinationPage.EXTRA_FEATURES -> ExtraFeaturesDetailScreen(onBack)
         SettingsDestinationPage.SUPPORTED_CODECS -> SupportedCodecsDetailScreen(onBack)
         SettingsDestinationPage.ADVANCED -> AdvancedDetailScreen(onBack = onBack, onNavigate = onNavigate)
@@ -383,7 +398,7 @@ private fun SettingsDashboardScreen(
                     }
                 }
                 Text(
-                    text = "Settings",
+                    text = "Preferences",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onBackground
@@ -394,26 +409,27 @@ private fun SettingsDashboardScreen(
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.extraExtraLarge,
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                tonalElevation = 1.dp,
-                shadowElevation = 1.dp
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
+                tonalElevation = 2.dp
             ) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChange,
                     placeholder = {
                         Text(
-                            "Search ${DeepSettingsSearchIndex.entries.size}+ settings & options...",
+                            "Search settings...",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
                         )
                     },
                     leadingIcon = {
                         Icon(
                             Icons.Rounded.Search,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     },
                     trailingIcon = {
@@ -422,20 +438,27 @@ private fun SettingsDashboardScreen(
                                 Icon(
                                     Icons.Rounded.Close,
                                     contentDescription = "Clear",
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                        } else {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                modifier = Modifier.size(14.dp)
+                            )
                         }
                     },
                     singleLine = true,
-                    shape = MaterialTheme.shapes.extraExtraLarge,
+                    shape = CircleShape,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
                         unfocusedContainerColor = Color.Transparent,
                         focusedBorderColor = Color.Transparent,
                         unfocusedBorderColor = Color.Transparent,
-                        focusedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        unfocusedTextColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -490,81 +513,116 @@ private fun SettingsDashboardScreen(
                 }
             }
         } else {
-            // 1. General & Appearance
-            item { SettingsSectionLabel("GENERAL & APPEARANCE") }
+            // Exact 9-section Preferences arrangement matching Next Player
+            // 1. Appearance
+            item { SettingsSectionLabel("Appearance") }
             item {
                 PreferenceGroupCard {
-                    CategoryNavigationRow("General", "Default folder, resume playback & library startup", Icons.Rounded.Tune, Color(0xFF3B82F6)) {
-                        onNavigate(SettingsDestinationPage.GENERAL)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Appearance", "Theme palette, AMOLED black, liquid glass & animations", Icons.Rounded.Palette, Color(0xFFEC4899)) {
+                    CategoryNavigationRow("Appearance", "Dark mode, Material You", Icons.Rounded.Palette, MaterialTheme.colorScheme.onSurface) {
                         onNavigate(SettingsDestinationPage.APPEARANCE)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Navigation", "Bottom bar tabs, Home library, servers & quick FAB", Icons.Rounded.Menu, Color(0xFF8B5CF6)) {
-                        onNavigate(SettingsDestinationPage.NAVIGATION)
                     }
                 }
             }
 
-            // 2. Player & Rendering Categories
-            item { SettingsSectionLabel("PLAYER") }
+            // 2. Playback
+            item { SettingsSectionLabel("Playback") }
             item {
                 PreferenceGroupCard {
-                    CategoryNavigationRow("Player & Layout", "Controls layout, seekbar style, default stats page (1-5) & overlays", Icons.Rounded.Tv, Color(0xFF10B981)) {
-                        onNavigate(SettingsDestinationPage.VIDEO_PLAYER)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Playback", "Speed, pitch correction, seek precision, auto-next & SponsorBlock", Icons.Rounded.PlayCircle, Color(0xFF06B6D4)) {
+                    CategoryNavigationRow("Player", "General, Seeking, Display & Controls, Screenshots", Icons.Rounded.PlayCircle, MaterialTheme.colorScheme.onSurface) {
                         onNavigate(SettingsDestinationPage.PLAYBACK)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Gestures", "Brightness/volume 0-200% swipes, double-tap & pinch zoom", Icons.Rounded.Gesture, Color(0xFFF43F5E)) {
-                        onNavigate(SettingsDestinationPage.GESTURES)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Decoder & Engine", "MPV / ExoPlayer, Vulkan, gpu-next, Anime4K & HDR-Toys", Icons.Rounded.DeveloperBoard, Color(0xFF0EA5E9)) {
+                    CategoryNavigationRow("Decoder", "Hardware decoding, pixel format, debanding", Icons.Rounded.DeveloperBoard, MaterialTheme.colorScheme.onSurface) {
                         onNavigate(SettingsDestinationPage.DECODER_ENGINE)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Audio", "Volume boost, 5-band EQ, channels, night mode & delay", Icons.AutoMirrored.Rounded.VolumeUp, Color(0xFF22C55E)) {
+                    CategoryNavigationRow("Audio", "Ambient mode, visualizer style, audio channels, pitch correction", Icons.AutoMirrored.Rounded.VolumeUp, MaterialTheme.colorScheme.onSurface) {
                         onNavigate(SettingsDestinationPage.AUDIO)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Subtitles", "ASS styling, dual subtitles, fonts & timer sync", Icons.Rounded.Subtitles, Color(0xFFEAB308)) {
+                    CategoryNavigationRow("Subtitles", "Preferred languages, fonts and search", Icons.Rounded.Subtitles, MaterialTheme.colorScheme.onSurface) {
                         onNavigate(SettingsDestinationPage.SUBTITLES)
                     }
                 }
             }
 
-            // 3. Libraries & Network
-            item { SettingsSectionLabel("LIBRARIES & NETWORK") }
+            // 3. Gestures & Controls
+            item { SettingsSectionLabel("Gestures & Controls") }
             item {
                 PreferenceGroupCard {
-                    CategoryNavigationRow("Media Library", "Folders, metadata badges, excluded folders & grid view", Icons.Rounded.Folder, Color(0xFFA855F7)) {
+                    CategoryNavigationRow("Gestures", "Double tap, media controls", Icons.Rounded.Gesture, MaterialTheme.colorScheme.onSurface) {
+                        onNavigate(SettingsDestinationPage.GESTURES)
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+                    CategoryNavigationRow("Player Layout", "Customize player button layout", Icons.Rounded.GridView, MaterialTheme.colorScheme.onSurface) {
+                        onNavigate(SettingsDestinationPage.VIDEO_PLAYER)
+                    }
+                }
+            }
+
+            // 4. Storage
+            item { SettingsSectionLabel("Storage") }
+            item {
+                PreferenceGroupCard {
+                    CategoryNavigationRow("Folders", "Manage folder blacklist and hidden media handling", Icons.Rounded.Folder, MaterialTheme.colorScheme.onSurface) {
                         onNavigate(SettingsDestinationPage.MEDIA_LIBRARY)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Network & Casting", "WebDAV, Jellyfin, Wi-Fi policy & external cast", Icons.Rounded.Language, Color(0xFF0284C7)) {
+                    CategoryNavigationRow("Secure Folder", "PIN-protected space for videos you want hidden from the library.", Icons.Rounded.Lock, MaterialTheme.colorScheme.onSurface) {
+                        onNavigate(SettingsDestinationPage.SECURE_FOLDER)
+                    }
+                }
+            }
+
+            // 5. Network
+            item { SettingsSectionLabel("Network") }
+            item {
+                PreferenceGroupCard {
+                    CategoryNavigationRow("Media Servers", "Manage Jellyfin, Navidrome, and Audiobookshelf connections", Icons.Rounded.CloudDone, MaterialTheme.colorScheme.onSurface) {
                         onNavigate(SettingsDestinationPage.NETWORK_STREAMING)
                     }
+                }
+            }
+
+            // 6. AI
+            item { SettingsSectionLabel("AI") }
+            item {
+                PreferenceGroupCard {
+                    CategoryNavigationRow("AI Integration", "AI rename, subtitle translation, speech-to-text (OpenCode/Groq/...)", Icons.Rounded.AutoAwesome, MaterialTheme.colorScheme.onSurface) {
+                        onNavigate(SettingsDestinationPage.AI_INTEGRATION)
+                    }
+                }
+            }
+
+            // 7. Extra features
+            item { SettingsSectionLabel("Extra features") }
+            item {
+                PreferenceGroupCard {
+                    CategoryNavigationRow("Extra features", "Enable additional library tools as you need them.", Icons.Rounded.Tune, MaterialTheme.colorScheme.onSurface) {
+                        onNavigate(SettingsDestinationPage.EXTRA_FEATURES)
+                    }
+                }
+            }
+
+            // 8. Advanced
+            item { SettingsSectionLabel("Advanced") }
+            item {
+                PreferenceGroupCard {
+                    CategoryNavigationRow("Advanced", "App language, Backup & Restore, MPV Configuration, Network", Icons.Rounded.Code, MaterialTheme.colorScheme.onSurface) {
+                        onNavigate(SettingsDestinationPage.ADVANCED)
+                    }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("Supported Codecs", "Hardware/software HEVC, AV1 & HDR decoder matrix", Icons.Rounded.Memory, Color(0xFF06B6D4)) {
+                    CategoryNavigationRow("Supported Codecs", "Hardware acceleration vs. software decoding support on this device", Icons.Rounded.Memory, MaterialTheme.colorScheme.onSurface) {
                         onNavigate(SettingsDestinationPage.SUPPORTED_CODECS)
                     }
                 }
             }
 
-            // 4. Advanced & About
-            item { SettingsSectionLabel("SYSTEM & INFO") }
+            // 9. About
+            item { SettingsSectionLabel("About") }
             item {
                 PreferenceGroupCard {
-                    CategoryNavigationRow("Advanced", "mpv.conf, JSON backup, cache, logs & extra features", Icons.Rounded.Build, Color(0xFF64748B)) {
-                        onNavigate(SettingsDestinationPage.ADVANCED)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    CategoryNavigationRow("About", "Device Info, System Info, v${BuildConfig.VERSION_NAME} & Licenses", Icons.Rounded.Info, Color(0xFF2563EB)) {
+                    CategoryNavigationRow("About", "Acknowledgments, licenses", Icons.Rounded.Info, MaterialTheme.colorScheme.onSurface) {
                         onNavigate(SettingsDestinationPage.ABOUT)
                     }
                 }
@@ -615,6 +673,7 @@ private fun GeneralDetailScreen(onBack: () -> Unit) {
         }
         item {
             SettingsCard {
+                val activityCtx = LocalContext.current as? android.app.Activity
                 Text("App Language", fontWeight = FontWeight.Bold)
                 Text(
                     "Override system UI language without affecting track audio/subtitle preferences",
@@ -625,20 +684,35 @@ private fun GeneralDetailScreen(onBack: () -> Unit) {
                     listOf(
                         "" to "System Default",
                         "en" to "English",
-                        "hi" to "हिन्दी",
-                        "ja" to "日本語",
-                        "es" to "Español",
-                        "fr" to "Français",
-                        "de" to "Deutsch",
                         "ar" to "العربية",
-                        "in" to "Indonesia",
-                        "pt" to "Português",
+                        "de" to "Deutsch",
+                        "es" to "Español",
+                        "fa" to "فارسی",
+                        "fr" to "Français",
+                        "hi" to "हिन्दी",
+                        "id" to "Bahasa Indonesia",
+                        "it" to "Italiano",
+                        "ja" to "日本語",
                         "ko" to "한국어",
-                        "zh-CN" to "中文"
+                        "pl" to "Polski",
+                        "pt-BR" to "Português (Brasil)",
+                        "ru" to "Русский",
+                        "tr" to "Türkçe",
+                        "uk" to "Українська",
+                        "vi" to "Tiếng Việt",
+                        "zh-CN" to "简体中文",
+                        "zh-TW" to "繁體中文"
                     ).forEach { (tag, lbl) ->
                         FilterChip(
-                            selected = appLanguage == tag,
-                            onClick = { AppSettings.setAppLanguageTag(tag) },
+                            selected = appLanguage.equals(tag, ignoreCase = true) ||
+                                (tag == "id" && appLanguage == "in") ||
+                                (tag == "pt-BR" && appLanguage == "pt"),
+                            onClick = {
+                                AppSettings.setAppLanguageTag(tag)
+                                if (activityCtx != null) {
+                                    com.cmstudio.player.AppLanguage.choose(activityCtx, tag)
+                                }
+                            },
                             label = { Text(lbl) }
                         )
                     }
@@ -650,7 +724,10 @@ private fun GeneralDetailScreen(onBack: () -> Unit) {
 
 // 2. Appearance (Glass Effect OFF by default; full 3-way Dark Mode, 40+ Themes, Custom Wallpaper, Browser & Thumbnails)
 @Composable
-private fun AppearanceDetailScreen(onBack: () -> Unit) {
+private fun AppearanceDetailScreen(
+    onBack: () -> Unit,
+    onNavigate: (SettingsDestinationPage) -> Unit = {}
+) {
     val context = LocalContext.current
     val darkMode by AppSettings.darkMode.collectAsState()
     val isAmoled by AppSettings.isAmoled.collectAsState()
@@ -684,21 +761,9 @@ private fun AppearanceDetailScreen(onBack: () -> Unit) {
     val controlAnimStyle by AppSettings.controlAnimationStyle.collectAsState()
     val videoOpenAnim by AppSettings.videoOpeningAnimation.collectAsState()
 
-    SettingsSubScreen(title = "Appearance", subtitle = "Themes, Phone Preview, Animations, Browser UI & Thumbnails", onBack = onBack) {
-        // Card 0: Interactive Phone Mockup + Accent Color Overview
-        item {
-            SettingsCard {
-                StaticThemePhonePreviewCard(
-                    currentPreset = currentPreset,
-                    darkMode = darkMode,
-                    isAmoled = isAmoled,
-                    glassEffect = glassEffect,
-                    useSystemFont = useSystemFont
-                )
-            }
-        }
-
-        // Card 1: Theme & Dark Mode + Carousel + Custom Wallpaper
+    SettingsSubScreen(title = "Appearance", subtitle = "Dark mode, Material You & custom themes", onBack = onBack) {
+        // Section 1: Theme card first matching reference video
+        item { SettingsSectionLabel("Theme") }
         item {
             SettingsCard {
                 Text("Theme Mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -711,9 +776,7 @@ private fun AppearanceDetailScreen(onBack: () -> Unit) {
                     }
                 )
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
-                SwitchPreferenceRow("AMOLED Pure Black", "True #000000 backgrounds for OLED displays", isAmoled) { AppSettings.setAmoled(it) }
-                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
-                Text("Theme Palette (${ThemePreset.entries.size} Themes)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text("App Theme (${ThemePreset.entries.size} Themes)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
                 ThemePreviewCarousel(
                     currentPreset = currentPreset,
@@ -728,6 +791,21 @@ private fun AppearanceDetailScreen(onBack: () -> Unit) {
                 )
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 CustomThemeWallpaperSection()
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                SwitchPreferenceRow("AMOLED Black Mode", "Use pure black background for dark themes", isAmoled) { AppSettings.setAmoled(it) }
+            }
+        }
+
+        // Card 1: Interactive Phone Mockup + Accent Color Overview
+        item {
+            SettingsCard {
+                StaticThemePhonePreviewCard(
+                    currentPreset = currentPreset,
+                    darkMode = darkMode,
+                    isAmoled = isAmoled,
+                    glassEffect = glassEffect,
+                    useSystemFont = useSystemFont
+                )
             }
         }
 
@@ -735,6 +813,15 @@ private fun AppearanceDetailScreen(onBack: () -> Unit) {
         item {
             SettingsCard {
                 Text("Typography & Glass", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                CategoryNavigationRow(
+                    "Liquid glass surfaces",
+                    "Live preview of frost, blur radius, refraction & rim",
+                    Icons.Rounded.BlurOn,
+                    MaterialTheme.colorScheme.primary
+                ) {
+                    onNavigate(SettingsDestinationPage.LIQUID_GLASS)
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 SwitchPreferenceRow("Use System Font", "Use system sans-serif instead of Google Sans Rounded", useSystemFont) { AppSettings.setUseSystemFont(it) }
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 SwitchPreferenceRow(
@@ -1037,7 +1124,7 @@ private fun NavigationDetailScreen(onBack: () -> Unit) {
                 )
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 listOf(
-                    "TORRENT" to "Torrent (Setup, Hero Showcase & Magnet Streamer)",
+                    "TORRENT" to "Torrent (Hero Showcase & Magnet Streamer)",
                     "JELLYFIN" to "Jellyfin (Movies, Shows & Libraries)",
                     "NAVIDROME" to "Navidrome (Music & Playlists)",
                     "AUDIOBOOKS" to "Audiobookshelf (Books & Chapters)"
@@ -1127,15 +1214,66 @@ private fun NavigationDetailScreen(onBack: () -> Unit) {
 }
 
 // 4. Player Layout & HUD (Visual Landscape/Portrait Summary, Drag Editor, Live Seekbar Previews, Overlays)
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun VideoPlayerDetailScreen(
     onBack: () -> Unit,
     onNavigate: (SettingsDestinationPage) -> Unit = {}
 ) {
     var selectedSlot by remember { mutableStateOf(com.cmstudio.player.ui.player.PlayerControlCatalog.SLOT_TOP_RIGHT) }
+    var editingSlotSheet by remember { mutableStateOf<String?>(null) }
 
-    SettingsSubScreen(title = "Player & Layout", subtitle = "Controls layout, seekbar styles, stats overlay & display", onBack = onBack) {
+    editingSlotSheet?.let { slotToEdit ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { editingSlotSheet = null },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 640.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Edit Player Layout",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    TextButton(onClick = { editingSlotSheet = null }) {
+                        Text("Done")
+                    }
+                }
+                ControlLayoutEditorCard(
+                    activeSlot = slotToEdit,
+                    onActiveSlotChange = {
+                        selectedSlot = it
+                        editingSlotSheet = it
+                    }
+                )
+            }
+        }
+    }
+
+    SettingsSubScreen(title = "Player Layout", subtitle = "Controls layout, seekbar styles, stats overlay & display", onBack = onBack) {
+        item {
+            PlayerControlsVisualSummaryCard(
+                activeSlot = selectedSlot,
+                onSelectSlotToEdit = {
+                    selectedSlot = it
+                    editingSlotSheet = it
+                }
+            )
+        }
         item {
             SettingsCard {
                 Text("Player Sub-Sections", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -1145,12 +1283,6 @@ private fun VideoPlayerDetailScreen(
                     FilterChip(selected = false, onClick = { onNavigate(SettingsDestinationPage.BACKGROUND_PLAYBACK) }, label = { Text("Background & PiP") }, leadingIcon = { Icon(Icons.Rounded.PictureInPictureAlt, null, Modifier.size(16.dp)) })
                 }
             }
-        }
-        item {
-            PlayerControlsVisualSummaryCard(
-                activeSlot = selectedSlot,
-                onSelectSlotToEdit = { selectedSlot = it }
-            )
         }
         item {
             ControlLayoutEditorCard(
@@ -1190,7 +1322,10 @@ private fun VideoPlayerDetailScreen(
 // 5. Playback
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlaybackDetailScreen(onBack: () -> Unit) {
+private fun PlaybackDetailScreen(
+    onBack: () -> Unit,
+    onNavigate: (SettingsDestinationPage) -> Unit = {}
+) {
     val context = LocalContext.current
     val speed by AppSettings.defaultSpeed.collectAsState()
     val pitchCorrection by AppSettings.audioPitchCorrection.collectAsState()
@@ -1217,7 +1352,19 @@ private fun PlaybackDetailScreen(onBack: () -> Unit) {
     }
     var sbUrlDraft by remember(sponsorBlockApiUrl) { mutableStateOf(sponsorBlockApiUrl) }
 
-    SettingsSubScreen(title = "Playback", subtitle = "Speed, seeking & queue progression", onBack = onBack) {
+    SettingsSubScreen(title = "Player", subtitle = "General, Seeking, Display & Controls, Screenshots", onBack = onBack) {
+        item {
+            SettingsCard {
+                Text("Quick Sections", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = false, onClick = { onNavigate(SettingsDestinationPage.GENERAL) }, label = { Text("General") }, leadingIcon = { Icon(Icons.Rounded.Tune, null, Modifier.size(16.dp)) })
+                    FilterChip(selected = false, onClick = { onNavigate(SettingsDestinationPage.VIDEO_PLAYER) }, label = { Text("Player Layout") }, leadingIcon = { Icon(Icons.Rounded.GridView, null, Modifier.size(16.dp)) })
+                    FilterChip(selected = false, onClick = { onNavigate(SettingsDestinationPage.VIDEO_RENDERING) }, label = { Text("Display") }, leadingIcon = { Icon(Icons.Rounded.AspectRatio, null, Modifier.size(16.dp)) })
+                    FilterChip(selected = false, onClick = { onNavigate(SettingsDestinationPage.SCREEN_ORIENTATION) }, label = { Text("Orientation") }, leadingIcon = { Icon(Icons.Rounded.ScreenRotation, null, Modifier.size(16.dp)) })
+                    FilterChip(selected = false, onClick = { onNavigate(SettingsDestinationPage.BACKGROUND_PLAYBACK) }, label = { Text("Background & PiP") }, leadingIcon = { Icon(Icons.Rounded.PictureInPictureAlt, null, Modifier.size(16.dp)) })
+                }
+            }
+        }
         item {
             SettingsCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -2041,11 +2188,32 @@ private fun SubtitlesDetailScreen(onBack: () -> Unit) {
                         FilterChip(selected = onlineMode == id, onClick = { AppSettings.setOnlineSubSearchMode(id) }, label = { Text(lbl) })
                     }
                 }
+                var showSearchLangDialog by remember { mutableStateOf(false) }
+                val searchLangList = com.cmstudio.player.subtitle.OnlineSubtitleClient.SUPPORTED_LANGUAGES
+                val selectedSearchLabel = searchLangList.firstOrNull { it.first.equals(onlineLang, ignoreCase = true) }?.second
+                    ?: onlineLang.uppercase()
                 Text("Default Search Language", fontWeight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("en" to "English", "hi" to "Hindi", "es" to "Spanish", "ja" to "Japanese", "all" to "All").forEach { (code, lbl) ->
-                        FilterChip(selected = onlineLang == code, onClick = { AppSettings.setOnlineSubPreferredLang(code) }, label = { Text(lbl) })
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("all" to "All", "en" to "English", "hi" to "Hindi", "pl" to "Polish", "es" to "Spanish", "ja" to "Japanese", "bn" to "Bengali", "ta" to "Tamil", "te" to "Telugu", "ar" to "Arabic", "fr" to "French", "de" to "German", "ru" to "Russian", "zh" to "Chinese").forEach { (code, lbl) ->
+                        FilterChip(selected = onlineLang.equals(code, ignoreCase = true), onClick = { AppSettings.setOnlineSubPreferredLang(code) }, label = { Text(lbl) })
                     }
+                    FilterChip(
+                        selected = false,
+                        onClick = { showSearchLangDialog = true },
+                        label = { Text("More (${searchLangList.size}) • $selectedSearchLabel") }
+                    )
+                }
+                if (showSearchLangDialog) {
+                    SearchableLanguagePickerDialog(
+                        title = "Default Subtitle Search Language",
+                        languages = searchLangList,
+                        selectedCode = onlineLang,
+                        onSelect = {
+                            AppSettings.setOnlineSubPreferredLang(it)
+                            showSearchLangDialog = false
+                        },
+                        onDismiss = { showSearchLangDialog = false }
+                    )
                 }
                 OutlinedTextField(
                     value = subdlKeyInput,
@@ -2054,6 +2222,7 @@ private fun SubtitlesDetailScreen(onBack: () -> Unit) {
                         AppSettings.setSubdlApiKey(it)
                     },
                     label = { Text("SubDL API Key (Optional, encrypted)") },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -2075,15 +2244,36 @@ private fun SubtitlesDetailScreen(onBack: () -> Unit) {
                     checked = translateEnabled,
                     onCheckedChange = { AppSettings.setTranslateSubtitlesEnabled(it) }
                 )
+                var showTargetLangDialog by remember { mutableStateOf(false) }
+                val targetLangList = com.cmstudio.player.subtitle.OnlineSubtitleClient.TRANSLATION_LANGUAGES
+                val selectedTargetLabel = targetLangList.firstOrNull { it.first.equals(translateLang, ignoreCase = true) }?.second
+                    ?: translateLang.uppercase()
                 Text("Target Language", fontWeight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.cmstudio.player.subtitle.OnlineSubtitleClient.TRANSLATION_LANGUAGES.forEach { (code, label) ->
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("en" to "English", "hi" to "Hindi", "bn" to "Bengali", "mr" to "Marathi", "ta" to "Tamil", "te" to "Telugu", "ml" to "Malayalam", "gu" to "Gujarati", "pa" to "Punjabi", "pl" to "Polish", "es" to "Spanish", "fr" to "French", "de" to "German", "ar" to "Arabic", "ru" to "Russian", "ja" to "Japanese", "ko" to "Korean", "zh-CN" to "Chinese").forEach { (code, label) ->
                         FilterChip(
-                            selected = translateLang == code,
+                            selected = translateLang.equals(code, ignoreCase = true),
                             onClick = { AppSettings.setTranslateSubtitlesLang(code) },
                             label = { Text(label) }
                         )
                     }
+                    FilterChip(
+                        selected = false,
+                        onClick = { showTargetLangDialog = true },
+                        label = { Text("More (${targetLangList.size}) • $selectedTargetLabel") }
+                    )
+                }
+                if (showTargetLangDialog) {
+                    SearchableLanguagePickerDialog(
+                        title = "Target Translation Language",
+                        languages = targetLangList,
+                        selectedCode = translateLang,
+                        onSelect = {
+                            AppSettings.setTranslateSubtitlesLang(it)
+                            showTargetLangDialog = false
+                        },
+                        onDismiss = { showTargetLangDialog = false }
+                    )
                 }
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 SwitchPreferenceRow(
@@ -2415,6 +2605,7 @@ private fun YtdlpStreamingDetailScreen(onBack: () -> Unit) {
     val customRef by AppSettings.ytdlCustomReferer.collectAsState()
     var showCookieWebView by remember { mutableStateOf(false) }
     val cookieCtx = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     if (showCookieWebView) {
         WebsiteCookieLoginDialog(
@@ -2502,10 +2693,24 @@ private fun YtdlpStreamingDetailScreen(onBack: () -> Unit) {
                     OutlinedButton(
                         enabled = cookiesPath.isNotBlank(),
                         onClick = {
-                            if (cookiesPath.isNotBlank()) {
-                                runCatching { File(cookiesPath).delete() }
-                            }
+                            val toDelete = cookiesPath.trim()
                             AppSettings.setYtdlCookiesPath("")
+                            scope.launch(Dispatchers.IO) {
+                                // Only delete files strictly inside filesDir/ytdl/ to prevent arbitrary app-file deletion
+                                if (toDelete.isNotBlank()) {
+                                    runCatching {
+                                        val allowedDir = File(cookieCtx.applicationContext.filesDir, "ytdl").canonicalFile
+                                        val target = File(toDelete).canonicalFile
+                                        if (target.path.startsWith(allowedDir.path + File.separator)) {
+                                            target.delete()
+                                        }
+                                    }
+                                }
+                                runCatching {
+                                    android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                                    android.webkit.CookieManager.getInstance().flush()
+                                }
+                            }
                             Toast.makeText(cookieCtx, "Cleared cookies", Toast.LENGTH_SHORT).show()
                         },
                         shape = RoundedCornerShape(12.dp)
@@ -2708,19 +2913,39 @@ private fun AdvancedDetailScreen(
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var showResetPrefsDialog by remember { mutableStateOf(false) }
 
-    SettingsSubScreen(title = "Advanced", subtitle = "mpv.conf, JSON backups, cache, extra features & logs", onBack = onBack) {
+    SettingsSubScreen(title = "Advanced", subtitle = "App language, Backup & Restore, MPV Configuration, Network", onBack = onBack) {
         item {
             SettingsCard {
-                CategoryNavigationRow("Extra Features", "Smart collections, watch stats, library health & activity log", Icons.Rounded.AutoAwesome, Color(0xFFEC4899)) {
+                CategoryNavigationRow("General & App Language", "Default folder, resume playback, startup & app locale", Icons.Rounded.Tune, MaterialTheme.colorScheme.onSurface) {
+                    onNavigate(SettingsDestinationPage.GENERAL)
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                CategoryNavigationRow("Navigation", "Bottom bar tabs, Home library & quick FAB", Icons.Rounded.Menu, MaterialTheme.colorScheme.onSurface) {
+                    onNavigate(SettingsDestinationPage.NAVIGATION)
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                CategoryNavigationRow("Network & Casting", "WebDAV, Wi-Fi policy, yt-dlp & external cast", Icons.Rounded.Language, MaterialTheme.colorScheme.onSurface) {
+                    onNavigate(SettingsDestinationPage.NETWORK_STREAMING)
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                CategoryNavigationRow("Supported Codecs", "Hardware/software HEVC, AV1 & HDR decoder matrix", Icons.Rounded.Memory, MaterialTheme.colorScheme.onSurface) {
+                    onNavigate(SettingsDestinationPage.SUPPORTED_CODECS)
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                CategoryNavigationRow("Extra Features", "Smart collections, watch stats, library health & activity log", Icons.Rounded.AutoAwesome, MaterialTheme.colorScheme.onSurface) {
                     onNavigate(SettingsDestinationPage.EXTRA_FEATURES)
                 }
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
-                CategoryNavigationRow("Lua & JS Scripts", "Author, toggle & edit MPV scripts inside mpv/scripts", Icons.Rounded.Code, Color(0xFF8B5CF6)) {
+                CategoryNavigationRow("Lua & JS Scripts", "Author, toggle & edit MPV scripts inside mpv/scripts", Icons.Rounded.Code, MaterialTheme.colorScheme.onSurface) {
                     onNavigate(SettingsDestinationPage.LUA_SCRIPTS)
                 }
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
-                CategoryNavigationRow("Custom Player Buttons", "Quick custom MPV command shortcuts in the player drawer", Icons.Rounded.AddCircleOutline, Color(0xFF0EA5E9)) {
+                CategoryNavigationRow("Custom Player Buttons", "Quick custom MPV command shortcuts in the player drawer", Icons.Rounded.AddCircleOutline, MaterialTheme.colorScheme.onSurface) {
                     onNavigate(SettingsDestinationPage.CUSTOM_BUTTONS)
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                CategoryNavigationRow("About", "Device Info, System Info, v${BuildConfig.VERSION_NAME} & Licenses", Icons.Rounded.Info, MaterialTheme.colorScheme.onSurface) {
+                    onNavigate(SettingsDestinationPage.ABOUT)
                 }
             }
         }
@@ -2891,9 +3116,18 @@ private fun AdvancedDetailScreen(
                                 val text = withContext(Dispatchers.IO) {
                                     PlaybackDiagnosticsLog.buildFullDiagnosticDump(context)
                                 }
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("MPVX Logs", text))
-                                Toast.makeText(context, "Logs copied to clipboard", Toast.LENGTH_SHORT).show()
+                                val safeText = if (text.length > 200_000) {
+                                    "...(truncated to last 200 KB — use Save .txt for full dump)\n" + text.takeLast(200_000)
+                                } else text
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                val ok = runCatching {
+                                    cm?.setPrimaryClip(ClipData.newPlainText("MPVX Logs", safeText))
+                                }.isSuccess
+                                Toast.makeText(
+                                    context,
+                                    if (ok) "Logs copied to clipboard" else "Copy failed — use Save .txt instead",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         },
                         modifier = Modifier.weight(1f),
@@ -2940,7 +3174,12 @@ private fun AdvancedDetailScreen(
                             val appCtx = context.applicationContext
                             val nextSize = withContext(Dispatchers.IO) {
                                 SubtitleUtils.clearCache(appCtx)
-                                appCtx.cacheDir?.listFiles()?.forEach { file -> file.deleteRecursively() }
+                                val keepNames = setOf("cacert.pem", "logs", "mpv", "online_subs", "translated_subs")
+                                appCtx.cacheDir?.listFiles()?.forEach { file ->
+                                    if (file.name !in keepNames) {
+                                        file.deleteRecursively()
+                                    }
+                                }
                                 computeDirSizeBytes(appCtx.cacheDir)
                             }
                             cacheBytes = nextSize
@@ -3121,6 +3360,7 @@ internal fun SettingsSubScreen(
     title: String,
     subtitle: String,
     onBack: () -> Unit,
+    trailingAction: (@Composable () -> Unit)? = null,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit
 ) {
     LazyColumn(
@@ -3130,7 +3370,7 @@ internal fun SettingsSubScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item { SubScreenHeader(title, subtitle, onBack) }
+        item { SubScreenHeader(title, subtitle, onBack, trailingAction) }
         content()
         item { Spacer(modifier = Modifier.height(24.dp)) }
     }
@@ -3138,10 +3378,12 @@ internal fun SettingsSubScreen(
 
 @Composable
 internal fun SettingsCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground)
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.extendedColors.cardBackground,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
+        tonalElevation = 1.dp
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
@@ -3171,14 +3413,33 @@ internal fun SwitchPreferenceRow(
 }
 
 @Composable
-private fun SettingsSectionLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(start = 24.dp, top = 12.dp, bottom = 6.dp)
-    )
+internal fun SettingsSectionLabel(text: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 6.dp, end = 6.dp, top = 10.dp, bottom = 2.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Box(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                modifier = Modifier.align(Alignment.Center)
+            )
+            Box(
+                modifier = Modifier
+                    .width(34.dp)
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+        }
+    }
 }
 
 @Composable
@@ -3187,8 +3448,9 @@ private fun PreferenceGroupCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLargeIncreased,
+        shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)),
         tonalElevation = 1.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth(), content = content)
@@ -3207,18 +3469,18 @@ private fun CategoryNavigationRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            shape = MaterialTheme.shapes.largeIncreased,
-            color = iconTint.copy(alpha = 0.18f)
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f)
         ) {
             Box(
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(44.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(26.dp))
+                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))
             }
         }
 
@@ -3227,11 +3489,11 @@ private fun CategoryNavigationRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             Spacer(modifier = Modifier.height(2.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
 
         Spacer(modifier = Modifier.width(8.dp))
-        Icon(Icons.AutoMirrored.Rounded.ArrowForwardIos, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f), modifier = Modifier.size(16.dp))
+        Icon(Icons.AutoMirrored.Rounded.ArrowForwardIos, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f), modifier = Modifier.size(14.dp))
     }
 }
 
@@ -3239,7 +3501,8 @@ private fun CategoryNavigationRow(
 private fun SubScreenHeader(
     title: String,
     subtitle: String,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    trailingAction: (@Composable () -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
@@ -3248,12 +3511,322 @@ private fun SubScreenHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to Settings", tint = MaterialTheme.colorScheme.onBackground)
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to Preferences", tint = MaterialTheme.colorScheme.onBackground)
         }
         Spacer(modifier = Modifier.width(4.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (trailingAction != null) {
+            trailingAction()
+        }
+    }
+}
+
+@Composable
+private fun LiquidGlassDetailScreen(onBack: () -> Unit) {
+    val glassEnabled by AppSettings.isLiquidGlassEnabled.collectAsState()
+    val blurRadius by AppSettings.glassBlurRadius.collectAsState()
+    val frostOpacity by AppSettings.glassFrostOpacity.collectAsState()
+    val frostedSheets by AppSettings.isFrostedPlayerSheets.collectAsState()
+
+    SettingsSubScreen(
+        title = "Liquid glass surfaces",
+        subtitle = "Live preview of frost, refraction, lens and rim",
+        onBack = onBack
+    ) {
+        item {
+            SettingsCard {
+                Text("Live Preview", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                val supportsRealBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(110.dp)
+                        .clip(RoundedCornerShape(20.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .then(
+                                if (glassEnabled && supportsRealBlur && blurRadius > 0f) {
+                                    Modifier.blur(blurRadius.dp)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .background(
+                                androidx.compose.ui.graphics.Brush.linearGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f),
+                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                    )
+                                )
+                            )
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(10.dp)
+                                .size(54.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.72f))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(12.dp)
+                                .size(width = 96.dp, height = 34.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.72f))
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(
+                            alpha = if (glassEnabled) frostOpacity.coerceIn(0.45f, 0.92f) else 0.96f
+                        ),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = if (glassEnabled) 0.28f else 0.08f)),
+                        modifier = Modifier
+                            .fillMaxWidth(0.84f)
+                            .height(62.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text(
+                                    if (glassEnabled) "Liquid Glass Active" else "Solid Surface Mode",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    if (supportsRealBlur) "Real backdrop blur (Android 12+)" else "Frosted tint & rim (Android < 12)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                "${(frostOpacity * 100).roundToInt()}% • ${blurRadius.roundToInt()}dp",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            SettingsCard {
+                SwitchPreferenceRow(
+                    title = "Enable Liquid Glass",
+                    subtitle = "Translucent frost, rim highlights & subtle glass tint on floating bars and player HUD",
+                    checked = glassEnabled,
+                    onCheckedChange = { AppSettings.setLiquidGlassEnabled(it) }
+                )
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Frost Opacity", fontWeight = FontWeight.Medium)
+                    Text("${(frostOpacity * 100).roundToInt()}%", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
+                Slider(
+                    value = frostOpacity.coerceIn(0.45f, 0.92f),
+                    onValueChange = { AppSettings.setGlassFrostOpacity(it) },
+                    valueRange = 0.45f..0.92f
+                )
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Blur Radius", fontWeight = FontWeight.Medium)
+                    Text("${blurRadius.roundToInt()} dp", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                }
+                Slider(
+                    value = blurRadius.coerceIn(0f, 32f),
+                    onValueChange = { AppSettings.setGlassBlurRadius(it) },
+                    valueRange = 0f..32f
+                )
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                SwitchPreferenceRow(
+                    title = "Frosted Player Sheets",
+                    subtitle = "Translucent backdrop for in-player modal bottom sheets",
+                    checked = frostedSheets,
+                    onCheckedChange = { AppSettings.setFrostedPlayerSheets(it) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SecureFolderDetailScreen(onBack: () -> Unit) {
+    val vaultHidden by AppSettings.vaultEntryHidden.collectAsState()
+    val vaultBiometric by AppSettings.vaultBiometricEnabled.collectAsState()
+    val hasPin by AppSettings.hasCustomVaultPin.collectAsState()
+    val hasDecoyPin by AppSettings.hasDecoyVaultPin.collectAsState()
+    val lockedVideos by AppSettings.vaultVideoUris.collectAsState()
+
+    SettingsSubScreen(
+        title = "Secure Folder",
+        subtitle = "PIN-protected space for private videos",
+        onBack = onBack
+    ) {
+        item {
+            SettingsCard {
+                Text("Vault Status", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    "${lockedVideos.size} locked video${if (lockedVideos.size == 1) "" else "s"} • PIN: ${if (hasPin) "Set" else "Not configured"} • Decoy PIN: ${if (hasDecoyPin) "Active" else "Off"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "Open the Vault tab (or double-tap/long-press the top logo on Home in stealth mode) to manage PIN, recovery question, and locked videos.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        item {
+            SettingsCard {
+                SwitchPreferenceRow(
+                    title = "Hide Vault from Bottom Bar",
+                    subtitle = "Stealth mode keeps Secure Folder hidden from navigation tabs",
+                    checked = vaultHidden,
+                    onCheckedChange = { AppSettings.setVaultEntryHidden(it) }
+                )
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                SwitchPreferenceRow(
+                    title = "Biometric Unlock",
+                    subtitle = "Allow fingerprint or face unlock alongside your Privacy Vault PIN",
+                    checked = vaultBiometric,
+                    onCheckedChange = { AppSettings.setVaultBiometricEnabled(it) }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AiIntegrationDetailScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val aiEnabled by AppSettings.subtitleAiEnabled.collectAsState()
+    val aiEndpoint by AppSettings.subtitleAiEndpoint.collectAsState()
+    val aiModel by AppSettings.subtitleAiModel.collectAsState()
+    var aiKeyInput by remember { mutableStateOf(AppSettings.getSubtitleAiApiKey()) }
+    var showKey by remember { mutableStateOf(false) }
+
+    val providers = listOf(
+        Triple("OpenCode", "https://opencode.ai/zen/v1/chat/completions", "gpt-4o-mini"),
+        Triple("Groq", "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile"),
+        Triple("OpenAI", "https://api.openai.com/v1/chat/completions", "gpt-4o-mini")
+    )
+
+    SettingsSubScreen(
+        title = "AI Integration",
+        subtitle = "AI rename, subtitle translation & speech-to-text",
+        onBack = onBack
+    ) {
+        item { SettingsSectionLabel("AI Features") }
+        item {
+            SettingsCard {
+                SwitchPreferenceRow(
+                    title = "Enable AI Features",
+                    subtitle = if (aiEnabled) "AI features are active" else "AI features are disabled",
+                    checked = aiEnabled,
+                    onCheckedChange = { AppSettings.setSubtitleAiEnabled(it) }
+                )
+            }
+        }
+        item { SettingsSectionLabel("Provider") }
+        item {
+            SettingsCard {
+                Text("AI Provider", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    providers.forEach { (name, url, defaultModel) ->
+                        FilterChip(
+                            selected = aiEndpoint.equals(url, ignoreCase = true),
+                            onClick = {
+                                AppSettings.setSubtitleAiEndpoint(url)
+                                AppSettings.setSubtitleAiModel(defaultModel)
+                            },
+                            label = { Text(name) }
+                        )
+                    }
+                }
+            }
+        }
+        item { SettingsSectionLabel("API Configuration") }
+        item {
+            SettingsCard {
+                OutlinedTextField(
+                    value = aiKeyInput,
+                    onValueChange = {
+                        aiKeyInput = it
+                        AppSettings.setSubtitleAiApiKey(it)
+                    },
+                    label = { Text("API Key (stored encrypted)") },
+                    singleLine = true,
+                    visualTransformation = if (showKey) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showKey = !showKey },
+                        modifier = Modifier.weight(1f),
+                        shape = CircleShape
+                    ) {
+                        Icon(
+                            if (showKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (showKey) "Hide Key" else "Show Key")
+                    }
+                    Button(
+                        onClick = {
+                            val ok = aiKeyInput.trim().length >= 8 && aiEndpoint.startsWith("https://")
+                            Toast.makeText(
+                                context,
+                                if (ok) "API key format & HTTPS endpoint look valid" else "Enter a valid HTTPS endpoint and API key",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = CircleShape
+                    ) {
+                        Text("Verify Key")
+                    }
+                }
+            }
+        }
+        item { SettingsSectionLabel("Model") }
+        item {
+            SettingsCard {
+                OutlinedTextField(
+                    value = aiEndpoint,
+                    onValueChange = { AppSettings.setSubtitleAiEndpoint(it) },
+                    label = { Text("Chat Completions Endpoint URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = aiModel,
+                    onValueChange = { AppSettings.setSubtitleAiModel(it) },
+                    label = { Text("AI Model Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }
@@ -3268,4 +3841,84 @@ private fun formatBytes(bytes: Long): String {
     val mb = bytes.toDouble() / (1024.0 * 1024.0)
     return if (mb >= 1.0) String.format(Locale.US, "%.1f MB", mb)
     else "${(bytes / 1024L).coerceAtLeast(1L)} KB"
+}
+
+@Composable
+internal fun SearchableLanguagePickerDialog(
+    title: String,
+    languages: List<Pair<String, String>>,
+    selectedCode: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(languages, query) {
+        val q = query.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) languages
+        else languages.filter { (code, name) ->
+            name.lowercase(Locale.ROOT).contains(q) || code.lowercase(Locale.ROOT).contains(q)
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search language or code (e.g. Polish, hi, bn)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(filtered, key = { it.first }) { (code, name) ->
+                        val isSel = selectedCode.equals(code, ignoreCase = true)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isSel) MaterialTheme.colorScheme.primaryContainer
+                                    else Color.Transparent
+                                )
+                                .clickable { onSelect(code) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isSel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = code,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (isSel) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Selected",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
 }

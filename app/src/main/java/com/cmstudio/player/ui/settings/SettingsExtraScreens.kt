@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -52,9 +54,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,10 +75,14 @@ import com.cmstudio.player.PlaybackHistoryBridge
 import com.cmstudio.player.PlaybackHistoryEntry
 import com.cmstudio.player.codec.CodecCapabilitiesInfo
 import com.cmstudio.player.codec.CodecInspector
+import com.cmstudio.player.diagnostics.AppStabilitySnapshot
+import com.cmstudio.player.diagnostics.PlaybackDiagnosticsLog
 import com.cmstudio.player.home.Library
 import com.cmstudio.player.ui.AppSettings
 import com.cmstudio.player.ui.theme.extendedColors
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
@@ -318,8 +326,29 @@ internal fun SupportedCodecsDetailScreen(onBack: () -> Unit) {
 
     SettingsSubScreen(
         title = "Supported Codecs",
-        subtitle = "Device MediaCodec hardware & software capabilities",
-        onBack = onBack
+        subtitle = "${Build.MANUFACTURER.uppercase(java.util.Locale.ROOT)} ${Build.MODEL} • API ${Build.VERSION.SDK_INT}",
+        onBack = onBack,
+        trailingAction = result.inspection?.let { info ->
+            {
+                IconButton(onClick = {
+                    val report = buildString {
+                        appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT})")
+                        appendLine("Total: ${info.totalCount} (HW=${info.hardwareCount}, SW=${info.softwareCount})")
+                        info.codecs.forEach { c ->
+                            appendLine("- ${c.name} [${if (c.isHardware) "HW" else "SW"} | ${c.mimeType}] max=${c.maxResolution ?: "-"}")
+                        }
+                    }
+                    copyTextToClipboard(context, "MPVX Codec Capabilities", report)
+                    Toast.makeText(context, "Codec report copied", Toast.LENGTH_SHORT).show()
+                }) {
+                    Icon(
+                        Icons.Rounded.ContentCopy,
+                        contentDescription = "Copy Codec Report",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
     ) {
         result.inspection?.let { info ->
             item {
@@ -396,7 +425,7 @@ internal fun SupportedCodecsDetailScreen(onBack: () -> Unit) {
             }
         }
 
-        items(filteredCodecs, key = { "${it.name}_${it.mimeType}" }) { codec ->
+        itemsIndexed(filteredCodecs, key = { idx, it -> "${idx}_${it.name}_${it.mimeType}" }) { _, codec ->
             val expanded = expandedCodecName == "${codec.name}_${codec.mimeType}"
             CodecDetailCard(
                 codec = codec,
@@ -460,19 +489,58 @@ private fun CodecDetailCard(
     expanded: Boolean,
     onClick: () -> Unit
 ) {
+    val hwChipBg = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+    val swChipBg = Color(0xFF5D3A3E).copy(alpha = 0.65f)
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.extendedColors.cardBorder),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(codec.formatName.ifBlank { codec.mimeType }, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = codec.formatName.ifBlank { codec.mimeType },
+                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest
+                        ) {
+                            Text(
+                                text = if (codec.isVideo) "VIDEO" else "AUDIO",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = if (codec.isHardware) hwChipBg else swChipBg
+                        ) {
+                            Text(
+                                text = if (codec.isHardware) "HW" else "SW",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (codec.isHardware) MaterialTheme.colorScheme.primary else Color(0xFFFFD8D6),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     Text(
                         text = codec.name,
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
@@ -480,20 +548,22 @@ private fun CodecDetailCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    codec.maxResolution?.takeIf { it.isNotBlank() }?.let {
+                        Text(
+                            text = "Max Resolution: $it",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    codec.bitrateRange?.takeIf { it.isNotBlank() }?.let {
+                        Text(
+                            text = "Bitrate Range: $it",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (codec.isHardware) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-                ) {
-                    Text(
-                        text = if (codec.isHardware) "HW" else "SW",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (codec.isHardware) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(6.dp))
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                     contentDescription = null,
@@ -505,8 +575,6 @@ private fun CodecDetailCard(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 6.dp)) {
                     HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                     Text("MIME: ${codec.mimeType}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    codec.maxResolution?.let { Text("Max Resolution: $it", style = MaterialTheme.typography.labelSmall) }
-                    codec.bitrateRange?.let { Text("Bitrate Range: $it", style = MaterialTheme.typography.labelSmall) }
                     if (codec.isHdrSupported || codec.is10BitSupported) {
                         Text(
                             text = buildList {
@@ -532,7 +600,7 @@ private fun CodecDetailCard(
 }
 
 /**
- * Upgraded About + Live Dual-Engine + System Hardware Specifications Screen.
+ * Upgraded About + Live Dual-Engine + App Stability (Crash/ANR/OOM) + System Hardware Specifications Screen.
  */
 @Composable
 internal fun AboutAndSystemDetailScreen(
@@ -541,11 +609,16 @@ internal fun AboutAndSystemDetailScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val useVulkan by AppSettings.useVulkan.collectAsState()
     val useGpuNext by AppSettings.useGpuNext.collectAsState()
+    var stabilityRefreshNonce by remember { mutableIntStateOf(0) }
 
     val sysInfo by produceState<List<Pair<String, String>>>(initialValue = emptyList(), context) {
         value = withContext(Dispatchers.IO) { collectSystemSpecs(context.applicationContext) }
+    }
+    val stability by produceState<AppStabilitySnapshot?>(initialValue = null, context, stabilityRefreshNonce) {
+        value = withContext(Dispatchers.IO) { PlaybackDiagnosticsLog.collectAppStabilitySnapshot(context.applicationContext) }
     }
 
     SettingsSubScreen(title = "About & System", subtitle = "Engines, hardware & open-source licenses", onBack = onBack) {
@@ -598,6 +671,133 @@ internal fun AboutAndSystemDetailScreen(
                     Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("View & Share Dump Logs")
+                }
+            }
+        }
+
+        item {
+            SettingsCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.BugReport, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("App Stability & Diagnostics", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            "On-device only — logs are never uploaded without your tap",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                val snap = stability
+                if (snap == null) {
+                    Text(
+                        "Checking historical exits & diagnostics...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val metrics = listOf(
+                            "Crashes" to snap.javaCrashCount,
+                            "Native" to snap.nativeCrashCount,
+                            "ANRs" to snap.anrCount,
+                            "OOMs" to snap.lowMemCount,
+                            "Session Errors" to snap.sessionErrorCount,
+                            "Warnings" to snap.sessionWarnCount
+                        )
+                        metrics.forEach { (lbl, count) ->
+                            val isAlert = count > 0 && lbl != "Warnings"
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isAlert) MaterialTheme.colorScheme.errorContainer
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                            ) {
+                                Text(
+                                    text = "$lbl: $count",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isAlert) MaterialTheme.colorScheme.onErrorContainer
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (!snap.latestExitSummary.isNullOrBlank()) {
+                        SpecInfoRow("Latest OS Exit", snap.latestExitSummary)
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        SpecInfoRow("OS Health", "No recent crash, ANR, or OOM exits")
+                    }
+                    if (!snap.lastCrashPreview.isNullOrBlank()) {
+                        Text(
+                            text = snap.lastCrashPreview,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    val shareResult = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val dumpFile = PlaybackDiagnosticsLog.exportDumpFile(context.applicationContext)
+                                            FileProvider.getUriForFile(
+                                                context.applicationContext,
+                                                "${context.packageName}.fileprovider",
+                                                dumpFile
+                                            )
+                                        }
+                                    }
+                                    val uri = shareResult.getOrNull()
+                                    if (uri != null) {
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            putExtra(Intent.EXTRA_SUBJECT, "MPVX Diagnostics v${BuildConfig.VERSION_NAME}")
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        runCatching {
+                                            context.startActivity(Intent.createChooser(shareIntent, "Export Diagnostic Logs"))
+                                        }.onFailure {
+                                            Toast.makeText(context, "No share target available", Toast.LENGTH_SHORT).show()
+                                        }
+                                    } else {
+                                        Toast.makeText(context, "Failed to export diagnostic logs", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Export Logs")
+                        }
+                        if (snap.hasLastCrashFile) {
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            PlaybackDiagnosticsLog.clearLastCrashReport(context.applicationContext)
+                                        }
+                                        stabilityRefreshNonce++
+                                        Toast.makeText(context, "Cleared last crash marker", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("Clear Crash")
+                            }
+                        }
+                    }
                 }
             }
         }

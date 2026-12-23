@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -110,6 +111,7 @@ import com.cmstudio.player.ui.player.SeekThumbnailPreviewBubble
 import com.cmstudio.player.ui.player.VideoChapterItem
 import com.cmstudio.player.ui.theme.CinematicGlassColors
 import com.cmstudio.player.ui.theme.FrostedVerticalSliderOverlay
+import com.cmstudio.player.ui.theme.GestureLevelKind
 import com.cmstudio.player.ui.theme.GlassCapsule
 import com.cmstudio.player.ui.theme.GlassCenterOrb
 import com.cmstudio.player.ui.theme.GlassCircleButton
@@ -179,9 +181,11 @@ fun CinematicGlassHud(
     showBgAudioBtn: Boolean = true,
     // Gesture feedback overlays
     showVolumeHud: Boolean = false,
+    isVolumeDragging: Boolean = false,
     volumeLevel: Float = 100f,
     volumeBoostCap: Int = 200,
     showBrightnessHud: Boolean = false,
+    isBrightnessDragging: Boolean = false,
     brightnessLevel: Float = 0.7f,
     doubleTapRippleSide: String? = null,
     accumulatedDoubleTapSec: Int = 10,
@@ -311,7 +315,7 @@ fun CinematicGlassHud(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(96.dp)
+                            .height(if (isPortrait) 142.dp else 96.dp)
                             .align(Alignment.TopCenter)
                             .background(
                                 Brush.verticalGradient(
@@ -373,17 +377,235 @@ fun CinematicGlassHud(
                         PlayerControlCatalog.parseSlotCsv(topRightControlsCsv)
                             .filterNot { it in setOf("DECODER", "AUDIO_TRACK", "SUBTITLES", "MORE_OPTIONS", "NONE") }
                     }
+                    if (isPortrait) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .align(Alignment.TopCenter),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            // Portrait Row 1: [Back] [Title (expands cleanly)] [Cast] [More] — never clipped
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(topGap)
+                            ) {
+                                GlassCircleButton(
+                                    onClick = {
+                                        onUserInteraction()
+                                        onBackClick()
+                                    },
+                                    size = topButtonSize,
+                                    contentDescription = "Back"
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = "Back",
+                                        tint = darkInk,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+
+                                GlassCapsule(
+                                    onClick = onPlaylistClick?.let { click ->
+                                        {
+                                            onUserInteraction()
+                                            click()
+                                        }
+                                    },
+                                    paddingValues = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .height(topButtonSize)
+                                        .weight(1f)
+                                ) {
+                                    Text(
+                                        text = videoTitle.ifBlank { "Video" },
+                                        color = darkInk,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                GlassCircleButton(
+                                    onClick = {
+                                        onUserInteraction()
+                                        onCastClick()
+                                    },
+                                    size = topButtonSize,
+                                    contentDescription = "Cast"
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Cast,
+                                        contentDescription = "Cast",
+                                        tint = darkInk,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+
+                                GlassCircleButton(
+                                    onClick = {
+                                        onUserInteraction()
+                                        onMoreOptionsClick()
+                                    },
+                                    size = topButtonSize,
+                                    contentDescription = "More Options"
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.MoreVert,
+                                        contentDescription = "More Options",
+                                        tint = darkInk,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+
+                            // Portrait Row 2: [Engine] [Chapter] [Audio] [Subtitles] [Info] [...Custom]
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(topGap)
+                            ) {
+                                GlassCapsule(
+                                    onClick = {
+                                        onUserInteraction()
+                                        onEngineClick()
+                                    },
+                                    paddingValues = PaddingValues(horizontal = 11.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Text(
+                                        text = effectiveDecoderLabel,
+                                        color = darkInk,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+
+                                if (chapterPillText.isNotBlank()) {
+                                    GlassCapsule(
+                                        onClick = {
+                                            onUserInteraction()
+                                            onChapterClick?.invoke()
+                                        },
+                                        paddingValues = PaddingValues(horizontal = 11.dp, vertical = 0.dp),
+                                        modifier = Modifier
+                                            .height(34.dp)
+                                            .widthIn(max = 170.dp)
+                                    ) {
+                                        Text(
+                                            text = chapterPillText,
+                                            color = darkInk,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                GlassCircleButton(
+                                    onClick = {
+                                        onUserInteraction()
+                                        onAudioTrackClick()
+                                    },
+                                    size = 34.dp,
+                                    contentDescription = "Audio Track"
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.MusicNote,
+                                        contentDescription = "Audio Track",
+                                        tint = darkInk,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+
+                                GlassCircleButton(
+                                    onClick = {
+                                        onUserInteraction()
+                                        onSubtitleClick()
+                                    },
+                                    size = 34.dp,
+                                    contentDescription = "Subtitles"
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Subtitles,
+                                        contentDescription = "Subtitles",
+                                        tint = darkInk,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+
+                                GlassCircleButton(
+                                    onClick = {
+                                        onUserInteraction()
+                                        onMediaInfoClick()
+                                    },
+                                    isActive = showSpecBadgeStrip,
+                                    size = 34.dp,
+                                    contentDescription = "Media Info"
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Info,
+                                        contentDescription = "Media Info",
+                                        tint = if (showSpecBadgeStrip) activeFrostedTint else darkInk,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+
+                                topRightExtraTokens.forEach { token ->
+                                    ExtraGlassTokenButton(
+                                        token = token,
+                                        size = 34.dp,
+                                        darkInk = darkInk,
+                                        activeInk = activeFrostedTint,
+                                        isShuffleEnabled = isShuffleEnabled,
+                                        isMirrored = isMirrored,
+                                        isFlippedVertical = isFlippedVertical,
+                                        customSkipSec = customSkipSec,
+                                        onUserInteraction = onUserInteraction,
+                                        onChapterClick = { onChapterClick?.invoke() },
+                                        onQualityClick = onQualityClick,
+                                        onEqualizerClick = onEqualizerClick,
+                                        onSleepTimerClick = onSleepTimerClick,
+                                        onCustomSkipClick = onCustomSkipClick,
+                                        onToggleShuffle = onToggleShuffle,
+                                        onToggleMirror = onToggleMirror,
+                                        onToggleVerticalFlip = onToggleVerticalFlip
+                                    )
+                                }
+                            }
+
+                            if (showSpecBadgeStrip && specBadges.isNotEmpty()) {
+                                com.cmstudio.player.ui.mediainfo.SpecBadgeStrip(
+                                    badges = specBadges,
+                                    onClick = {
+                                        onUserInteraction()
+                                        onOpenFullMediaInfo()
+                                    }
+                                )
+                            }
+                        }
+                    } else {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = if (isPortrait) 12.dp else 16.dp, vertical = 12.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                             .align(Alignment.TopCenter),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Top
                     ) {
                         // Top Left Column: [Back] + [Title Capsule] and sleek Spec Pills right below
                         Column(
-                            modifier = Modifier.weight(if (isPortrait) 0.92f else 1f),
+                            modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
@@ -413,7 +635,7 @@ fun CinematicGlassHud(
                                             click()
                                         }
                                     },
-                                    paddingValues = PaddingValues(horizontal = if (isPortrait) 11.dp else 14.dp, vertical = 0.dp),
+                                    paddingValues = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                                     modifier = Modifier
                                         .height(topButtonSize)
                                         .weight(1f, fill = false)
@@ -421,7 +643,7 @@ fun CinematicGlassHud(
                                     Text(
                                         text = videoTitle.ifBlank { "Video" },
                                         color = darkInk,
-                                        fontSize = if (isPortrait) 12.sp else 13.sp,
+                                        fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium,
                                         maxLines = 1,
                                         softWrap = false,
@@ -449,14 +671,7 @@ fun CinematicGlassHud(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(topGap),
-                            modifier = if (isPortrait) {
-                                Modifier
-                                    .weight(1.08f, fill = false)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .horizontalScroll(rememberScrollState())
-                            } else {
-                                Modifier.horizontalScroll(rememberScrollState())
-                            }
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
                         ) {
                             // Cast
                             GlassCircleButton(
@@ -609,6 +824,7 @@ fun CinematicGlassHud(
                             }
                         }
                     }
+                    }
 
                     // -------------------------------------------------------------
                     // 2. CENTER TRANSPORT CLUSTER (|◄ · PAUSE / PLAY ORB · ►|)
@@ -735,12 +951,12 @@ fun CinematicGlassHud(
                         }
 
                         if (isPortrait) {
-                            // Portrait Row 1: Bottom Left Cluster
+                            // Portrait Row 1: Bottom Left Cluster (centered cleanly)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 BottomLeftClusterButtons(
@@ -789,12 +1005,12 @@ fun CinematicGlassHud(
                                 }
                             }
 
-                            // Portrait Row 2: Bottom Right Cluster
+                            // Portrait Row 2: Bottom Right Cluster (centered cleanly)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 BottomRightClusterButtons(
@@ -1083,12 +1299,12 @@ fun CinematicGlassHud(
                 }
             }
 
-            // Volume Gesture Indicator (one side only, NEVER shown when horizontal seek preview is active)
+            // Volume Gesture Indicator (shown on OPPOSITE side of drag zone so thumb never covers it)
             if (showVolumeHud && !showSeekPreviewHud) {
                 Box(
                     modifier = Modifier
-                        .align(if (volumeOnRight) Alignment.CenterEnd else Alignment.CenterStart)
-                        .padding(horizontal = 28.dp)
+                        .align(if (volumeOnRight) Alignment.CenterStart else Alignment.CenterEnd)
+                        .padding(horizontal = 24.dp)
                 ) {
                     val safeVol = volumeLevel.coerceAtLeast(0f)
                     val normalFrac = (safeVol.coerceIn(0f, 100f) / 100f)
@@ -1105,18 +1321,21 @@ fun CinematicGlassHud(
                         percentageText = "${safeVol.roundToInt()}%",
                         fillFraction = normalFrac,
                         overflowFraction = boostFrac,
+                        overflowColor = Color(0xFFEF4444),
                         icon = volIcon,
-                        accentColor = activeFrostedTint
+                        accentColor = activeFrostedTint,
+                        isDragging = isVolumeDragging,
+                        kind = GestureLevelKind.VOLUME
                     )
                 }
             }
 
-            // Brightness Gesture Indicator (opposite side, NEVER shown when horizontal seek preview is active)
+            // Brightness Gesture Indicator (shown on OPPOSITE side of drag zone so thumb never covers it)
             if (showBrightnessHud && !showSeekPreviewHud) {
                 Box(
                     modifier = Modifier
-                        .align(if (volumeOnRight) Alignment.CenterStart else Alignment.CenterEnd)
-                        .padding(horizontal = 28.dp)
+                        .align(if (volumeOnRight) Alignment.CenterEnd else Alignment.CenterStart)
+                        .padding(horizontal = 24.dp)
                 ) {
                     val safeBright = brightnessLevel.coerceIn(0f, 2f)
                     val normalBright = safeBright.coerceIn(0f, 1f)
@@ -1130,25 +1349,11 @@ fun CinematicGlassHud(
                         percentageText = "${(safeBright * 100f).roundToInt()}%",
                         fillFraction = normalBright,
                         overflowFraction = brightBoost,
-                        overflowColor = Color(0xFFFBBF24),
+                        overflowColor = Color(0xFFFF7A00),
                         icon = brightIcon,
-                        accentColor = activeFrostedTint
-                    )
-                }
-            }
-
-            // Action Feedback Toast Overlay
-            if (!actionFeedbackText.isNullOrBlank() && !showSeekPreviewHud) {
-                GlassCapsule(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(bottom = 90.dp)
-                ) {
-                    Text(
-                        text = actionFeedbackText,
-                        color = darkInk,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
+                        accentColor = activeFrostedTint,
+                        isDragging = isBrightnessDragging,
+                        kind = GestureLevelKind.BRIGHTNESS
                     )
                 }
             }

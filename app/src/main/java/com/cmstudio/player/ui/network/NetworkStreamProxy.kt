@@ -51,6 +51,7 @@ object NetworkStreamProxy {
 
     private data class TargetEntry(
         val target: RemoteStreamTarget,
+        val token: String,
         @Volatile var lastAccessMs: Long
     )
 
@@ -88,7 +89,6 @@ object NetworkStreamProxy {
         }
     }
 
-    private val sessionToken = UUID.randomUUID().toString().replace("-", "")
     private val targets = ConcurrentHashMap<String, TargetEntry>()
     private val keyLocks = ConcurrentHashMap<String, Any>()
     private val lock = Any()
@@ -111,14 +111,15 @@ object NetworkStreamProxy {
             targets.remove(eldestKey)
         }
         val id = UUID.randomUUID().toString().replace("-", "")
-        targets[id] = TargetEntry(target, now)
+        val targetToken = UUID.randomUUID().toString().replace("-", "")
+        targets[id] = TargetEntry(target, targetToken, now)
         val safeRaw = target.remotePath.substringAfterLast('/').ifBlank { "stream.mp4" }
         val safeName = URLEncoder.encode(safeRaw, "UTF-8").replace("+", "%20")
         val port = runCatching {
             ensureStarted()
             boundPort
         }.getOrDefault(0)
-        return "http://127.0.0.1:$port/stream/$id/$safeName?tok=$sessionToken"
+        return "http://127.0.0.1:$port/stream/$id/$safeName?tok=$targetToken"
     }
 
     fun clearTargets() {
@@ -140,11 +141,20 @@ object NetworkStreamProxy {
         keyLocks.clear()
     }
 
+    fun stop() {
+        synchronized(lock) {
+            runCatching { server?.stop() }
+            server = null
+            boundPort = 0
+        }
+        clearTargets()
+    }
+
     private fun ensureStarted() {
         synchronized(lock) {
             if (server?.isAlive == true && boundPort > 0) return
             val s = LocalBridgeServer()
-            s.start(30_000, false)
+            s.start(30_000, true)
             boundPort = s.listeningPort
             server = s
         }
@@ -219,20 +229,26 @@ object NetworkStreamProxy {
             expired
         }
         smbSharePool[poolKey]?.let { existing ->
-            if (existing.isAlive()) {
-                existing.lastUsedMs.set(now)
-                return existing
+            if (!existing.retired.get() && existing.isAlive()) {
+                existing.activeStreams.incrementAndGet()
+                if (!existing.retired.get()) {
+                    existing.lastUsedMs.set(now)
+                    return existing
+                }
+                existing.activeStreams.decrementAndGet()
             }
         }
         val kLock = keyLocks.computeIfAbsent("smb:$poolKey") { Any() }
         return synchronized(kLock) {
             smbSharePool[poolKey]?.let { existing ->
-                if (existing.isAlive()) {
+                if (!existing.retired.get() && existing.isAlive()) {
+                    existing.activeStreams.incrementAndGet()
                     existing.lastUsedMs.set(System.currentTimeMillis())
                     return@synchronized existing
                 } else {
                     smbSharePool.remove(poolKey)
-                    if (existing.activeStreams.get() <= 0) existing.closeQuietly() else existing.retired.set(true)
+                    existing.retired.set(true)
+                    if (existing.activeStreams.get() <= 0) existing.closeQuietly()
                 }
             }
             while (smbSharePool.size >= MAX_SMB_POOL) {
@@ -256,7 +272,10 @@ object NetworkStreamProxy {
                         runCatching { opened.close() }
                         throw IllegalStateException("SMB share is not a disk share")
                     }
-                PooledSmbShare(conn, smbSession, newShare).also { smbSharePool[poolKey] = it }
+                PooledSmbShare(conn, smbSession, newShare).also {
+                    it.activeStreams.incrementAndGet()
+                    smbSharePool[poolKey] = it
+                }
             } catch (t: Throwable) {
                 runCatching { newShare?.close() }
                 runCatching { smbSession?.close() }
@@ -277,20 +296,26 @@ object NetworkStreamProxy {
             expired
         }
         sftpSessionPool[sftpKey]?.let { existing ->
-            if (existing.isAlive()) {
-                existing.lastUsedMs.set(now)
-                return existing
+            if (!existing.retired.get() && existing.isAlive()) {
+                existing.activeStreams.incrementAndGet()
+                if (!existing.retired.get()) {
+                    existing.lastUsedMs.set(now)
+                    return existing
+                }
+                existing.activeStreams.decrementAndGet()
             }
         }
         val kLock = keyLocks.computeIfAbsent("sftp:$sftpKey") { Any() }
         return synchronized(kLock) {
             sftpSessionPool[sftpKey]?.let { existing ->
-                if (existing.isAlive()) {
+                if (!existing.retired.get() && existing.isAlive()) {
+                    existing.activeStreams.incrementAndGet()
                     existing.lastUsedMs.set(System.currentTimeMillis())
                     return@synchronized existing
                 } else {
                     sftpSessionPool.remove(sftpKey)
-                    if (existing.activeStreams.get() <= 0) existing.closeQuietly() else existing.retired.set(true)
+                    existing.retired.set(true)
+                    if (existing.activeStreams.get() <= 0) existing.closeQuietly()
                 }
             }
             while (sftpSessionPool.size >= MAX_SFTP_POOL) {
@@ -307,7 +332,10 @@ object NetworkStreamProxy {
                 s.setConfig("StrictHostKeyChecking", "no")
                 s.timeout = 12_000
                 s.connect()
-                PooledSftpSession(s).also { sftpSessionPool[sftpKey] = it }
+                PooledSftpSession(s).also {
+                    it.activeStreams.incrementAndGet()
+                    sftpSessionPool[sftpKey] = it
+                }
             } catch (t: Throwable) {
                 runCatching { s.disconnect() }
                 throw t
@@ -317,8 +345,10 @@ object NetworkStreamProxy {
 
     private class LocalBridgeServer : NanoHTTPD("127.0.0.1", 0) {
         override fun serve(session: IHTTPSession): Response {
-            if (session.parms["tok"] != sessionToken) {
-                return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Forbidden")
+            if (session.method != Method.GET && session.method != Method.HEAD) {
+                return newFixedLengthResponse(Response.Status.METHOD_NOT_ALLOWED, MIME_PLAINTEXT, "Method not allowed").apply {
+                    addHeader("Allow", "GET, HEAD")
+                }
             }
             val segments = session.uri.trimStart('/').split('/')
             if (segments.size < 2 || segments[0] != "stream") {
@@ -326,38 +356,74 @@ object NetworkStreamProxy {
             }
             val entry = targets[segments[1]]
                 ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Stream expired")
+            if (session.parms["tok"] != entry.token) {
+                return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Forbidden")
+            }
             entry.lastAccessMs = System.currentTimeMillis()
             val target = entry.target
 
             return try {
                 serveTarget(session, target)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 newFixedLengthResponse(
                     Response.Status.INTERNAL_ERROR,
                     MIME_PLAINTEXT,
-                    e.localizedMessage ?: "Stream bridge error"
+                    "Stream bridge error"
                 )
             }
         }
 
         private fun serveTarget(session: IHTTPSession, target: RemoteStreamTarget): Response {
             val rangeHeader = session.headers["range"]
+            val isHead = session.method == Method.HEAD
             return when (target.protocol.uppercase(Locale.ROOT)) {
-                "SMB" -> serveSmb(target, rangeHeader)
-                "FTP" -> serveFtp(target, rangeHeader)
-                "SFTP" -> serveSftp(target, rangeHeader)
+                "SMB" -> serveSmb(target, rangeHeader, isHead)
+                "FTP" -> serveFtp(target, rangeHeader, isHead)
+                "SFTP" -> serveSftp(target, rangeHeader, isHead)
                 else -> newFixedLengthResponse(Response.Status.BAD_REQUEST, MIME_PLAINTEXT, "Unsupported protocol")
             }
         }
+
+        private fun isRangeUnsatisfiable(rangeHeader: String?, totalLength: Long): Boolean {
+            if (totalLength <= 0L || rangeHeader.isNullOrBlank()) return false
+            val trimmed = rangeHeader.trim()
+            if (!trimmed.startsWith("bytes=", ignoreCase = true)) return false
+            val spec = trimmed.substringAfter('=').substringBefore(',').trim()
+            val startStr = spec.substringBefore('-', "").trim()
+            if (startStr.isEmpty()) return false
+            val start = startStr.toLongOrNull() ?: return false
+            return start >= totalLength
+        }
+
+        private fun buildRangeNotSatisfiable(totalLength: Long): Response =
+            newFixedLengthResponse(Response.Status.RANGE_NOT_SATISFIABLE, MIME_PLAINTEXT, "Range not satisfiable").apply {
+                addHeader("Content-Range", "bytes */$totalLength")
+                addHeader("Accept-Ranges", "bytes")
+            }
 
         private fun buildRangeResponse(
             stream: InputStream,
             mimeType: String,
             totalLength: Long,
-            range: ByteRange
+            range: ByteRange,
+            isHead: Boolean = false
         ): Response {
             val contentLength = (range.end - range.start + 1L).coerceAtLeast(0L)
-            val resp = if (range.isPartial && totalLength > 0L) {
+            val resp = if (isHead) {
+                runCatching { stream.close() }
+                if (range.isPartial && totalLength > 0L) {
+                    newFixedLengthResponse(Response.Status.PARTIAL_CONTENT, mimeType, "").apply {
+                        addHeader("Content-Length", contentLength.toString())
+                        addHeader("Content-Range", "bytes ${range.start}-${range.end}/$totalLength")
+                    }
+                } else if (totalLength > 0L) {
+                    newFixedLengthResponse(Response.Status.OK, mimeType, "").apply {
+                        addHeader("Content-Length", totalLength.toString())
+                    }
+                } else {
+                    newFixedLengthResponse(Response.Status.OK, mimeType, "")
+                }
+            } else if (range.isPartial && totalLength > 0L) {
                 newFixedLengthResponse(Response.Status.PARTIAL_CONTENT, mimeType, stream, contentLength).apply {
                     addHeader("Content-Range", "bytes ${range.start}-${range.end}/$totalLength")
                 }
@@ -371,11 +437,10 @@ object NetworkStreamProxy {
             return resp
         }
 
-        private fun serveSmb(target: RemoteStreamTarget, rangeHeader: String?): Response {
-            val poolKey = "${target.host}:${target.port}@${target.username}/${target.shareName}"
+        private fun serveSmb(target: RemoteStreamTarget, rangeHeader: String?, isHead: Boolean): Response {
+            val pwdHash = target.password.hashCode().toString(16)
+            val poolKey = "${target.host}:${target.port}@${target.username}:$pwdHash/${target.shareName}"
             val pooled = acquireSmbShare(poolKey, target)
-            pooled.activeStreams.incrementAndGet()
-            pooled.lastUsedMs.set(System.currentTimeMillis())
 
             val smbPath = target.remotePath.trimStart('/')
             var file: com.hierynomus.smbj.share.File? = null
@@ -390,7 +455,17 @@ object NetworkStreamProxy {
                     null
                 )
                 val totalLen = file.fileInformation.standardInformation.endOfFile
+                if (isRangeUnsatisfiable(rangeHeader, totalLen)) {
+                    runCatching { file.close() }
+                    if (pooled.activeStreams.decrementAndGet() <= 0 && pooled.retired.get()) pooled.closeQuietly()
+                    return buildRangeNotSatisfiable(totalLen)
+                }
                 val range = parseRange(rangeHeader, totalLen)
+                if (isHead) {
+                    runCatching { file.close() }
+                    if (pooled.activeStreams.decrementAndGet() <= 0 && pooled.retired.get()) pooled.closeQuietly()
+                    return buildRangeResponse(java.io.ByteArrayInputStream(ByteArray(0)), target.mimeType, totalLen, range, isHead = true)
+                }
                 rawIn = file.inputStream
                 if (range.start > 0L) {
                     skipFully(rawIn, range.start)
@@ -418,13 +493,16 @@ object NetworkStreamProxy {
             }
         }
 
-        private fun serveFtp(target: RemoteStreamTarget, rangeHeader: String?): Response {
+        private fun serveFtp(target: RemoteStreamTarget, rangeHeader: String?, isHead: Boolean): Response {
             val ftp = FTPClient()
             var loggedIn = false
             var rawIn: InputStream? = null
             try {
                 ftp.connectTimeout = 10_000
+                ftp.defaultTimeout = 15_000
                 ftp.connect(target.host, target.port)
+                ftp.soTimeout = 15_000
+                ftp.setDataTimeout(java.time.Duration.ofSeconds(15))
                 val user = target.username.ifBlank { "anonymous" }
                 val pass = if (target.username.isBlank()) "anonymous@" else target.password
                 if (!ftp.login(user, pass)) {
@@ -435,7 +513,17 @@ object NetworkStreamProxy {
                 ftp.enterLocalPassiveMode()
                 ftp.setFileType(FTP.BINARY_FILE_TYPE)
                 val totalLen = runCatching { ftp.mlistFile(target.remotePath)?.size ?: -1L }.getOrDefault(-1L)
+                if (isRangeUnsatisfiable(rangeHeader, totalLen)) {
+                    runCatching { if (ftp.isConnected) ftp.logout() }
+                    runCatching { if (ftp.isConnected) ftp.disconnect() }
+                    return buildRangeNotSatisfiable(totalLen)
+                }
                 val range = if (totalLen > 0L) parseRange(rangeHeader, totalLen) else ByteRange(0L, -1L, isPartial = false)
+                if (isHead) {
+                    runCatching { if (ftp.isConnected) ftp.logout() }
+                    runCatching { if (ftp.isConnected) ftp.disconnect() }
+                    return buildRangeResponse(java.io.ByteArrayInputStream(ByteArray(0)), target.mimeType, totalLen, range, isHead = true)
+                }
                 if (range.start > 0L) ftp.restartOffset = range.start
                 rawIn = ftp.retrieveFileStream(target.remotePath)
                 if (rawIn == null) {
@@ -448,7 +536,7 @@ object NetworkStreamProxy {
                     override fun close() {
                         if (!closed.compareAndSet(false, true)) return
                         runCatching { super.close() }
-                        runCatching { ftp.completePendingCommand() }
+                        runCatching { if (ftp.isConnected) ftp.abort() }
                         runCatching { if (ftp.isConnected) ftp.logout() }
                         runCatching { if (ftp.isConnected) ftp.disconnect() }
                     }
@@ -464,11 +552,10 @@ object NetworkStreamProxy {
             }
         }
 
-        private fun serveSftp(target: RemoteStreamTarget, rangeHeader: String?): Response {
-            val sftpKey = "${target.host}:${target.port}@${target.username}"
+        private fun serveSftp(target: RemoteStreamTarget, rangeHeader: String?, isHead: Boolean): Response {
+            val pwdHash = target.password.hashCode().toString(16)
+            val sftpKey = "${target.host}:${target.port}@${target.username}:$pwdHash"
             val pooled = acquireSftpSession(sftpKey, target)
-            pooled.activeStreams.incrementAndGet()
-            pooled.lastUsedMs.set(System.currentTimeMillis())
 
             var channel: ChannelSftp? = null
             var rawIn: InputStream? = null
@@ -476,7 +563,17 @@ object NetworkStreamProxy {
                 channel = pooled.session.openChannel("sftp") as ChannelSftp
                 channel.connect(12_000)
                 val totalLen = runCatching { channel.lstat(target.remotePath).size }.getOrDefault(-1L)
+                if (isRangeUnsatisfiable(rangeHeader, totalLen)) {
+                    runCatching { channel.disconnect() }
+                    if (pooled.activeStreams.decrementAndGet() <= 0 && pooled.retired.get()) pooled.closeQuietly()
+                    return buildRangeNotSatisfiable(totalLen)
+                }
                 val range = if (totalLen > 0L) parseRange(rangeHeader, totalLen) else ByteRange(0L, -1L, isPartial = false)
+                if (isHead) {
+                    runCatching { channel.disconnect() }
+                    if (pooled.activeStreams.decrementAndGet() <= 0 && pooled.retired.get()) pooled.closeQuietly()
+                    return buildRangeResponse(java.io.ByteArrayInputStream(ByteArray(0)), target.mimeType, totalLen, range, isHead = true)
+                }
                 rawIn = channel.get(target.remotePath, null, range.start)
                 val openedChannel = channel
                 val wrapped = object : FilterInputStream(rawIn) {

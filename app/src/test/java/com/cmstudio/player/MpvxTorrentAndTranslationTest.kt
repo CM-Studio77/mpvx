@@ -1,5 +1,8 @@
 package com.cmstudio.player
 
+import com.cmstudio.player.catalog.ManifestCatalogEngine
+import com.cmstudio.player.catalog.ManifestCatalogSource
+import com.cmstudio.player.catalog.ManifestStreamOption
 import com.cmstudio.player.subtitle.OnlineSubtitleClient
 import com.cmstudio.player.torrent.MpvxHttpByteRange
 import com.cmstudio.player.torrent.MpvxTorrentEngine
@@ -143,5 +146,94 @@ class MpvxTorrentAndTranslationTest {
         assertTrue(AppSettings.subtitleAiEnabled.value)
         assertEquals("https://api.openai.com/v1/chat/completions", AppSettings.subtitleAiEndpoint.value)
         assertEquals("gpt-4o-mini", AppSettings.subtitleAiModel.value)
+    }
+
+    @Test
+    fun trackerFallbackPolicyPreservesExplicitPrivateTrackersAndFormatsRates() {
+        val fallbacks = listOf("udp://a.example:6969/announce", "udp://b.example:80/announce")
+        assertTrue(
+            MpvxTorrentRangeMath.selectFallbackTrackers(
+                explicitTrackers = listOf("https://private.tracker/announce"),
+                fallbackTrackers = fallbacks
+            ).isEmpty()
+        )
+        assertEquals(
+            fallbacks,
+            MpvxTorrentRangeMath.selectFallbackTrackers(
+                explicitTrackers = emptyList(),
+                fallbackTrackers = fallbacks + fallbacks.first()
+            )
+        )
+        assertEquals("0 B/s", MpvxTorrentRangeMath.formatRateBytesPerSec(-10L))
+        assertEquals("512 B/s", MpvxTorrentRangeMath.formatRateBytesPerSec(512L))
+        assertEquals("2 KB/s", MpvxTorrentRangeMath.formatRateBytesPerSec(2048L))
+        assertEquals("2.5 MB/s", MpvxTorrentRangeMath.formatRateBytesPerSec((2.5 * 1_048_576).toLong()))
+    }
+
+    @Test
+    fun manifestResolverSerializationAuthHeadersAndRankingBehaveCorrectly() {
+        val srcB = ManifestCatalogSource(
+            id = "b",
+            name = "Backup Resolver",
+            manifestUrl = "https://backup.example/manifest.json",
+            hasStream = true,
+            priority = 2,
+            requiresAuth = false
+        )
+        val srcA = ManifestCatalogSource(
+            id = "a",
+            name = "Primary Resolver",
+            manifestUrl = "https://primary.example/manifest.json",
+            hasStream = true,
+            priority = 0,
+            requiresAuth = true
+        )
+        val json = ManifestCatalogEngine.serializeSources(listOf(srcB, srcA))
+        val parsed = ManifestCatalogEngine.deserializeSources(json)
+        assertEquals(listOf("a", "b"), parsed.map { it.id })
+        assertTrue(parsed.first().requiresAuth)
+        assertFalse(parsed.last().requiresAuth)
+
+        assertTrue(ManifestCatalogEngine.buildAuthHeaders("").isEmpty())
+        assertTrue(ManifestCatalogEngine.buildAuthHeaders(null).isEmpty())
+        assertEquals(
+            mapOf("Authorization" to "Bearer secret-123"),
+            ManifestCatalogEngine.buildAuthHeaders("  secret-123 ")
+        )
+
+        val streams = listOf(
+            ManifestStreamOption(
+                url = "magnet:?xt=urn:btih:1111111111111111111111111111111111111111",
+                title = "1080p Backup",
+                isDirectHttp = false,
+                qualityRank = 1080,
+                seeders = 50,
+                sourceLabel = "Backup Resolver"
+            ),
+            ManifestStreamOption(
+                url = "https://cdn.example/video-sdr.mp4",
+                title = "2160p SDR",
+                isDirectHttp = true,
+                qualityRank = 2160,
+                videoCodec = "H.264",
+                sourceLabel = "Backup Resolver"
+            ),
+            ManifestStreamOption(
+                url = "https://cdn.example/video-dv.mkv",
+                title = "2160p DV Atmos",
+                isDirectHttp = true,
+                qualityRank = 2160,
+                videoCodec = "DV HEVC",
+                audioCodec = "Atmos",
+                sourceLabel = "Primary Resolver"
+            )
+        )
+        val ranked = ManifestCatalogEngine.rankStreams(
+            streams,
+            sourcePriorityByName = mapOf("Primary Resolver" to 0, "Backup Resolver" to 2)
+        )
+        assertEquals("https://cdn.example/video-dv.mkv", ranked.first().url)
+        assertEquals("https://cdn.example/video-sdr.mp4", ranked[1].url)
+        assertEquals("magnet:?xt=urn:btih:1111111111111111111111111111111111111111", ranked.last().url)
     }
 }

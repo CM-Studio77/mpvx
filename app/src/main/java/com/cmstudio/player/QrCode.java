@@ -25,6 +25,7 @@ public final class QrCode {
         if (text == null || text.isEmpty() || sizePx <= 0) {
             return null;
         }
+        final int safeSize = Math.min(sizePx, 2048);
         try {
             final Map<EncodeHintType, Object> hints = new EnumMap<>(EncodeHintType.class);
             hints.put(EncodeHintType.CHARACTER_SET, "UTF-8");
@@ -33,7 +34,7 @@ public final class QrCode {
             hints.put(EncodeHintType.MARGIN, 2);
 
             final BitMatrix matrix = new QRCodeWriter()
-                    .encode(text, BarcodeFormat.QR_CODE, sizePx, sizePx, hints);
+                    .encode(text, BarcodeFormat.QR_CODE, safeSize, safeSize, hints);
 
             final int width = matrix.getWidth();
             final int height = matrix.getHeight();
@@ -49,7 +50,7 @@ public final class QrCode {
             final Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
             bitmap.setPixels(pixels, 0, width, 0, 0, width, height);
             return bitmap;
-        } catch (Exception e) {
+        } catch (Exception | OutOfMemoryError e) {
             // payload too large or out of memory; the text is still shown
             return null;
         }

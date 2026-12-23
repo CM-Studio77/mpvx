@@ -77,7 +77,11 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private object SeekFramePreviewCache {
-    private val cache = object : LruCache<String, Bitmap>(32) {}
+    private const val MAX_CACHE_BYTES = 8 * 1024 * 1024
+    private val cache = object : LruCache<String, Bitmap>(MAX_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            if (value.isRecycled) 1 else value.allocationByteCount.coerceAtLeast(1)
+    }
     private val extractMutex = Mutex()
 
     fun key(uriString: String, bucketSec: Long): String = "$uriString#$bucketSec"
@@ -151,9 +155,11 @@ private object SeekFramePreviewCache {
     }
 
     private fun scaleBitmapTo320(raw: Bitmap): Bitmap {
-        return if (raw.width > 320 && raw.height > 0) {
-            val targetW = 320
-            val targetH = ((raw.height.toFloat() / raw.width.toFloat()) * targetW).toInt().coerceAtLeast(1)
+        val maxDim = maxOf(raw.width, raw.height)
+        return if (maxDim > 320 && raw.width > 0 && raw.height > 0) {
+            val ratio = 320f / maxDim.toFloat()
+            val targetW = (raw.width * ratio).toInt().coerceAtLeast(1)
+            val targetH = (raw.height * ratio).toInt().coerceAtLeast(1)
             val scaled = Bitmap.createScaledBitmap(raw, targetW, targetH, true)
             if (scaled !== raw) runCatching { raw.recycle() }
             scaled
@@ -225,9 +231,11 @@ fun SeekThumbnailPreviewBubble(
     var previewBitmap by remember(uriStr) { mutableStateOf<Bitmap?>(null) }
     var isLoadingFrame by remember(uriStr) { mutableStateOf(false) }
 
-    // Background storyboard sheet warm-up (10 coarse keyframes) for instant first scrub response
-    LaunchedEffect(uriStr, durationMs, canExtractFrame) {
-        if (mediaUri == null || !canExtractFrame || durationMs < 15_000L) return@LaunchedEffect
+    // Background storyboard sheet warm-up (local files only; avoids 9 remote HTTP range hits on cellular)
+    val appCtx = remember(context) { context.applicationContext }
+    val isLocalUri = remember(mediaUri) { SeekFramePreviewCache.isLocalRetrievable(mediaUri) }
+    LaunchedEffect(uriStr, canExtractFrame, isLocalUri) {
+        if (mediaUri == null || !canExtractFrame || !isLocalUri || durationMs < 15_000L) return@LaunchedEffect
         delay(650L)
         val slices = 10
         for (idx in 1 until slices) {
@@ -236,7 +244,7 @@ fun SeekThumbnailPreviewBubble(
             val keySec = targetMs / 100L
             val existing = SeekFramePreviewCache.get(uriStr, keySec)
             if (existing == null || existing.isRecycled) {
-                val bmp = SeekFramePreviewCache.extractFrameSerialized(context, mediaUri, targetMs)
+                val bmp = SeekFramePreviewCache.extractFrameSerialized(appCtx, mediaUri, targetMs)
                 if (bmp != null) {
                     SeekFramePreviewCache.put(uriStr, keySec, bmp)
                 }

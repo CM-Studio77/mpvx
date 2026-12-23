@@ -20,5 +20,10 @@ public final class StallPatience {
         lastStallAtMs = nowMs;
         return goalMs;
     }
+
+    public void reset() {
+        goalMs = 0;
+        lastStallAtMs = -1;
+    }
 }
 

@@ -172,7 +172,7 @@ fun DownloadsSheet(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Download YouTube, HLS/DASH, direct links, Jellyfin/Emby, or TorrServer streams for offline playback.",
+                            text = "Download HLS/DASH, direct links, Jellyfin/Emby, or TorrServer streams for offline playback.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

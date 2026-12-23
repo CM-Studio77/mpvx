@@ -39,7 +39,7 @@ public final class AppTheme {
 
             @Override
             public void onActivityCreated(@NonNull final Activity activity, @Nullable final Bundle state) {
-                if (isAmoled(activity)) {
+                if (activity instanceof AppCompatActivity && isAmoled(activity)) {
                     activity.getTheme().applyStyle(R.style.Theme_Player_OledPureBlack, true);
                 }
             }

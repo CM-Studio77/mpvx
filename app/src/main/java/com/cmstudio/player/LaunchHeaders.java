@@ -45,11 +45,15 @@ public final class LaunchHeaders {
             fromStrings(strings, into);
         } else if (raw instanceof Bundle) {
             final Bundle bundle = (Bundle) raw;
-            for (final String name : bundle.keySet()) {
-                final Object value = bundle.get(name);
-                if (value != null) {
-                    put(into, name, String.valueOf(value));
+            try {
+                for (final String name : bundle.keySet()) {
+                    final Object value = bundle.get(name);
+                    if (value != null) {
+                        put(into, name, String.valueOf(value));
+                    }
                 }
+            } catch (Exception ignored) {
+                // nested Bundle with unknown Parcelable
             }
         } else if (raw instanceof Map) {
             for (final Map.Entry<?, ?> entry : ((Map<?, ?>) raw).entrySet()) {

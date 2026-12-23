@@ -1,6 +1,7 @@
 package com.cmstudio.player.ui.player
 
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -60,6 +63,7 @@ fun AdaptivePlayerSheet(
             content()
         }
     } else {
+        BackHandler(enabled = true, onBack = onDismissRequest)
         // Landscape Mode: Sleek Slide-In Side Material Panel anchored at CenterEnd
         Box(
             modifier = Modifier
@@ -73,14 +77,16 @@ fun AdaptivePlayerSheet(
         ) {
             Surface(
                 modifier = Modifier
-                    .widthIn(max = 420.dp)
+                    .widthIn(min = 340.dp, max = 440.dp)
                     .fillMaxHeight()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {}
                     )
-                    .displayCutoutPadding(),
+                    .displayCutoutPadding()
+                    .navigationBarsPadding()
+                    .imePadding(),
                 color = containerColor.copy(alpha = 0.96f),
                 tonalElevation = 6.dp,
                 shadowElevation = 16.dp,
@@ -90,7 +96,7 @@ fun AdaptivePlayerSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

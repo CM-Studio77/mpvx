@@ -290,7 +290,7 @@ class PendingUpgradesVerificationTest {
                 allowPlaylist = false
             )
             assertTrue(optsSingle.contains("no-playlist="))
-            assertTrue(optsSingle.contains("cookies=${cookieFile.absolutePath}"))
+            assertTrue(optsSingle.contains("cookies=${cookieFile.absolutePath.replace("\\", "\\\\")}"))
             assertTrue(optsSingle.contains("user-agent=Mozilla/5.0\\,Custom"))
             assertTrue(optsSingle.contains("referer=https://site.example/watch"))
 
@@ -1347,7 +1347,7 @@ class PendingUpgradesVerificationTest {
         listOf("Overview", "Video", "Audio", "Subtitles", "Chapters", "Raw", "Container Metadata", "Encoding settings", "Copy all").forEach { token ->
             assertTrue("Expected MediaInfoScreen.kt to include '$token'", screenSrc.contains(token))
         }
-        assertTrue(analyzerSrc.contains("withTimeoutOrNull(2200L)"))
+        assertTrue(analyzerSrc.contains("probeDone.await(2200L"))
         assertTrue(analyzerSrc.contains("ContainerMetadataParser.parseUri"))
         assertTrue(badgeSrc.contains("luminance() < 0.5f"))
         assertTrue(badgeSrc.contains("darkContent = !isDarkTheme"))

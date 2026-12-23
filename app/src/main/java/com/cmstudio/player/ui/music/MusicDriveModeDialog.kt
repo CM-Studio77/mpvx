@@ -72,9 +72,15 @@ fun MusicDriveModeDialog(
 
     DisposableEffect(Unit) {
         val window = (context as? Activity)?.window
-        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val hadKeepOn = window != null &&
+            (window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
+        if (window != null && !hadKeepOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         onDispose {
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (window != null && !hadKeepOn) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
         }
     }
 
@@ -150,10 +156,16 @@ fun MusicDriveModeDialog(
                             trackColor = Color.White.copy(alpha = 0.16f)
                         )
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            val curSec = currentPosMs / 1000L
-                            val totSec = safeDuration / 1000L
-                            Text(String.format(Locale.US, "%02d:%02d", curSec / 60L, curSec % 60L), color = Color.White.copy(alpha = 0.75f))
-                            Text(String.format(Locale.US, "%02d:%02d", totSec / 60L, totSec % 60L), color = Color.White.copy(alpha = 0.75f))
+                            val formatDriveTime: (Long) -> String = { ms ->
+                                val totalSec = (ms / 1000L).coerceAtLeast(0L)
+                                val h = totalSec / 3600L
+                                val m = (totalSec % 3600L) / 60L
+                                val s = totalSec % 60L
+                                if (h > 0L) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+                                else String.format(Locale.US, "%02d:%02d", m, s)
+                            }
+                            Text(formatDriveTime(currentPosMs), color = Color.White.copy(alpha = 0.75f))
+                            Text(formatDriveTime(safeDuration), color = Color.White.copy(alpha = 0.75f))
                         }
                     }
                 }

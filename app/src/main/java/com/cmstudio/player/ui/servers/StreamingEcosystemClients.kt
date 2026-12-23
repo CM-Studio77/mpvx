@@ -196,6 +196,7 @@ object TorrServerClient {
         OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
+            .followSslRedirects(false)
             .build()
     }
 
@@ -218,7 +219,7 @@ object TorrServerClient {
                 val req = Request.Builder().url("$cleanBase/echo").get().withAuth(auth).build()
                 client.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
-                        ServerCallResult.Ok(resp.body.string().trim().ifEmpty { "TorrServer Online" })
+                        ServerCallResult.Ok(MediaServerUrlUtils.readBoundedBody(resp.body, 128 * 1024).trim().ifEmpty { "TorrServer Online" })
                     } else if (resp.code == 401 || resp.code == 403) {
                         ServerCallResult.Err("Authentication required (HTTP ${resp.code})", authExpired = true)
                     } else {
@@ -238,7 +239,7 @@ object TorrServerClient {
                 val req = Request.Builder().url("$cleanBase/torrents").post(body).withAuth(auth).build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@withContext ServerCallResult.Err("HTTP ${resp.code}")
-                    val raw = resp.body.string().trim()
+                    val raw = MediaServerUrlUtils.readBoundedBody(resp.body).trim()
                     if (raw.isEmpty() || raw == "null") return@withContext ServerCallResult.Ok(emptyList())
                     val arr = JSONArray(raw)
                     val out = mutableListOf<TorrServerTorrentInfo>()
@@ -283,7 +284,7 @@ object TorrServerClient {
                 if (!resp.isSuccessful) {
                     return@withContext ServerCallResult.Err("TorrServer error (HTTP ${resp.code})")
                 }
-                parseTorrentJson(JSONObject(resp.body.string()), cleanBase)
+                parseTorrentJson(JSONObject(MediaServerUrlUtils.readBoundedBody(resp.body)), cleanBase)
             }
             val targetHash = info.hash.ifBlank { magnetMeta.infoHash.orEmpty() }
             if (info.files.isEmpty() && targetHash.isNotBlank()) {
@@ -294,7 +295,7 @@ object TorrServerClient {
                     runCatching {
                         client.newCall(getReq).execute().use { resp ->
                             if (resp.isSuccessful) {
-                                val updated = parseTorrentJson(JSONObject(resp.body.string()), cleanBase)
+                                val updated = parseTorrentJson(JSONObject(MediaServerUrlUtils.readBoundedBody(resp.body)), cleanBase)
                                 if (updated.files.isNotEmpty()) info = updated
                             }
                         }
@@ -473,7 +474,7 @@ object SeerrApiClient {
                 if (!resp.isSuccessful) {
                     return@withContext ServerCallResult.Err("HTTP ${resp.code}")
                 }
-                ServerCallResult.Ok(parseDiscoverJson(resp.body.string()))
+                ServerCallResult.Ok(parseDiscoverJson(MediaServerUrlUtils.readBoundedBody(resp.body)))
             }
         } catch (e: Exception) {
             ServerCallResult.Err(e.localizedMessage ?: "Failed to load Seerr catalog")
@@ -495,7 +496,7 @@ object SeerrApiClient {
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext ServerCallResult.Err("HTTP ${resp.code}")
-                ServerCallResult.Ok(parseDiscoverJson(resp.body.string()))
+                ServerCallResult.Ok(parseDiscoverJson(MediaServerUrlUtils.readBoundedBody(resp.body)))
             }
         } catch (e: Exception) {
             ServerCallResult.Err(e.localizedMessage ?: "Search failed")
@@ -526,7 +527,7 @@ object SeerrApiClient {
                 if (resp.isSuccessful || resp.code == 201 || resp.code == 202) {
                     ServerCallResult.Ok("Requested cleanly")
                 } else {
-                    val bodyErr = runCatching { JSONObject(resp.body.string()).optString("message") }.getOrDefault("")
+                    val bodyErr = runCatching { JSONObject(MediaServerUrlUtils.readBoundedBody(resp.body, 256 * 1024)).optString("message") }.getOrDefault("")
                     ServerCallResult.Err(bodyErr.ifBlank { "Request rejected (HTTP ${resp.code})" })
                 }
             }
@@ -618,7 +619,7 @@ object CatalogFeedClient {
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@withContext ServerCallResult.Err("HTTP ${resp.code}")
-                    val raw = resp.body.string()
+                    val raw = MediaServerUrlUtils.readBoundedBody(resp.body)
                     val items = parseCatalogContent(raw, feed.name, feed.feedType)
                     ServerCallResult.Ok(items)
                 }

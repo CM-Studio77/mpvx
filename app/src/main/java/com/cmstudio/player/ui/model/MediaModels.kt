@@ -46,6 +46,8 @@ data class MediaFolderItem(
     val sizeText: String = "",
     val dateModifiedText: String = "",
     val latestVideoThumbnailUri: Uri? = null,
+    val collageThumbnailUris: List<Uri> = emptyList(),
+    val collageDurationsMs: List<Long> = emptyList(),
     val newCount: Int = 0,
     val totalSizeBytes: Long = 0L,
     val modifiedTimestamp: Long = 0L,

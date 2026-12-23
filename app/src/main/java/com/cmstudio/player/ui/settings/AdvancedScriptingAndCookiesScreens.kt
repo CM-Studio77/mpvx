@@ -78,9 +78,16 @@ import java.net.URI
 import java.util.UUID
 
 object NetscapeCookiesFormatter {
+    private fun sanitizeToken(raw: String): String =
+        raw.replace("\r", "").replace("\n", "").replace("\t", "").trim()
+
     fun buildCookiesTxt(websiteUrl: String, rawCookieHeader: String): String {
-        val host = runCatching { URI(websiteUrl).host?.lowercase()?.removePrefix("www.") }.getOrNull()
+        val parsedUri = runCatching { URI(websiteUrl.trim()) }.getOrNull()
+        val host = parsedUri?.host?.lowercase(java.util.Locale.ROOT)?.removePrefix("www.")
+            ?.let(::sanitizeToken)
             ?.takeIf { it.isNotBlank() } ?: "example.com"
+        val isHttps = parsedUri?.scheme?.equals("https", ignoreCase = true) ?: true
+        val secureFlag = if (isHttps) "TRUE" else "FALSE"
         val domain = ".$host"
         val sb = StringBuilder()
         sb.appendLine("# Netscape HTTP Cookie File")
@@ -88,10 +95,10 @@ object NetscapeCookiesFormatter {
             val trimmed = pair.trim()
             val eqIdx = trimmed.indexOf('=')
             if (eqIdx > 0) {
-                val name = trimmed.substring(0, eqIdx).trim()
-                val value = trimmed.substring(eqIdx + 1).trim()
+                val name = sanitizeToken(trimmed.substring(0, eqIdx))
+                val value = sanitizeToken(trimmed.substring(eqIdx + 1))
                 if (name.isNotEmpty()) {
-                    sb.appendLine("$domain\tTRUE\t/\tTRUE\t2147483647\t$name\t$value")
+                    sb.appendLine("$domain\tTRUE\t/\t$secureFlag\t2147483647\t$name\t$value")
                 }
             }
         }
@@ -425,7 +432,7 @@ internal fun WebsiteCookieLoginDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var websiteUrl by rememberSaveable { mutableStateOf("https://www.instagram.com/") }
+    var websiteUrl by rememberSaveable { mutableStateOf("") }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
 
@@ -433,15 +440,22 @@ internal fun WebsiteCookieLoginDialog(
         onDispose {
             webView?.apply {
                 stopLoading()
+                (parent as? android.view.ViewGroup)?.removeView(this)
                 destroy()
             }
             webView = null
         }
     }
 
-    fun normalizedUrl(): String {
+    fun normalizedHttpsUrl(): String? {
         val v = websiteUrl.trim()
-        return if (v.startsWith("http://") || v.startsWith("https://")) v else "https://$v"
+        if (v.isEmpty()) return null
+        val candidate = if (v.startsWith("https://", ignoreCase = true)) v
+        else if (v.startsWith("http://", ignoreCase = true)) return null
+        else if ("://" in v) return null
+        else "https://$v"
+        val parsed = runCatching { URI(candidate) }.getOrNull() ?: return null
+        return if (parsed.scheme.equals("https", ignoreCase = true) && !parsed.host.isNullOrBlank()) candidate else null
     }
 
     Dialog(
@@ -460,27 +474,52 @@ internal fun WebsiteCookieLoginDialog(
                 ) {
                     TextButton(onClick = onDismiss) { Text("Close") }
                     Text("Website Cookie Sign-In", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = {
-                        val url = normalizedUrl()
-                        val cm = CookieManager.getInstance()
-                        cm.flush()
-                        val rawCookies = cm.getCookie(url).orEmpty()
-                        if (rawCookies.isBlank()) {
-                            Toast.makeText(context, "Sign in first so session cookies are captured", Toast.LENGTH_SHORT).show()
-                        } else {
+                    Row {
+                        TextButton(onClick = {
+                            val cm = CookieManager.getInstance()
+                            cm.removeAllCookies {
+                                runCatching { cm.flush() }
+                            }
+                            Toast.makeText(context, "WebView session cleared", Toast.LENGTH_SHORT).show()
+                        }) {
+                            Text("Clear")
+                        }
+                        TextButton(onClick = {
+                            val url = normalizedHttpsUrl()
+                            if (url == null) {
+                                Toast.makeText(context, "Enter a valid https:// website URL first", Toast.LENGTH_SHORT).show()
+                                return@TextButton
+                            }
                             scope.launch {
-                                val outFile = withContext(Dispatchers.IO) {
-                                    File(context.applicationContext.filesDir, "ytdl/cookies.txt").apply {
-                                        parentFile?.mkdirs()
-                                        writeText(NetscapeCookiesFormatter.buildCookiesTxt(url, rawCookies))
+                                val rawCookies = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val cm = CookieManager.getInstance()
+                                        cm.flush()
+                                        cm.getCookie(url).orEmpty()
+                                    }.getOrDefault("")
+                                }
+                                if (rawCookies.isBlank()) {
+                                    Toast.makeText(context, "Sign in first so session cookies are captured", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val saved = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val f = File(context.applicationContext.filesDir, "ytdl/cookies.txt")
+                                            f.parentFile?.mkdirs()
+                                            f.writeText(NetscapeCookiesFormatter.buildCookiesTxt(url, rawCookies))
+                                            f
+                                        }.getOrNull()
+                                    }
+                                    if (saved != null) {
+                                        onCookiesSaved(saved)
+                                        onDismiss()
+                                    } else {
+                                        Toast.makeText(context, "Failed to save cookies file", Toast.LENGTH_SHORT).show()
                                     }
                                 }
-                                onCookiesSaved(outFile)
-                                onDismiss()
                             }
+                        }) {
+                            Text("Use Session", fontWeight = FontWeight.Bold)
                         }
-                    }) {
-                        Text("Use Session", fontWeight = FontWeight.Bold)
                     }
                 }
                 Row(
@@ -491,15 +530,20 @@ internal fun WebsiteCookieLoginDialog(
                     OutlinedTextField(
                         value = websiteUrl,
                         onValueChange = { websiteUrl = it },
-                        label = { Text("Website URL") },
+                        label = { Text("HTTPS Website URL") },
+                        placeholder = { Text("https://example.com") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     Button(onClick = {
-                        loadError = null
-                        val target = normalizedUrl()
-                        websiteUrl = target
-                        webView?.loadUrl(target)
+                        val target = normalizedHttpsUrl()
+                        if (target == null) {
+                            loadError = "Only valid https:// URLs are allowed"
+                        } else {
+                            loadError = null
+                            websiteUrl = target
+                            webView?.loadUrl(target)
+                        }
                     }) { Text("Go") }
                 }
                 if (!loadError.isNullOrBlank()) {
@@ -515,14 +559,34 @@ internal fun WebsiteCookieLoginDialog(
                     factory = { ctx ->
                         WebView(ctx).apply {
                             CookieManager.getInstance().setAcceptCookie(true)
-                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
-                            if (customUserAgent.isNotBlank()) {
-                                settings.userAgentString = customUserAgent.trim()
+                            settings.allowFileAccess = false
+                            settings.allowContentAccess = false
+                            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            val safeUa = customUserAgent.replace(Regex("[\\r\\n]+"), " ").trim()
+                            if (safeUa.isNotBlank()) {
+                                settings.userAgentString = safeUa
                             }
                             webChromeClient = WebChromeClient()
                             webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: WebResourceRequest?
+                                ): Boolean {
+                                    val scheme = request?.url?.scheme?.lowercase(java.util.Locale.ROOT)
+                                    return scheme != "https"
+                                }
+
+                                override fun onPageStarted(
+                                    view: WebView?,
+                                    url: String?,
+                                    favicon: android.graphics.Bitmap?
+                                ) {
+                                    loadError = null
+                                }
+
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     if (!url.isNullOrBlank()) websiteUrl = url
                                 }
@@ -538,7 +602,7 @@ internal fun WebsiteCookieLoginDialog(
                                 }
                             }
                             webView = this
-                            loadUrl(normalizedUrl())
+                            normalizedHttpsUrl()?.let { loadUrl(it) }
                         }
                     },
                     modifier = Modifier.weight(1f).fillMaxWidth()

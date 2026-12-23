@@ -17,11 +17,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.libtorrent4j.AlertListener
 import org.libtorrent4j.AnnounceEntry
 import org.libtorrent4j.Priority
+import org.libtorrent4j.SessionHandle
 import org.libtorrent4j.SessionManager
 import org.libtorrent4j.SessionParams
 import org.libtorrent4j.SettingsPack
@@ -50,7 +52,7 @@ import java.util.concurrent.atomic.AtomicReference
 object MpvxTorrentEngine {
 
     private const val METADATA_TIMEOUT_MS = 90_000L
-    private const val MAX_TORRENT_BYTES = 12L * 1024L * 1024L
+    private const val MAX_TORRENT_BYTES = 16L * 1024L * 1024L
     private const val MAX_TORRENT_FILES = 50_000
     private const val STREAM_PATH_TOKEN = "/mpvx-torrent/"
 
@@ -118,6 +120,18 @@ object MpvxTorrentEngine {
                         setMaxMetadataSize(MAX_TORRENT_BYTES.toInt())
                         setEnableDht(true)
                         setEnableLsd(true)
+                        setBoolean(
+                            org.libtorrent4j.swig.settings_pack.bool_types.enable_upnp.swigValue(),
+                            true
+                        )
+                        setBoolean(
+                            org.libtorrent4j.swig.settings_pack.bool_types.enable_natpmp.swigValue(),
+                            true
+                        )
+                        setString(
+                            org.libtorrent4j.swig.settings_pack.string_types.dht_bootstrap_nodes.swigValue(),
+                            "router.bittorrent.com:6881,dht.transmissionbt.com:6881,router.utorrent.com:6881,dht.aelitis.com:6881"
+                        )
                     }
                     sm.start(SessionParams(pack))
                     ensureGeneration(gen)
@@ -211,7 +225,7 @@ object MpvxTorrentEngine {
                             lastPiece = lastPiece,
                             mimeType = selected.mimeType
                         )
-                    ).also { it.start() }
+                    ).also { it.start(30_000, false) }
                     proxy = startedProxy
 
                     val url = startedProxy.streamUrl
@@ -277,10 +291,14 @@ object MpvxTorrentEngine {
         return try {
             session.download(magnetUri, cacheDir, TorrentFlags.UPLOAD_MODE)
             val handle = awaitHandle(session, shaHash, gen, failure)
-            if (parsed.trackers.isEmpty()) {
-                TorrentGroupStorage.DEFAULT_PUBLIC_TRACKERS.forEach { tracker ->
-                    runCatching { handle.addTracker(AnnounceEntry(tracker)) }
-                }
+            val fallbackTrackers = MpvxTorrentRangeMath.selectFallbackTrackers(
+                explicitTrackers = parsed.trackers,
+                fallbackTrackers = TorrentGroupStorage.DEFAULT_PUBLIC_TRACKERS
+            )
+            fallbackTrackers.forEach { tracker ->
+                runCatching { handle.addTracker(AnnounceEntry(tracker)) }
+            }
+            if (fallbackTrackers.isNotEmpty() || parsed.trackers.isNotEmpty()) {
                 runCatching { handle.forceReannounce() }
             }
             val deadline = System.currentTimeMillis() + METADATA_TIMEOUT_MS
@@ -291,6 +309,9 @@ object MpvxTorrentEngine {
                 val info = handle.torrentFile()?.takeIf { it.isValid }
                 if (info != null) {
                     if (!info.hasV1()) throw BuiltInTorrentException("BitTorrent v2-only torrents are unsupported.")
+                    if (!info.infoHash().toHex().equals(hexHash, ignoreCase = true)) {
+                        throw BuiltInTorrentException("Torrent metadata does not match the magnet info hash.")
+                    }
                     return Triple(handle, info, info.infoHash().toHex().lowercase(Locale.ROOT))
                 }
                 runCatching {
@@ -324,6 +345,10 @@ object MpvxTorrentEngine {
         }
         if (!info.isValid) throw BuiltInTorrentException("Corrupt .torrent metadata.")
         if (!info.hasV1()) throw BuiltInTorrentException("BitTorrent v2-only torrents are unsupported.")
+        val (metaTrackers, metaWebSeeds) = extractTorrentEndpoints(payload)
+        if (info.isPrivate && metaTrackers.isEmpty()) {
+            throw BuiltInTorrentException("Private torrent metadata does not contain a tracker.")
+        }
         enumerateValidatedFiles(info)
 
         val priorities = Array(info.files().numFiles()) { Priority.IGNORE }
@@ -333,6 +358,13 @@ object MpvxTorrentEngine {
         return try {
             session.download(info, cacheDir, null, priorities, null, TorrentFlags.SEQUENTIAL_DOWNLOAD)
             val handle = awaitHandle(session, info.infoHash(), gen, failure)
+            metaTrackers.forEach { tracker ->
+                runCatching { handle.addTracker(AnnounceEntry(tracker)) }
+            }
+            metaWebSeeds.forEach { wsUrl ->
+                runCatching { handle.addUrlSeed(wsUrl) }
+            }
+            if (metaTrackers.isNotEmpty()) runCatching { handle.forceReannounce() }
             Triple(handle, info, info.infoHash().toHex().lowercase(Locale.ROOT))
         } finally {
             session.removeListener(listener)
@@ -350,6 +382,9 @@ object MpvxTorrentEngine {
                 val req = Request.Builder().url(source).get().build()
                 httpClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) throw BuiltInTorrentException("Failed to fetch .torrent (HTTP ${resp.code}).")
+                    if (resp.body.contentLength() > MAX_TORRENT_BYTES) {
+                        throw BuiltInTorrentException(".torrent file exceeds 16 MB limit.")
+                    }
                     resp.body.byteStream().use(::readBounded)
                 }
             }
@@ -369,7 +404,7 @@ object MpvxTorrentEngine {
             val n = input.read(buf)
             if (n < 0) break
             total += n
-            if (total > MAX_TORRENT_BYTES) throw BuiltInTorrentException(".torrent file exceeds 12 MB limit.")
+            if (total > MAX_TORRENT_BYTES) throw BuiltInTorrentException(".torrent file exceeds 16 MB limit.")
             out.write(buf, 0, n)
         }
         if (total == 0L) throw BuiltInTorrentException(".torrent file is empty.")
@@ -485,7 +520,9 @@ object MpvxTorrentEngine {
         selected: BuiltInTorrentFile,
         localUrl: String
     ): Job = scope.launch {
-        while (isActive && generation.get() == gen && handle.isValid) {
+        while (isActive && generation.get() == gen) {
+            val valid = runCatching { handle.isValid }.getOrDefault(false)
+            if (!valid) break
             runCatching {
                 val st = handle.status()
                 val done = handle.fileProgress().getOrNull(selected.index)?.coerceAtLeast(0L) ?: 0L
@@ -497,18 +534,22 @@ object MpvxTorrentEngine {
                     peers = st.numPeers(),
                     seeds = st.numSeeds(),
                     downloadRateBytes = st.downloadPayloadRate().toLong(),
-                    bufferProgress = frac
+                    bufferProgress = frac,
+                    uploadRateBytes = st.uploadPayloadRate().toLong(),
+                    downloadedBytes = done
                 )
             }
             delay(1_000L)
         }
     }
 
-    private fun stopRunningLocked() {
+    private suspend fun stopRunningLocked() {
         val r = runningStream ?: return
         runningStream = null
         r.statsJob.cancel()
         runCatching { r.proxy.close() }
+        // Suspend instead of blocking the mutex thread while in-flight stats poll finishes.
+        runCatching { withTimeoutOrNull(800L) { r.statsJob.join() } }
         cleanupSession(r.session, r.handle, r.cacheDir)
     }
 
@@ -521,14 +562,98 @@ object MpvxTorrentEngine {
     private fun cleanupSession(session: SessionManager?, handle: TorrentHandle?, cacheDir: File) {
         if (session != null && handle != null) {
             runCatching {
-                if (handle.isValid) session.remove(handle)
+                if (handle.isValid) session.remove(handle, SessionHandle.DELETE_FILES)
             }
         }
         runCatching { session?.stop() }
         runCatching { cacheDir.deleteRecursively() }
+        runCatching {
+            cacheDir.parentFile?.takeIf { it.isDirectory && it.list().isNullOrEmpty() }?.delete()
+        }
     }
 
     private fun ensureGeneration(expected: Long) {
         if (generation.get() != expected) throw CancellationException("Superseded by newer torrent request")
+    }
+
+    /**
+     * Parses top-level bencoded `announce`, `announce-list`, and BEP-19 `url-list` entries
+     * without depending on libtorrent4j wrapper overloads across versions.
+     */
+    internal fun extractTorrentEndpoints(payload: ByteArray): Pair<List<String>, List<String>> {
+        val trackers = linkedSetOf<String>()
+        val webSeeds = linkedSetOf<String>()
+        var idx = 0
+
+        fun readByteString(): String? {
+            if (idx >= payload.size || !payload[idx].toInt().toChar().isDigit()) return null
+            val startLen = idx
+            while (idx < payload.size && payload[idx].toInt().toChar().isDigit()) idx++
+            if (idx >= payload.size || payload[idx].toInt().toChar() != ':') return null
+            val len = String(payload, startLen, idx - startLen, Charsets.US_ASCII).toIntOrNull() ?: return null
+            idx++
+            if (len < 0 || idx + len > payload.size) return null
+            val str = String(payload, idx, len, Charsets.UTF_8).trim()
+            idx += len
+            return str
+        }
+
+        fun skipValue(depth: Int = 0): Boolean {
+            if (depth > 32 || idx >= payload.size) return false
+            return when (payload[idx].toInt().toChar()) {
+                'i' -> {
+                    idx++
+                    while (idx < payload.size && payload[idx].toInt().toChar() != 'e') idx++
+                    if (idx >= payload.size) false else { idx++; true }
+                }
+                'l', 'd' -> {
+                    idx++
+                    while (idx < payload.size && payload[idx].toInt().toChar() != 'e') {
+                        if (!skipValue(depth + 1)) return false
+                    }
+                    if (idx >= payload.size) false else { idx++; true }
+                }
+                in '0'..'9' -> readByteString() != null
+                else -> false
+            }
+        }
+
+        fun readNestedStrings(out: MutableSet<String>, depth: Int = 0) {
+            if (depth > 8 || idx >= payload.size) return
+            when (payload[idx].toInt().toChar()) {
+                'l' -> {
+                    idx++
+                    while (idx < payload.size && payload[idx].toInt().toChar() != 'e') {
+                        readNestedStrings(out, depth + 1)
+                    }
+                    if (idx < payload.size) idx++
+                }
+                in '0'..'9' -> readByteString()?.takeIf { it.isNotBlank() }?.let { out += it }
+                else -> skipValue(depth + 1)
+            }
+        }
+
+        runCatching {
+            if (payload.isEmpty() || payload[idx].toInt().toChar() != 'd') return@runCatching
+            idx++
+            while (idx < payload.size && payload[idx].toInt().toChar() != 'e') {
+                val key = readByteString() ?: break
+                when (key) {
+                    "announce" -> readByteString()?.takeIf { it.isNotBlank() }?.let { trackers += it }
+                    "announce-list" -> readNestedStrings(trackers)
+                    "url-list" -> {
+                        val rawSeeds = linkedSetOf<String>()
+                        readNestedStrings(rawSeeds)
+                        rawSeeds.forEach { u ->
+                            if (u.startsWith("http://", ignoreCase = true) || u.startsWith("https://", ignoreCase = true)) {
+                                webSeeds += u
+                            }
+                        }
+                    }
+                    else -> if (!skipValue()) break
+                }
+            }
+        }
+        return trackers.toList() to webSeeds.toList()
     }
 }

@@ -1,5 +1,7 @@
 package com.cmstudio.player.diagnostics
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -25,6 +27,18 @@ data class PlaybackDiagnosticEntry(
     val message: String
 )
 
+data class AppStabilitySnapshot(
+    val javaCrashCount: Int = 0,
+    val nativeCrashCount: Int = 0,
+    val anrCount: Int = 0,
+    val lowMemCount: Int = 0,
+    val sessionErrorCount: Int = 0,
+    val sessionWarnCount: Int = 0,
+    val latestExitSummary: String? = null,
+    val lastCrashPreview: String? = null,
+    val hasLastCrashFile: Boolean = false
+)
+
 /**
  * Thread-safe bounded ring buffer capturing runtime diagnostics, verbose trace logs,
  * engine/stream lifecycle events, crash reports, and developer log dumps (`mpvx_logs.txt`).
@@ -43,8 +57,12 @@ object PlaybackDiagnosticsLog {
     private var lastUiPublishMs: Long = 0L
 
     private val urlCredsRegex = Regex("""([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s:@]+):([^/\s@]+)@""")
-    private val sensitiveParamRegex = Regex("""(?i)([?&](?:token|apikey|api_key|key|password|pass|pwd|auth|signature|sig|secret|cookie|session|access_token)=)([^&\s]+)""")
-    private val sensitiveHeaderRegex = Regex("""(?im)^((?:authorization|cookie|set-cookie|x-api-key|x-emby-token|x-mediabrowser-token)\s*:\s*).+$""")
+    private val sensitiveParamRegex = Regex("""(?i)([?&](?:token|apikey|api_key|api-key|key|password|pass|pwd|auth|authkey|passkey|pass_key|signature|sig|secret|cookie|session|access_token|refresh_token|client_secret|subdl_key|jwt|bearer|tok|t|s|x-amz-signature|x-amz-security-token)=)([^&\s]+)""")
+    private val sensitiveHeaderRegex = Regex("""(?i)\b((?:proxy-authorization|authorization|cookie|set-cookie|x-api-key|x-emby-token|x-mediabrowser-token|x-auth-token|x-jellyfin-token|x-plex-token)\s*:\s*)([^\r\n;]+)""")
+    private val standaloneBearerRegex = Regex("""(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}""")
+    private val apiKeyPatternRegex = Regex("""\b(?:sk-[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b""")
+    private val emailRegex = Regex("""\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b""")
+    private val sensitiveJsonFieldRegex = Regex("""(?i)("(?:AccessToken|Password|Pw|token|apiKey|api_key|secret|subdlApiKey|aiApiKey|torrServerAuth|refresh_token|client_secret|passkey|email|privateKey|signingKey|storePassword|keyPassword|Authorization)"\s*:\s*")([^"]+)(")""")
 
     private val threadTimeRegex = Regex("""^(\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d{3})\s+(\d+)\s+(\d+)\s+([VDIWEF])\s+(.+?)\s*:\s?(.*)$""")
     private val slashTimeRegex = Regex("""^(\d{2}:\d{2}:\d{2}\.\d{3})\s+(\d+)/(\d+)\s+([VDIWEF])/([^:]+):\s?(.*)$""")
@@ -73,6 +91,77 @@ object PlaybackDiagnosticsLog {
             .replace(urlCredsRegex, "$1***:***@")
             .replace(sensitiveParamRegex, "$1***")
             .replace(sensitiveHeaderRegex, "$1***")
+            .replace(standaloneBearerRegex, "$1 ***")
+            .replace(apiKeyPatternRegex, "***")
+            .replace(sensitiveJsonFieldRegex, "$1***$3")
+            .replace(emailRegex, "***@***")
+    }
+
+    fun collectAppStabilitySnapshot(context: Context): AppStabilitySnapshot {
+        val appCtx = context.applicationContext
+        var javaCrashes = 0
+        var nativeCrashes = 0
+        var anrs = 0
+        var lowMem = 0
+        var latestSummary: String? = null
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val am = appCtx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                val exits = am?.getHistoricalProcessExitReasons(appCtx.packageName, 0, 20).orEmpty()
+                val fmt = SimpleDateFormat("MMM d, HH:mm", Locale.US)
+                exits.forEach { info ->
+                    when (info.reason) {
+                        ApplicationExitInfo.REASON_CRASH -> {
+                            javaCrashes++
+                            if (latestSummary == null) {
+                                latestSummary = "App crash • ${fmt.format(Date(info.timestamp))}"
+                            }
+                        }
+                        ApplicationExitInfo.REASON_CRASH_NATIVE -> {
+                            nativeCrashes++
+                            if (latestSummary == null) {
+                                latestSummary = "Native crash • ${fmt.format(Date(info.timestamp))}"
+                            }
+                        }
+                        ApplicationExitInfo.REASON_ANR -> {
+                            anrs++
+                            if (latestSummary == null) {
+                                latestSummary = "ANR • ${fmt.format(Date(info.timestamp))}"
+                            }
+                        }
+                        ApplicationExitInfo.REASON_LOW_MEMORY -> {
+                            lowMem++
+                            if (latestSummary == null) {
+                                latestSummary = "Low-memory exit • ${fmt.format(Date(info.timestamp))}"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val snapshot = snapshotEntries()
+        val errCount = snapshot.count { it.level == "ERROR" }
+        val warnCount = snapshot.count { it.level == "WARN" }
+        val crashRaw = readLastCrashReport(appCtx)?.let { redactSensitiveInfo(it) }
+        val preview = crashRaw?.lineSequence()
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.take(3)
+            ?.joinToString(" • ")
+
+        return AppStabilitySnapshot(
+            javaCrashCount = javaCrashes,
+            nativeCrashCount = nativeCrashes,
+            anrCount = anrs,
+            lowMemCount = lowMem,
+            sessionErrorCount = errCount,
+            sessionWarnCount = warnCount,
+            latestExitSummary = latestSummary,
+            lastCrashPreview = preview,
+            hasLastCrashFile = !crashRaw.isNullOrBlank()
+        )
     }
 
     fun snapshotEntries(): List<PlaybackDiagnosticEntry> = synchronized(lock) {
@@ -106,8 +195,9 @@ object PlaybackDiagnosticsLog {
             }
             buffer.addLast(entry)
             val nowMono = runCatching { SystemClock.elapsedRealtime() }.getOrDefault(0L)
-            val allowImmediate = normalizedLevel != "VERBOSE" ||
-                _entries.subscriptionCount.value == 0 ||
+            // Throttle UI StateFlow snapshot copies across ALL levels so error/warn bursts from
+            // corrupt media or libmpv cannot starve the Main thread or trigger GC ANRs.
+            val allowImmediate = _entries.subscriptionCount.value == 0 ||
                 nowMono == 0L ||
                 (nowMono - lastUiPublishMs) >= UI_PUBLISH_THROTTLE_MS
             if (allowImmediate) {
@@ -274,6 +364,7 @@ object PlaybackDiagnosticsLog {
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.US).format(Date())
         val sysReport = runCatching { DeepSettingsSearchIndex.collectSystemStats(appCtx).formatReport() }
             .getOrDefault("System stats unavailable")
+        val stability = runCatching { collectAppStabilitySnapshot(appCtx) }.getOrNull()
         val crash = readLastCrashReport(appCtx)
         val processLogs = runCatching {
             DeepSettingsSearchIndex.collectOwnProcessLogs(if (verboseEnabled) 500 else 150)
@@ -287,6 +378,14 @@ object PlaybackDiagnosticsLog {
             appendLine("Active Engine Setting: ${AppSettings.defaultEngine.value} (HW priority=${AppSettings.decoderPriority.value})")
             appendLine("Seekbar Style: ${AppSettings.seekbarStyle.value} | HUD Theme: ${AppSettings.playerControlsTheme.value}")
             appendLine("Auto-Fetch Stream Subtitles: ${AppSettings.autoFetchStreamSubtitles.value} | Auto-Download Online: ${AppSettings.autoDownloadOnlineSubtitles.value}")
+            if (stability != null) {
+                appendLine()
+                appendLine("Stability Summary (On-Device)")
+                appendLine("-----------------------------")
+                appendLine("Java Crashes: ${stability.javaCrashCount} | Native Crashes: ${stability.nativeCrashCount} | ANRs: ${stability.anrCount} | OOM Exits: ${stability.lowMemCount}")
+                appendLine("Session Errors: ${stability.sessionErrorCount} | Session Warnings: ${stability.sessionWarnCount}")
+                stability.latestExitSummary?.let { appendLine("Latest OS Exit: $it") }
+            }
             appendLine()
             appendLine(sysReport)
             if (!crash.isNullOrBlank()) {

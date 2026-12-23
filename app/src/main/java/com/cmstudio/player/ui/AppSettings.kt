@@ -28,9 +28,13 @@ object AppSettings {
     // settings screen and the persisted preferences can never disagree.
     val ALL_NAV_TABS = NavTabRegistry.allIds
     val DEFAULT_ENABLED_NAV_TABS = NavTabRegistry.defaultEnabledIds
-    const val DEFAULT_TOP_RIGHT_HUD = "PIP,SCREENSHOT,DECODER,MORE"
-    const val DEFAULT_BOTTOM_LEFT_HUD = ""
-    const val DEFAULT_BOTTOM_RIGHT_HUD = "AUDIO_TRACK,SUBTITLES,QUALITY,SPEED,REPEAT"
+    private const val LEGACY_DEFAULT_TOP_RIGHT_HUD = "PIP,SCREENSHOT,DECODER,MORE"
+    private const val LEGACY_DEFAULT_BOTTOM_LEFT_HUD = ""
+    private const val LEGACY_DEFAULT_BOTTOM_RIGHT_HUD = "AUDIO_TRACK,SUBTITLES,QUALITY,SPEED,REPEAT"
+    private const val LEGACY_DEFAULT_PORTRAIT_BOTTOM_HUD = "AUDIO_TRACK,SUBTITLES,QUALITY,SPEED,REPEAT"
+    const val DEFAULT_TOP_RIGHT_HUD = "CURRENT_CHAPTER,DECODER,AUDIO_TRACK,SUBTITLES,MORE_OPTIONS"
+    const val DEFAULT_BOTTOM_LEFT_HUD = "BACKGROUND_PLAYBACK,LOCK_CONTROLS,SCREEN_ROTATION,PLAYBACK_SPEED,REPEAT_MODE,SHUFFLE,AB_LOOP"
+    const val DEFAULT_BOTTOM_RIGHT_HUD = "FRAME_NAVIGATION,VIDEO_ZOOM,PICTURE_IN_PICTURE,ASPECT_RATIO"
 
     // 1. Theme & Appearance
     private const val KEY_DARK_THEME = "pref_dark_theme"
@@ -136,6 +140,7 @@ object AppSettings {
     private const val KEY_SHOW_TOTAL_VIDEOS = "pref_show_total_videos"
     private const val KEY_SHOW_TOTAL_DURATION = "pref_show_total_duration"
     private const val KEY_SHOW_FOLDER_THUMBNAILS = "pref_show_folder_thumbnails"
+    private const val KEY_FOLDER_THUMBS_DEFAULT_V2 = "pref_folder_thumbs_default_v2"
     private const val KEY_SHOW_NEW_BADGE = "pref_show_new_badge"
     private const val KEY_NEW_BADGE_DAYS = "pref_new_badge_days"
     private const val KEY_WATCHED_THRESHOLD_PCT = "pref_watched_threshold_pct"
@@ -177,6 +182,19 @@ object AppSettings {
     private const val KEY_FILTER_HUE = "pref_filter_hue"
     private const val KEY_FILTER_SHARPNESS = "pref_filter_sharpness"
     private const val KEY_VIDEO_ENGINE_MAP_JSON = "pref_video_engine_map_json"
+    private const val KEY_VIDEO_AUDIO_TRACK_MAP_JSON = "pref_video_audio_track_map_json"
+    private const val MAX_VIDEO_AUDIO_TRACK_ENTRIES = 300
+    private const val KEY_VIDEO_SUBTITLE_MAP_JSON = "pref_video_subtitle_map_json"
+    private const val MAX_VIDEO_SUBTITLE_ENTRIES = 400
+    private const val LEGACY_DEFAULT_ENABLED_NAV_TABS = "HOME,RECENTS,PLAYLISTS,NETWORK"
+    private const val LEGACY_PRE_STREAMS_NAV_TABS = "HOME,MUSIC,RECENTS,PLAYLISTS,NETWORK"
+
+    data class VideoSubtitleOverride(
+        val uriString: String = "",
+        val displayName: String = "",
+        val trackIndex: Int = -1,
+        val disabled: Boolean = false
+    )
     private const val KEY_MANUAL_GRID_COLS = "pref_manual_grid_cols"
     private const val KEY_SEPARATE_FOLDER_VIDEO_LAYOUT = "pref_separate_folder_video_layout"
     private const val KEY_SHOW_VIDEO_THUMBNAILS = "pref_show_video_thumbnails"
@@ -359,7 +377,7 @@ object AppSettings {
     private val _appLanguageTag = MutableStateFlow("")
     val appLanguageTag: StateFlow<String> = _appLanguageTag.asStateFlow()
 
-    private val _enableLuaScripts = MutableStateFlow(true)
+    private val _enableLuaScripts = MutableStateFlow(false)
     val enableLuaScripts: StateFlow<Boolean> = _enableLuaScripts.asStateFlow()
 
     private val _enabledLuaScripts = MutableStateFlow<Set<String>>(emptySet())
@@ -603,7 +621,7 @@ object AppSettings {
     val bufferForPlaybackMs: StateFlow<Int> = _bufferForPlaybackMs.asStateFlow()
 
     // Phase 3 & 4 Player HUD, Gestures, Equalizer, Channels, Subtitles & Orientation Preferences
-    const val DEFAULT_PORTRAIT_BOTTOM_HUD = "AUDIO_TRACK,SUBTITLES,QUALITY,SPEED,REPEAT"
+    const val DEFAULT_PORTRAIT_BOTTOM_HUD = "SCREEN_ROTATION,DECODER,AUDIO_TRACK,SUBTITLES,BOOKMARKS_CHAPTERS,PLAYBACK_SPEED,BACKGROUND_PLAYBACK,REPEAT_MODE,SHUFFLE,VIDEO_ZOOM,FRAME_NAVIGATION,ASPECT_RATIO,PICTURE_IN_PICTURE,LOCK_CONTROLS,MORE_OPTIONS"
     private const val KEY_PLAYER_CONTROLS_THEME = "pref_player_controls_theme"
     private const val KEY_HIDE_PLAYER_BTN_BG = "pref_hide_player_btn_bg"
     private const val KEY_FORCE_DARK_PLAYER_BTN_BG = "pref_force_dark_player_btn_bg"
@@ -781,6 +799,8 @@ object AppSettings {
     private const val KEY_JELLYFIN_DEMO_ENABLED = "pref_jellyfin_demo_enabled"
     private const val KEY_DEMO_SHOWCASE_SEEDED = "pref_demo_showcase_seeded_v1"
     private const val KEY_TORRENT_GROUPS_JSON = "pref_torrent_groups_json"
+    private const val KEY_MANIFEST_SOURCES_JSON = "pref_manifest_sources_json"
+    private const val KEY_AUTO_BEST_MANIFEST_STREAM = "pref_auto_best_manifest_stream"
 
     val OPTIONAL_SERVER_TABS = listOf("TORRENT", "JELLYFIN", "NAVIDROME", "AUDIOBOOKS")
 
@@ -1396,7 +1416,7 @@ object AppSettings {
     private val _catalogFeedsJson = MutableStateFlow("")
     val catalogFeedsJson: StateFlow<String> = _catalogFeedsJson.asStateFlow()
 
-    private val _torrentSetupCompleted = MutableStateFlow(false)
+    private val _torrentSetupCompleted = MutableStateFlow(true)
     val torrentSetupCompleted: StateFlow<Boolean> = _torrentSetupCompleted.asStateFlow()
 
     private val _torrentCatalogFeedUrl = MutableStateFlow("")
@@ -1404,6 +1424,12 @@ object AppSettings {
 
     private val _torrentShowcaseJson = MutableStateFlow("")
     val torrentShowcaseJson: StateFlow<String> = _torrentShowcaseJson.asStateFlow()
+
+    private val _manifestSourcesJson = MutableStateFlow("")
+    val manifestSourcesJson: StateFlow<String> = _manifestSourcesJson.asStateFlow()
+
+    private val _autoBestManifestStream = MutableStateFlow(false)
+    val autoBestManifestStream: StateFlow<Boolean> = _autoBestManifestStream.asStateFlow()
 
     private val _jellyfinDemoEnabled = MutableStateFlow(false)
     val jellyfinDemoEnabled: StateFlow<Boolean> = _jellyfinDemoEnabled.asStateFlow()
@@ -1512,19 +1538,73 @@ object AppSettings {
     private val _miniPlayerProgress = MutableStateFlow(0f)
     val miniPlayerProgress: StateFlow<Float> = _miniPlayerProgress.asStateFlow()
 
+    @Volatile
+    private var isInitialized = false
+    private val initLock = Any()
+    private val playlistLock = Any()
+    private val playlistPersistExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "mpvx-playlist-persist").apply { isDaemon = true }
+    }
+    private val pendingUserPlaylistsSnapshot = java.util.concurrent.atomic.AtomicReference<List<UserPlaylist>?>(null)
+    private val pendingMusicPlaylistsSnapshot = java.util.concurrent.atomic.AtomicReference<List<UserPlaylist>?>(null)
+
+    private fun schedulePersistUserPlaylists(snapshot: List<UserPlaylist>) {
+        if (!::prefs.isInitialized) return
+        val wasIdle = pendingUserPlaylistsSnapshot.getAndSet(snapshot) == null
+        if (wasIdle) {
+            playlistPersistExecutor.execute {
+                while (true) {
+                    val latest = pendingUserPlaylistsSnapshot.getAndSet(null) ?: break
+                    runCatching {
+                        prefs.edit().putString(KEY_USER_PLAYLISTS_JSON, serializePlaylists(latest)).apply()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun schedulePersistMusicPlaylists(snapshot: List<UserPlaylist>) {
+        if (!::prefs.isInitialized) return
+        val wasIdle = pendingMusicPlaylistsSnapshot.getAndSet(snapshot) == null
+        if (wasIdle) {
+            playlistPersistExecutor.execute {
+                while (true) {
+                    val latest = pendingMusicPlaylistsSnapshot.getAndSet(null) ?: break
+                    runCatching {
+                        prefs.edit().putString(KEY_MUSIC_PLAYLISTS_JSON, serializePlaylists(latest)).apply()
+                    }
+                }
+            }
+        }
+    }
+
     @JvmStatic
     fun init(context: Context) {
         val appCtx = context.applicationContext
-        appContext = appCtx
-        prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        com.cmstudio.player.player.IntroOutroManager.bindCachePrefs(prefs)
-        loadFromPrefs(prefs)
+        if (isInitialized && ::prefs.isInitialized) {
+            if (appContext == null) appContext = appCtx
+            return
+        }
+        synchronized(initLock) {
+            if (isInitialized && ::prefs.isInitialized) {
+                if (appContext == null) appContext = appCtx
+                return
+            }
+            appContext = appCtx
+            prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            com.cmstudio.player.player.IntroOutroManager.bindCachePrefs(prefs)
+            loadFromPrefs(prefs)
+            isInitialized = true
+        }
     }
 
     internal fun initWithPrefsForTest(testPrefs: SharedPreferences) {
-        prefs = testPrefs
-        com.cmstudio.player.player.IntroOutroManager.bindCachePrefs(testPrefs)
-        loadFromPrefs(testPrefs)
+        synchronized(initLock) {
+            prefs = testPrefs
+            com.cmstudio.player.player.IntroOutroManager.bindCachePrefs(testPrefs)
+            loadFromPrefs(testPrefs)
+            isInitialized = true
+        }
     }
 
     internal fun loadFromPrefs(prefs: SharedPreferences, migrateLibraryTab: Boolean = true) {
@@ -1621,6 +1701,12 @@ object AppSettings {
         _centerGridTitles.value = prefs.getBoolean(KEY_CENTER_GRID_TITLES, true)
         _showTotalVideosChip.value = prefs.getBoolean(KEY_SHOW_TOTAL_VIDEOS, true)
         _showTotalDurationChip.value = prefs.getBoolean(KEY_SHOW_TOTAL_DURATION, false)
+        if (!prefs.getBoolean(KEY_FOLDER_THUMBS_DEFAULT_V2, false)) {
+            prefs.edit()
+                .putBoolean(KEY_SHOW_FOLDER_THUMBNAILS, false)
+                .putBoolean(KEY_FOLDER_THUMBS_DEFAULT_V2, true)
+                .apply()
+        }
         _showFolderThumbnails.value = prefs.getBoolean(KEY_SHOW_FOLDER_THUMBNAILS, false)
         _showNewBadge.value = prefs.getBoolean(KEY_SHOW_NEW_BADGE, true)
         _newBadgeDays.value = prefs.getInt(KEY_NEW_BADGE_DAYS, 7).coerceIn(0, 30)
@@ -1718,14 +1804,27 @@ object AppSettings {
         _seekbarStyle.value = prefs.getString(KEY_SEEKBAR_STYLE, "NORMAL") ?: "NORMAL"
         _showHudTelemetry.value = prefs.getBoolean(KEY_SHOW_HUD_TELEMETRY, false)
         val rawTopRight = prefs.getString(KEY_TOP_RIGHT_HUD_CONTROLS, DEFAULT_TOP_RIGHT_HUD) ?: DEFAULT_TOP_RIGHT_HUD
-        _topRightHudControls.value = rawTopRight
+        val rawBottomLeft = prefs.getString(KEY_BOTTOM_LEFT_HUD_CONTROLS, DEFAULT_BOTTOM_LEFT_HUD) ?: DEFAULT_BOTTOM_LEFT_HUD
+        val rawBottomRight = prefs.getString(KEY_BOTTOM_RIGHT_HUD_CONTROLS, DEFAULT_BOTTOM_RIGHT_HUD) ?: DEFAULT_BOTTOM_RIGHT_HUD
+        val shouldMigrateLandscapeHud = rawTopRight == LEGACY_DEFAULT_TOP_RIGHT_HUD &&
+            rawBottomLeft == LEGACY_DEFAULT_BOTTOM_LEFT_HUD &&
+            rawBottomRight == LEGACY_DEFAULT_BOTTOM_RIGHT_HUD
+        val resolvedTopRight = if (shouldMigrateLandscapeHud) DEFAULT_TOP_RIGHT_HUD else rawTopRight
+        _topRightHudControls.value = resolvedTopRight
             .split(",")
             .map { it.trim() }
             .filter { it.isNotEmpty() && !it.equals("CAST", ignoreCase = true) }
             .joinToString(",")
             .ifEmpty { DEFAULT_TOP_RIGHT_HUD }
-        _bottomLeftHudControls.value = prefs.getString(KEY_BOTTOM_LEFT_HUD_CONTROLS, DEFAULT_BOTTOM_LEFT_HUD) ?: DEFAULT_BOTTOM_LEFT_HUD
-        _bottomRightHudControls.value = prefs.getString(KEY_BOTTOM_RIGHT_HUD_CONTROLS, DEFAULT_BOTTOM_RIGHT_HUD) ?: DEFAULT_BOTTOM_RIGHT_HUD
+        _bottomLeftHudControls.value = if (shouldMigrateLandscapeHud) DEFAULT_BOTTOM_LEFT_HUD else rawBottomLeft
+        _bottomRightHudControls.value = if (shouldMigrateLandscapeHud) DEFAULT_BOTTOM_RIGHT_HUD else rawBottomRight
+        if (shouldMigrateLandscapeHud) {
+            prefs.edit()
+                .putString(KEY_TOP_RIGHT_HUD_CONTROLS, DEFAULT_TOP_RIGHT_HUD)
+                .putString(KEY_BOTTOM_LEFT_HUD_CONTROLS, DEFAULT_BOTTOM_LEFT_HUD)
+                .putString(KEY_BOTTOM_RIGHT_HUD_CONTROLS, DEFAULT_BOTTOM_RIGHT_HUD)
+                .apply()
+        }
         _autoPlayNext.value = prefs.getBoolean(KEY_AUTO_PLAY_NEXT, true)
         _rememberPosition.value = prefs.getBoolean(KEY_REMEMBER_POSITION, true)
 
@@ -1734,7 +1833,14 @@ object AppSettings {
         _navTabOrder.value = parsedOrder + ALL_NAV_TABS.filter { it !in parsedOrder }
 
         val rawEnabled = prefs.getString(KEY_NAV_ENABLED_TABS, DEFAULT_ENABLED_NAV_TABS.joinToString(",")) ?: DEFAULT_ENABLED_NAV_TABS.joinToString(",")
-        val parsedEnabled = rawEnabled.split(",").map { it.trim() }.filter { it in ALL_NAV_TABS }.distinct()
+        val migratedEnabled = if (rawEnabled == LEGACY_DEFAULT_ENABLED_NAV_TABS || rawEnabled == LEGACY_PRE_STREAMS_NAV_TABS) {
+            DEFAULT_ENABLED_NAV_TABS.joinToString(",").also { updated ->
+                prefs.edit().putString(KEY_NAV_ENABLED_TABS, updated).apply()
+            }
+        } else {
+            rawEnabled
+        }
+        val parsedEnabled = migratedEnabled.split(",").map { it.trim() }.filter { it in ALL_NAV_TABS }.distinct()
         _enabledNavTabs.value = parsedEnabled.ifEmpty { listOf("HOME") }
 
         _decoderPriority.value = MpvBackendOptions.normalizeDecoderPriority(prefs.getString(KEY_DECODER_PRIORITY, "AUTO"))
@@ -1749,7 +1855,7 @@ object AppSettings {
         _autoScrollToLastPlayed.value = prefs.getBoolean(KEY_AUTO_SCROLL_LAST_PLAYED, true)
         _treeFlattenDepth.value = prefs.getInt(KEY_TREE_FLATTEN_DEPTH, 0).coerceIn(0, 3)
         _deleteFolderAllContents.value = prefs.getBoolean(KEY_DELETE_FOLDER_ALL_CONTENTS, false)
-        _enableLuaScripts.value = prefs.getBoolean(KEY_ENABLE_LUA_SCRIPTS, true)
+        _enableLuaScripts.value = prefs.getBoolean(KEY_ENABLE_LUA_SCRIPTS, false)
         _enabledLuaScripts.value = prefs.getStringSet(KEY_ENABLED_LUA_SCRIPTS, emptySet())?.toSet() ?: emptySet()
         _customPlayerButtonsJson.value = prefs.getString(KEY_CUSTOM_PLAYER_BUTTONS_JSON, "") ?: ""
         _mpvConfPausedGroups.value = prefs.getStringSet(KEY_MPV_CONF_PAUSED_GROUPS, emptySet())?.toSet() ?: emptySet()
@@ -1772,7 +1878,13 @@ object AppSettings {
         _showSystemNavBar.value = prefs.getBoolean(KEY_SHOW_SYS_NAV_BAR, false)
         _safeAreaWindow.value = prefs.getBoolean(KEY_SAFE_AREA_WINDOW, false)
         _showLoadingCircle.value = prefs.getBoolean(KEY_SHOW_LOADING_CIRCLE, true)
-        _portraitBottomHudControls.value = prefs.getString(KEY_PORTRAIT_BOTTOM_HUD, DEFAULT_PORTRAIT_BOTTOM_HUD) ?: DEFAULT_PORTRAIT_BOTTOM_HUD
+        val rawPortraitBottom = prefs.getString(KEY_PORTRAIT_BOTTOM_HUD, DEFAULT_PORTRAIT_BOTTOM_HUD) ?: DEFAULT_PORTRAIT_BOTTOM_HUD
+        if (rawPortraitBottom == LEGACY_DEFAULT_PORTRAIT_BOTTOM_HUD) {
+            _portraitBottomHudControls.value = DEFAULT_PORTRAIT_BOTTOM_HUD
+            prefs.edit().putString(KEY_PORTRAIT_BOTTOM_HUD, DEFAULT_PORTRAIT_BOTTOM_HUD).apply()
+        } else {
+            _portraitBottomHudControls.value = rawPortraitBottom
+        }
         _doubleTapAreaWidthPct.value = prefs.getInt(KEY_DOUBLE_TAP_AREA_PCT, 28).coerceIn(10, 45)
         _doubleTapCenterPlayPause.value = prefs.getBoolean(KEY_DOUBLE_TAP_CENTER_PP, true)
         _useSingleTapToPause.value = prefs.getBoolean(KEY_SINGLE_TAP_PAUSE, false)
@@ -1958,14 +2070,29 @@ object AppSettings {
                 .putBoolean(KEY_JELLYFIN_DEMO_ENABLED, true)
                 .putString(KEY_TORRENT_SHOWCASE_JSON, seededJson)
                 .apply()
+        } else {
+            val needsSetupFlag = !prefs.getBoolean(KEY_TORRENT_SETUP_DONE, false)
+            val savedShowcase = prefs.getString(KEY_TORRENT_SHOWCASE_JSON, null)
+            val hasDeadSampleHost = savedShowcase?.contains("commondatastorage.googleapis.com/gtv-videos-bucket/sample", ignoreCase = true) == true
+            val needsShowcaseSeed = savedShowcase.isNullOrBlank() || hasDeadSampleHost
+            if (needsSetupFlag || needsShowcaseSeed) {
+                val editor = prefs.edit().putBoolean(KEY_TORRENT_SETUP_DONE, true)
+                if (needsShowcaseSeed) {
+                    val seededJson = appContext?.let { com.cmstudio.player.ui.servers.ShowcaseCatalogStore.loadDefaultAssetJson(it) } ?: "[]"
+                    editor.putString(KEY_TORRENT_SHOWCASE_JSON, seededJson)
+                }
+                editor.apply()
+            }
         }
-        _torrentSetupCompleted.value = prefs.getBoolean(KEY_TORRENT_SETUP_DONE, false)
+        _torrentSetupCompleted.value = prefs.getBoolean(KEY_TORRENT_SETUP_DONE, true)
         _torrentCatalogFeedUrl.value = prefs.getString(KEY_TORRENT_CATALOG_FEED_URL, "") ?: ""
         _torrentShowcaseJson.value = prefs.getString(KEY_TORRENT_SHOWCASE_JSON, "") ?: ""
         _jellyfinDemoEnabled.value = prefs.getBoolean(KEY_JELLYFIN_DEMO_ENABLED, false)
         _torrentGroups.value = com.cmstudio.player.torrent.TorrentGroupStorage.deserializeGroups(
             prefs.getString(KEY_TORRENT_GROUPS_JSON, "") ?: ""
         )
+        _manifestSourcesJson.value = prefs.getString(KEY_MANIFEST_SOURCES_JSON, "") ?: ""
+        _autoBestManifestStream.value = prefs.getBoolean(KEY_AUTO_BEST_MANIFEST_STREAM, false)
     }
 
     // Setters with persistence
@@ -2637,23 +2764,119 @@ object AppSettings {
         prefs.edit().putString(KEY_VIDEO_ENGINE_MAP_JSON, obj.toString()).apply()
     }
 
+    /**
+     * Remembers the user's chosen audio track (index + label/language hint) per video URI
+     * so multi-audio MKV/MP4 files reopen with the same language instead of resetting to English.
+     */
+    data class VideoAudioTrackOverride(
+        val trackIndex: Int,
+        val listOrdinal: Int,
+        val trackLabel: String
+    )
+
+    fun getVideoAudioTrackOverride(videoKey: String): Pair<Int, String>? {
+        val detail = getVideoAudioTrackOverrideDetail(videoKey) ?: return null
+        return detail.trackIndex to detail.trackLabel
+    }
+
+    fun getVideoAudioTrackOverrideDetail(videoKey: String): VideoAudioTrackOverride? {
+        if (!::prefs.isInitialized || videoKey.isBlank()) return null
+        val json = prefs.getString(KEY_VIDEO_AUDIO_TRACK_MAP_JSON, "") ?: ""
+        if (json.isBlank()) return null
+        return runCatching {
+            val entry = JSONObject(json).optJSONObject(videoKey) ?: return@runCatching null
+            val idx = entry.optInt("idx", -1)
+            val ord = entry.optInt("ord", -1)
+            val label = entry.optString("label", "")
+            if (idx < 0 && ord < 0 && label.isBlank()) null else VideoAudioTrackOverride(idx, ord, label)
+        }.getOrNull()
+    }
+
+    fun setVideoAudioTrackOverride(
+        videoKey: String,
+        trackIndex: Int,
+        trackLabel: String,
+        listOrdinal: Int = -1
+    ) {
+        if (!::prefs.isInitialized || videoKey.isBlank() || (trackIndex < 0 && listOrdinal < 0)) return
+        val json = prefs.getString(KEY_VIDEO_AUDIO_TRACK_MAP_JSON, "") ?: ""
+        val obj = runCatching { if (json.isBlank()) JSONObject() else JSONObject(json) }.getOrElse { JSONObject() }
+        if (!obj.has(videoKey) && obj.length() >= MAX_VIDEO_AUDIO_TRACK_ENTRIES) {
+            val eldestKey = obj.keys().let { if (it.hasNext()) it.next() else null }
+            if (eldestKey != null) obj.remove(eldestKey)
+        }
+        obj.put(
+            videoKey,
+            JSONObject()
+                .put("idx", trackIndex)
+                .put("ord", listOrdinal)
+                .put("label", trackLabel.trim().take(80))
+        )
+        prefs.edit().putString(KEY_VIDEO_AUDIO_TRACK_MAP_JSON, obj.toString()).apply()
+    }
+
+    /**
+     * Remembers each video's last selected subtitle (external file URI copied into filesDir,
+     * embedded track index/label hint, or explicit disabled state) across app restarts.
+     */
+    fun getVideoSubtitleOverride(videoKey: String): VideoSubtitleOverride? {
+        if (!::prefs.isInitialized || videoKey.isBlank()) return null
+        val json = prefs.getString(KEY_VIDEO_SUBTITLE_MAP_JSON, "") ?: ""
+        if (json.isBlank()) return null
+        return runCatching {
+            val entry = JSONObject(json).optJSONObject(videoKey) ?: return@runCatching null
+            val uriStr = entry.optString("uri", "")
+            val name = entry.optString("name", "")
+            val idx = entry.optInt("idx", -1)
+            val disabled = entry.optBoolean("disabled", false)
+            if (uriStr.isBlank() && idx < 0 && name.isBlank() && !disabled) null
+            else VideoSubtitleOverride(uriString = uriStr, displayName = name, trackIndex = idx, disabled = disabled)
+        }.getOrNull()
+    }
+
+    fun setVideoSubtitleOverride(
+        videoKey: String,
+        uriString: String = "",
+        displayName: String = "",
+        trackIndex: Int = -1,
+        disabled: Boolean = false
+    ) {
+        if (!::prefs.isInitialized || videoKey.isBlank()) return
+        val json = prefs.getString(KEY_VIDEO_SUBTITLE_MAP_JSON, "") ?: ""
+        val obj = runCatching { if (json.isBlank()) JSONObject() else JSONObject(json) }.getOrElse { JSONObject() }
+        if (!obj.has(videoKey) && obj.length() >= MAX_VIDEO_SUBTITLE_ENTRIES) {
+            val eldestKey = obj.keys().let { if (it.hasNext()) it.next() else null }
+            if (eldestKey != null) obj.remove(eldestKey)
+        }
+        obj.put(
+            videoKey,
+            JSONObject()
+                .put("uri", uriString.trim())
+                .put("name", displayName.trim().take(120))
+                .put("idx", trackIndex)
+                .put("disabled", disabled)
+        )
+        prefs.edit().putString(KEY_VIDEO_SUBTITLE_MAP_JSON, obj.toString()).apply()
+    }
+
     // Music, Playlist Reorder, Recents, Network Bookmarks, System Font & Search History Setters
     fun moveVideoInPlaylist(playlistId: String, index: Int, direction: Int) {
-        val updated = _userPlaylists.value.map { pl ->
-            if (pl.id != playlistId || index !in pl.itemUris.indices) pl
-            else {
-                val target = (index + direction).coerceIn(0, pl.itemUris.lastIndex)
-                if (target == index) pl
+        val updated = synchronized(playlistLock) {
+            _userPlaylists.value.map { pl ->
+                if (pl.id != playlistId || index !in pl.itemUris.indices) pl
                 else {
-                    val items = pl.itemUris.toMutableList()
-                    val moved = items.removeAt(index)
-                    items.add(target, moved)
-                    pl.copy(itemUris = items)
+                    val target = (index + direction).coerceIn(0, pl.itemUris.lastIndex)
+                    if (target == index) pl
+                    else {
+                        val items = pl.itemUris.toMutableList()
+                        val moved = items.removeAt(index)
+                        items.add(target, moved)
+                        pl.copy(itemUris = items)
+                    }
                 }
-            }
+            }.also { _userPlaylists.value = it }
         }
-        _userPlaylists.value = updated
-        if (::prefs.isInitialized) prefs.edit().putString(KEY_USER_PLAYLISTS_JSON, serializePlaylists(updated)).apply()
+        schedulePersistUserPlaylists(updated)
     }
 
     fun toggleMusicTabVisibility(tabId: String) {
@@ -2697,38 +2920,85 @@ object AppSettings {
 
     fun createMusicPlaylist(name: String): UserPlaylist {
         val clean = name.trim().ifBlank { "Music Mix" }
-        val item = UserPlaylist(
-            id = "mpl_${System.currentTimeMillis()}_${_musicPlaylists.value.size}",
-            name = clean,
-            itemUris = emptyList(),
-            createdAtMs = System.currentTimeMillis()
-        )
-        val updated = _musicPlaylists.value + item
-        _musicPlaylists.value = updated
-        if (::prefs.isInitialized) prefs.edit().putString(KEY_MUSIC_PLAYLISTS_JSON, serializePlaylists(updated)).apply()
+        val (item, updated) = synchronized(playlistLock) {
+            val created = UserPlaylist(
+                id = "mpl_${System.currentTimeMillis()}_${_musicPlaylists.value.size}",
+                name = clean,
+                itemUris = emptyList(),
+                createdAtMs = System.currentTimeMillis()
+            )
+            val next = _musicPlaylists.value + created
+            _musicPlaylists.value = next
+            created to next
+        }
+        schedulePersistMusicPlaylists(updated)
         return item
     }
 
     fun addTrackToMusicPlaylist(playlistId: String, trackUri: String) {
-        val updated = _musicPlaylists.value.map { pl ->
-            if (pl.id == playlistId && trackUri !in pl.itemUris) pl.copy(itemUris = pl.itemUris + trackUri) else pl
+        addTracksToMusicPlaylist(playlistId, listOf(trackUri))
+    }
+
+    fun addTracksToMusicPlaylist(playlistId: String, trackUris: Collection<String>): Int {
+        var addedCount = 0
+        val updated = synchronized(playlistLock) {
+            val next = _musicPlaylists.value.map { pl ->
+                if (pl.id != playlistId) pl
+                else {
+                    val existing = pl.itemUris.toMutableSet()
+                    val toAdd = mutableListOf<String>()
+                    for (raw in trackUris) {
+                        val clean = raw.trim()
+                        if (clean.isNotEmpty() && existing.add(clean)) {
+                            toAdd.add(clean)
+                        }
+                    }
+                    if (toAdd.isEmpty()) pl else {
+                        addedCount = toAdd.size
+                        pl.copy(itemUris = pl.itemUris + toAdd)
+                    }
+                }
+            }
+            if (addedCount > 0) _musicPlaylists.value = next
+            next
         }
-        _musicPlaylists.value = updated
-        if (::prefs.isInitialized) prefs.edit().putString(KEY_MUSIC_PLAYLISTS_JSON, serializePlaylists(updated)).apply()
+        if (addedCount > 0) schedulePersistMusicPlaylists(updated)
+        return addedCount
+    }
+
+    fun moveTrackInMusicPlaylist(playlistId: String, index: Int, direction: Int) {
+        val updated = synchronized(playlistLock) {
+            _musicPlaylists.value.map { pl ->
+                if (pl.id != playlistId || index !in pl.itemUris.indices) pl
+                else {
+                    val target = (index + direction).coerceIn(0, pl.itemUris.lastIndex)
+                    if (target == index) pl
+                    else {
+                        val items = pl.itemUris.toMutableList()
+                        val moved = items.removeAt(index)
+                        items.add(target, moved)
+                        pl.copy(itemUris = items)
+                    }
+                }
+            }.also { _musicPlaylists.value = it }
+        }
+        schedulePersistMusicPlaylists(updated)
     }
 
     fun removeTrackFromMusicPlaylist(playlistId: String, trackUri: String) {
-        val updated = _musicPlaylists.value.map { pl ->
-            if (pl.id == playlistId) pl.copy(itemUris = pl.itemUris.filterNot { it == trackUri }) else pl
+        val updated = synchronized(playlistLock) {
+            _musicPlaylists.value.map { pl ->
+                if (pl.id == playlistId) pl.copy(itemUris = pl.itemUris.filterNot { it == trackUri }) else pl
+            }.also { _musicPlaylists.value = it }
         }
-        _musicPlaylists.value = updated
-        if (::prefs.isInitialized) prefs.edit().putString(KEY_MUSIC_PLAYLISTS_JSON, serializePlaylists(updated)).apply()
+        schedulePersistMusicPlaylists(updated)
     }
 
     fun deleteMusicPlaylist(playlistId: String) {
-        val updated = _musicPlaylists.value.filterNot { it.id == playlistId }
-        _musicPlaylists.value = updated
-        if (::prefs.isInitialized) prefs.edit().putString(KEY_MUSIC_PLAYLISTS_JSON, serializePlaylists(updated)).apply()
+        val updated = synchronized(playlistLock) {
+            _musicPlaylists.value.filterNot { it.id == playlistId }.also { _musicPlaylists.value = it }
+        }
+        schedulePersistMusicPlaylists(updated)
     }
 
     fun setRecentsFilter(filter: String) {
@@ -2897,46 +3167,87 @@ object AppSettings {
 
     fun createPlaylist(name: String, initialUri: String? = null): UserPlaylist {
         val cleanName = name.trim().ifEmpty { "Playlist ${_userPlaylists.value.size + 1}" }
-        val created = UserPlaylist(
-            id = "pl_${System.currentTimeMillis()}",
-            name = cleanName,
-            itemUris = listOfNotNull(initialUri),
-            createdAtMs = System.currentTimeMillis()
-        )
-        val updated = _userPlaylists.value + created
-        _userPlaylists.value = updated
-        if (::prefs.isInitialized) prefs.edit().putString(KEY_USER_PLAYLISTS_JSON, serializePlaylists(updated)).apply()
+        val (created, updated) = synchronized(playlistLock) {
+            val item = UserPlaylist(
+                id = "pl_${System.currentTimeMillis()}",
+                name = cleanName,
+                itemUris = listOfNotNull(initialUri),
+                createdAtMs = System.currentTimeMillis()
+            )
+            val next = _userPlaylists.value + item
+            _userPlaylists.value = next
+            item to next
+        }
+        schedulePersistUserPlaylists(updated)
         return created
     }
 
     fun renamePlaylist(playlistId: String, newName: String) {
         val clean = newName.trim()
         if (clean.isEmpty()) return
-        val updated = _userPlaylists.value.map { if (it.id == playlistId) it.copy(name = clean) else it }
-        _userPlaylists.value = updated
-        if (::prefs.isInitialized) prefs.edit().putString(KEY_USER_PLAYLISTS_JSON, serializePlaylists(updated)).apply()
+        val updated = synchronized(playlistLock) {
+            _userPlaylists.value.map { if (it.id == playlistId) it.copy(name = clean) else it }
+                .also { _userPlaylists.value = it }
+        }
+        schedulePersistUserPlaylists(updated)
     }
 
     fun deletePlaylist(playlistId: String) {
-        val updated = _userPlaylists.value.filterNot { it.id == playlistId }
-        _userPlaylists.value = updated
-        if (::prefs.isInitialized) prefs.edit().putString(KEY_USER_PLAYLISTS_JSON, serializePlaylists(updated)).apply()
+        val updated = synchronized(playlistLock) {
+            _userPlaylists.value.filterNot { it.id == playlistId }.also { _userPlaylists.value = it }
+        }
+        schedulePersistUserPlaylists(updated)
     }
 
     fun addVideoToPlaylist(playlistId: String, uriString: String) {
-        val updated = _userPlaylists.value.map { pl ->
-            if (pl.id == playlistId && uriString !in pl.itemUris) pl.copy(itemUris = pl.itemUris + uriString) else pl
-        }
-        _userPlaylists.value = updated
-        if (::prefs.isInitialized) prefs.edit().putString(KEY_USER_PLAYLISTS_JSON, serializePlaylists(updated)).apply()
+        addVideosToPlaylist(playlistId, listOf(uriString))
     }
 
-    fun removeVideoFromPlaylist(playlistId: String, uriString: String) {
-        val updated = _userPlaylists.value.map { pl ->
-            if (pl.id == playlistId) pl.copy(itemUris = pl.itemUris - uriString) else pl
+    fun addVideosToPlaylist(playlistId: String, uris: Collection<String>): Int {
+        if (uris.isEmpty()) return 0
+        var addedCount = 0
+        val updated = synchronized(playlistLock) {
+            val next = _userPlaylists.value.map { pl ->
+                if (pl.id != playlistId) {
+                    pl
+                } else {
+                    val existing = HashSet(pl.itemUris)
+                    val toAdd = ArrayList<String>()
+                    for (raw in uris) {
+                        val uri = raw.trim()
+                        if (uri.isNotEmpty() && existing.add(uri)) {
+                            toAdd.add(uri)
+                        }
+                    }
+                    if (toAdd.isEmpty()) pl else {
+                        addedCount = toAdd.size
+                        pl.copy(itemUris = pl.itemUris + toAdd)
+                    }
+                }
+            }
+            if (addedCount > 0) {
+                _userPlaylists.value = next
+            }
+            next
         }
-        _userPlaylists.value = updated
-        if (::prefs.isInitialized) prefs.edit().putString(KEY_USER_PLAYLISTS_JSON, serializePlaylists(updated)).apply()
+        if (addedCount > 0) {
+            schedulePersistUserPlaylists(updated)
+        }
+        return addedCount
+    }
+
+    suspend fun addVideosToPlaylistAsync(playlistId: String, uris: Collection<String>): Int =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            addVideosToPlaylist(playlistId, uris)
+        }
+
+    fun removeVideoFromPlaylist(playlistId: String, uriString: String) {
+        val updated = synchronized(playlistLock) {
+            _userPlaylists.value.map { pl ->
+                if (pl.id == playlistId) pl.copy(itemUris = pl.itemUris - uriString) else pl
+            }.also { _userPlaylists.value = it }
+        }
+        schedulePersistUserPlaylists(updated)
     }
 
     fun addSavedStream(title: String, url: String, streamType: String? = null) {
@@ -4818,7 +5129,8 @@ object AppSettings {
     }
 
     fun setMediaQualityFilter(filter: String) {
-        val norm = filter.trim().uppercase().ifBlank { "ALL" }
+        val parsed = com.cmstudio.player.library.SmartCollectionsAndStats.parseQualityFilters(filter)
+        val norm = com.cmstudio.player.library.SmartCollectionsAndStats.serializeQualityFilters(parsed)
         _mediaQualityFilter.value = norm
         if (::prefs.isInitialized) prefs.edit().putString(KEY_MEDIA_QUALITY_FILTER, norm).apply()
     }
@@ -4860,6 +5172,16 @@ object AppSettings {
     fun setTorrentShowcaseJson(json: String) {
         _torrentShowcaseJson.value = json
         if (::prefs.isInitialized) prefs.edit().putString(KEY_TORRENT_SHOWCASE_JSON, json).apply()
+    }
+
+    fun setManifestSourcesJson(json: String) {
+        _manifestSourcesJson.value = json
+        if (::prefs.isInitialized) prefs.edit().putString(KEY_MANIFEST_SOURCES_JSON, json).apply()
+    }
+
+    fun setAutoBestManifestStream(enabled: Boolean) {
+        _autoBestManifestStream.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_AUTO_BEST_MANIFEST_STREAM, enabled).apply()
     }
 
     fun setJellyfinDemoEnabled(enabled: Boolean) {
@@ -5016,23 +5338,86 @@ object AppSettings {
     private fun generateSaltHex(): String {
         val bytes = ByteArray(16)
         SecureRandom().nextBytes(bytes)
-        return bytes.joinToString("") { "%02x".format(it) }
+        return bytes.joinToString("") { String.format(java.util.Locale.ROOT, "%02x", it) }
+    }
+
+    private fun hashPinLegacySha256(pin: String, saltHex: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("$saltHex:$pin".toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { String.format(java.util.Locale.ROOT, "%02x", it) }
     }
 
     private fun hashPin(pin: String, saltHex: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest("$saltHex:$pin".toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
+        val saltBytes = try {
+            ByteArray(saltHex.length / 2) { i -> saltHex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        } catch (_: Exception) {
+            saltHex.toByteArray(Charsets.UTF_8)
+        }
+        val spec = javax.crypto.spec.PBEKeySpec(pin.toCharArray(), saltBytes, 120_000, 256)
+        return try {
+            val key = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+            "pbkdf2:" + key.joinToString("") { String.format(java.util.Locale.ROOT, "%02x", it) }
+        } finally {
+            spec.clearPassword()
+        }
     }
 
-    fun setVaultPin(pin: String) {
+    private fun matchesPinHash(pin: String, saltHex: String, storedHash: String): Boolean {
+        val computed = if (storedHash.startsWith("pbkdf2:")) {
+            hashPin(pin, saltHex)
+        } else {
+            hashPinLegacySha256(pin, saltHex)
+        }
+        return MessageDigest.isEqual(
+            computed.toByteArray(Charsets.UTF_8),
+            storedHash.toByteArray(Charsets.UTF_8)
+        )
+    }
+
+    private const val KEY_VAULT_FAILED_ATTEMPTS = "pref_vault_failed_attempts"
+    private const val KEY_VAULT_LOCKOUT_UNTIL_MS = "pref_vault_lockout_until_ms"
+
+    fun vaultLockoutRemainingMs(): Long {
+        val until = if (::prefs.isInitialized) prefs.getLong(KEY_VAULT_LOCKOUT_UNTIL_MS, 0L) else 0L
+        return (until - System.currentTimeMillis()).coerceAtLeast(0L)
+    }
+
+    fun isVaultLockedOut(): Boolean = vaultLockoutRemainingMs() > 0L
+
+    fun recordVaultPinFailure(): Long {
+        if (!::prefs.isInitialized) return 0L
+        val attempts = prefs.getInt(KEY_VAULT_FAILED_ATTEMPTS, 0) + 1
+        val lockoutMs = when {
+            attempts >= 10 -> 5L * 60_000L
+            attempts >= 7 -> 60_000L
+            attempts >= 5 -> 30_000L
+            else -> 0L
+        }
+        val until = if (lockoutMs > 0L) System.currentTimeMillis() + lockoutMs else 0L
+        prefs.edit()
+            .putInt(KEY_VAULT_FAILED_ATTEMPTS, attempts)
+            .putLong(KEY_VAULT_LOCKOUT_UNTIL_MS, until)
+            .apply()
+        return lockoutMs
+    }
+
+    fun clearVaultPinFailures() {
+        if (!::prefs.isInitialized) return
+        prefs.edit()
+            .remove(KEY_VAULT_FAILED_ATTEMPTS)
+            .remove(KEY_VAULT_LOCKOUT_UNTIL_MS)
+            .apply()
+    }
+
+    fun setVaultPin(pin: String): Boolean {
         val clean = pin.trim()
-        if (clean.length < 4) return
+        if (clean.length < 4 || verifyDecoyVaultPin(clean)) return false
         val salt = generateSaltHex()
         val hash = hashPin(clean, salt)
         inMemoryVaultSalt = salt
         inMemoryVaultHash = hash
         _hasCustomVaultPin.value = true
+        clearVaultPinFailures()
         if (::prefs.isInitialized) {
             prefs.edit()
                 .putString(KEY_VAULT_PIN_SALT, salt)
@@ -5040,15 +5425,24 @@ object AppSettings {
                 .remove(KEY_VAULT_PIN)
                 .apply()
         }
+        return true
     }
 
     fun verifyVaultPin(pin: String): Boolean {
+        if (isVaultLockedOut()) return false
         val salt = if (::prefs.isInitialized) prefs.getString(KEY_VAULT_PIN_SALT, inMemoryVaultSalt) else inMemoryVaultSalt
         val storedHash = if (::prefs.isInitialized) prefs.getString(KEY_VAULT_PIN_HASH, inMemoryVaultHash) else inMemoryVaultHash
         if (salt.isNullOrBlank() || storedHash.isNullOrBlank()) return false
-        val candidate = hashPin(pin.trim(), salt).toByteArray(Charsets.UTF_8)
-        val expected = storedHash.toByteArray(Charsets.UTF_8)
-        return MessageDigest.isEqual(candidate, expected)
+        val ok = matchesPinHash(pin.trim(), salt, storedHash)
+        if (ok) {
+            clearVaultPinFailures()
+            if (!storedHash.startsWith("pbkdf2:")) {
+                val upgraded = hashPin(pin.trim(), salt)
+                inMemoryVaultHash = upgraded
+                if (::prefs.isInitialized) prefs.edit().putString(KEY_VAULT_PIN_HASH, upgraded).apply()
+            }
+        }
+        return ok
     }
 
     fun clearVaultPin() {
@@ -5084,12 +5478,15 @@ object AppSettings {
     }
 
     fun verifyDecoyVaultPin(pin: String): Boolean {
+        if (isVaultLockedOut()) return false
         val salt = if (::prefs.isInitialized) prefs.getString(KEY_VAULT_DECOY_SALT, inMemoryDecoyVaultSalt) else inMemoryDecoyVaultSalt
         val storedHash = if (::prefs.isInitialized) prefs.getString(KEY_VAULT_DECOY_HASH, inMemoryDecoyVaultHash) else inMemoryDecoyVaultHash
         if (salt.isNullOrBlank() || storedHash.isNullOrBlank()) return false
-        val candidate = hashPin(pin.trim(), salt).toByteArray(Charsets.UTF_8)
-        val expected = storedHash.toByteArray(Charsets.UTF_8)
-        return MessageDigest.isEqual(candidate, expected)
+        val ok = matchesPinHash(pin.trim(), salt, storedHash)
+        if (ok) {
+            clearVaultPinFailures()
+        }
+        return ok
     }
 
     fun verifyVaultPinMode(pin: String): String = when {
@@ -5136,13 +5533,14 @@ object AppSettings {
     }
 
     fun verifyVaultSecurityAnswer(answer: String): Boolean {
+        if (isVaultLockedOut()) return false
         val salt = if (::prefs.isInitialized) prefs.getString(KEY_VAULT_SEC_ANSWER_SALT, inMemoryVaultAnswerSalt) else inMemoryVaultAnswerSalt
         val storedHash = if (::prefs.isInitialized) prefs.getString(KEY_VAULT_SEC_ANSWER_HASH, inMemoryVaultAnswerHash) else inMemoryVaultAnswerHash
         if (salt.isNullOrBlank() || storedHash.isNullOrBlank()) return false
         val normalized = answer.trim().lowercase(java.util.Locale.ROOT)
-        val candidate = hashPin(normalized, salt).toByteArray(Charsets.UTF_8)
-        val expected = storedHash.toByteArray(Charsets.UTF_8)
-        return MessageDigest.isEqual(candidate, expected)
+        val ok = matchesPinHash(normalized, salt, storedHash)
+        if (ok) clearVaultPinFailures() else recordVaultPinFailure()
+        return ok
     }
 
     fun setVaultUnlocked(unlocked: Boolean, isDecoySession: Boolean = false) {
@@ -5250,8 +5648,23 @@ object AppSettings {
         KEY_VAULT_SEC_QUESTION,
         KEY_VAULT_SEC_ANSWER_HASH,
         KEY_VAULT_SEC_ANSWER_SALT,
+        KEY_VAULT_FAILED_ATTEMPTS,
+        KEY_VAULT_LOCKOUT_UNTIL_MS,
+        KEY_VAULT_VIDEOS,
+        KEY_TORR_SERVER_AUTH,
         KEY_WEBDAV_BACKUP_URL,
         KEY_WEBDAV_BACKUP_USER,
+        KEY_SUBTITLE_AI_ENABLED,
+        KEY_SUBTITLE_AI_ENDPOINT,
+        KEY_SUBTITLE_AI_MODEL,
+        KEY_MPV_CONF_ENABLED,
+        KEY_MPV_CONF_TEXT,
+        KEY_ENABLE_LUA_SCRIPTS,
+        KEY_ENABLED_LUA_SCRIPTS,
+        KEY_CUSTOM_PLAYER_BUTTONS_JSON,
+        KEY_YTDLP_COOKIES_PATH,
+        KEY_YTDLP_PROXY_URL,
+        KEY_SPONSOR_BLOCK_API_URL,
         "pref_gemini_key",
         "pref_jellyfin_api_key",
         "pref_subdl_api_key"
@@ -5319,36 +5732,59 @@ object AppSettings {
             val editor = activePrefs.edit()
             var count = 0
             val keys = entries.keys()
+            val existingSnapshot = activePrefs.all
             while (keys.hasNext()) {
                 val key = keys.next()
                 if (key in SENSITIVE_BACKUP_KEYS) continue
                 val item = entries.optJSONObject(key) ?: continue
-                when (item.optString("t")) {
+                val typeTag = item.optString("t")
+                val existing = existingSnapshot[key]
+                // Reject type mismatches against known keys so crafted backups cannot trigger ClassCastException on startup
+                if (existing != null) {
+                    val expectedTag = when (existing) {
+                        is Boolean -> "bool"
+                        is Int -> "int"
+                        is Long -> "long"
+                        is Float -> "float"
+                        is String -> "str"
+                        is Set<*> -> "set"
+                        else -> null
+                    }
+                    if (expectedTag != null && typeTag != expectedTag) continue
+                }
+                when (typeTag) {
                     "bool" -> {
-                        editor.putBoolean(key, item.optBoolean("v"))
+                        val v = item.opt("v") as? Boolean ?: continue
+                        editor.putBoolean(key, v)
                         count++
                     }
                     "int" -> {
-                        editor.putInt(key, item.optInt("v"))
+                        val v = (item.opt("v") as? Number)?.toInt() ?: continue
+                        editor.putInt(key, v)
                         count++
                     }
                     "long" -> {
-                        editor.putLong(key, item.optLong("v"))
+                        val v = (item.opt("v") as? Number)?.toLong() ?: continue
+                        editor.putLong(key, v)
                         count++
                     }
                     "float" -> {
-                        editor.putFloat(key, item.optDouble("v").toFloat())
+                        val v = (item.opt("v") as? Number)?.toFloat() ?: continue
+                        if (!v.isFinite()) continue
+                        editor.putFloat(key, v)
                         count++
                     }
                     "str" -> {
-                        editor.putString(key, item.optString("v", ""))
+                        val v = item.opt("v") as? String ?: continue
+                        editor.putString(key, v)
                         count++
                     }
                     "set" -> {
-                        val arr = item.optJSONArray("v") ?: JSONArray()
+                        val arr = item.optJSONArray("v") ?: continue
                         val set = linkedSetOf<String>()
                         for (i in 0 until arr.length()) {
-                            set.add(arr.optString(i, ""))
+                            val elem = arr.opt(i) as? String ?: continue
+                            set.add(elem)
                         }
                         editor.putStringSet(key, set)
                         count++

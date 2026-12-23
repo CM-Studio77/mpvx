@@ -56,20 +56,16 @@ public class SubtitleUtils {
         if (rawPath == null) return null;
         final String path = rawPath.toLowerCase(java.util.Locale.ROOT);
 
-        if (path.endsWith(".srt")) {
-            int last = path.lastIndexOf(".");
-            int prev = last;
-
-            for (int i = last; i >= 0; i--) {
-                prev = path.indexOf(".", i);
-                if (prev != last)
-                    break;
-            }
-
-            int len = last - prev;
-
-            if (len >= 2 && len <= 6) {
-                return path.substring(prev + 1, last);
+        final int slash = path.lastIndexOf('/');
+        final String fileName = slash >= 0 ? path.substring(slash + 1) : path;
+        if (fileName.endsWith(".srt")) {
+            final int last = fileName.lastIndexOf('.');
+            final int prev = last > 0 ? fileName.lastIndexOf('.', last - 1) : -1;
+            if (prev >= 0) {
+                final int len = last - prev - 1;
+                if (len >= 2 && len <= 6) {
+                    return fileName.substring(prev + 1, last);
+                }
             }
         }
 

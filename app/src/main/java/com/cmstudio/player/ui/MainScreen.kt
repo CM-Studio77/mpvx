@@ -203,6 +203,7 @@ import com.cmstudio.player.ui.servers.TorrentMagnetParser
 import com.cmstudio.player.ui.settings.ModernSettingsActivity
 import com.cmstudio.player.ui.streams.CatalogsIptvPane
 import com.cmstudio.player.ui.streams.DownloadsSheet
+import com.cmstudio.player.ui.streams.NextDiscoverScreen
 import com.cmstudio.player.ui.streams.TorrentFilesSheet
 import com.cmstudio.player.ui.streams.TorrentGroupsSection
 import com.cmstudio.player.ui.streams.TorrentHubScreen
@@ -597,11 +598,20 @@ fun MainScreen(
                         )
                     }
 
-                    MainNavDestination.STREAMS -> {
-                        WebStreamsModule(
-                            onPlayStream = onPlayNetworkStreamClick,
-                            onPlayResolvedStream = onPlayResolvedStream,
-                            onPlayResolvedQueue = onPlayResolvedQueue
+                    MainNavDestination.STREAMS,
+                    MainNavDestination.TORRENT -> {
+                        var activeTorrentSheetLink by remember { mutableStateOf<String?>(null) }
+                        NextDiscoverScreen(
+                            onOpenTorrentLink = { link -> activeTorrentSheetLink = link },
+                            onPlayResolvedStream = onPlayResolvedStream
+                        )
+                        TorrentFilesSheet(
+                            targetLink = activeTorrentSheetLink,
+                            onDismiss = { activeTorrentSheetLink = null },
+                            onPlayFile = { streamUrl, fileTitle, _, headers ->
+                                activeTorrentSheetLink = null
+                                onPlayResolvedStream(streamUrl, fileTitle, null, headers)
+                            }
                         )
                     }
 
@@ -617,22 +627,6 @@ fun MainScreen(
                             onPlayResolvedQueue = onPlayResolvedQueue,
                             onPlayUriWithTitle = onPlayUriWithTitle,
                             onSubViewOpenChanged = { open -> isNetworkSubViewOpen = open }
-                        )
-                    }
-
-                    MainNavDestination.TORRENT -> {
-                        var activeTorrentSheetLink by remember { mutableStateOf<String?>(null) }
-                        TorrentHubScreen(
-                            onOpenTorrentLink = { link -> activeTorrentSheetLink = link },
-                            onPlayResolvedStream = onPlayResolvedStream
-                        )
-                        TorrentFilesSheet(
-                            targetLink = activeTorrentSheetLink,
-                            onDismiss = { activeTorrentSheetLink = null },
-                            onPlayFile = { streamUrl, fileTitle, _, headers ->
-                                activeTorrentSheetLink = null
-                                onPlayResolvedStream(streamUrl, fileTitle, null, headers)
-                            }
                         )
                     }
 
@@ -1604,27 +1598,55 @@ fun PlaylistsModule(
         onDispose { onDetailOpenChanged(false) }
     }
 
+    val importM3uUri: (Uri) -> Unit = { pickedUri ->
+        scope.launch {
+            val appCtx = context.applicationContext
+            val entries = withContext(Dispatchers.IO) {
+                val lines = runCatching {
+                    appCtx.contentResolver.openInputStream(pickedUri)?.bufferedReader()?.use { reader ->
+                        val out = ArrayList<String>()
+                        var bytes = 0L
+                        while (out.size < 10_000) {
+                            val line = reader.readLine() ?: break
+                            bytes += line.length
+                            if (bytes > 10L * 1024L * 1024L) break
+                            out.add(line)
+                        }
+                        out
+                    } ?: emptyList()
+                }.getOrDefault(emptyList())
+                NetworkBrowserClient.parseM3uLines("", lines)
+            }
+            if (entries.isEmpty()) {
+                Toast.makeText(context, "No stream entries found in selected M3U file", Toast.LENGTH_SHORT).show()
+            } else {
+                val plName = pickedUri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.ifBlank { "Imported M3U" } ?: "Imported M3U"
+                val target = selectedPlaylist ?: AppSettings.createPlaylist(plName)
+                val added = AppSettings.addVideosToPlaylistAsync(target.id, entries.map { it.url })
+                selectedPlaylistId = target.id
+                Toast.makeText(context, "Imported $added entries into ${target.name}", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val fallbackM3uPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { pickedUri ->
+        if (pickedUri != null) importM3uUri(pickedUri)
+    }
+
     val m3uFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { pickedUri ->
-        if (pickedUri != null) {
-            scope.launch {
-                val appCtx = context.applicationContext
-                val entries = withContext(Dispatchers.IO) {
-                    val lines = runCatching {
-                        appCtx.contentResolver.openInputStream(pickedUri)?.bufferedReader()?.use { it.readLines() } ?: emptyList()
-                    }.getOrDefault(emptyList())
-                    NetworkBrowserClient.parseM3uLines("", lines)
-                }
-                if (entries.isEmpty()) {
-                    Toast.makeText(context, "No stream entries found in selected M3U file", Toast.LENGTH_SHORT).show()
-                } else {
-                    val plName = pickedUri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.ifBlank { "Imported M3U" } ?: "Imported M3U"
-                    val target = selectedPlaylist ?: AppSettings.createPlaylist(plName)
-                    entries.forEach { AppSettings.addVideoToPlaylist(target.id, it.url) }
-                    selectedPlaylistId = target.id
-                    Toast.makeText(context, "Imported ${entries.size} entries into ${target.name}", Toast.LENGTH_SHORT).show()
-                }
+        if (pickedUri != null) importM3uUri(pickedUri)
+    }
+
+    val launchM3uPickerSafe: () -> Unit = {
+        val opened = runCatching { m3uFilePicker.launch(arrayOf("*/*")) }.isSuccess
+        if (!opened) {
+            val fallbackOk = runCatching { fallbackM3uPicker.launch("*/*") }.isSuccess
+            if (!fallbackOk) {
+                Toast.makeText(context, "No file picker available", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1679,10 +1701,7 @@ fun PlaylistsModule(
                         Text("${resolvedVideos.size} items", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (!isVirtual && selectedPlaylist != null) {
-                        IconButton(onClick = {
-                            runCatching { m3uFilePicker.launch(arrayOf("*/*")) }
-                                .onFailure { Toast.makeText(context, "No file picker available", Toast.LENGTH_SHORT).show() }
-                        }) {
+                        IconButton(onClick = { launchM3uPickerSafe() }) {
                             Icon(Icons.Rounded.UploadFile, contentDescription = "Import Local M3U", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         IconButton(onClick = { showImportM3uDialog = true }) {
@@ -1855,10 +1874,7 @@ fun PlaylistsModule(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    IconButton(onClick = {
-                        runCatching { m3uFilePicker.launch(arrayOf("*/*")) }
-                            .onFailure { Toast.makeText(context, "No file picker available", Toast.LENGTH_SHORT).show() }
-                    }) {
+                    IconButton(onClick = { launchM3uPickerSafe() }) {
                         Icon(
                             Icons.Rounded.UploadFile,
                             contentDescription = "Open Local M3U File",
@@ -2100,10 +2116,10 @@ fun PlaylistsModule(
                                         val plName = runCatching { Uri.parse(m3uUrl.trim()).lastPathSegment }.getOrNull()
                                             ?.substringBeforeLast('.')?.ifBlank { "M3U Stream" } ?: "M3U Stream"
                                         val target = selectedPlaylist ?: AppSettings.createPlaylist(plName)
-                                        res.entries.forEach { AppSettings.addVideoToPlaylist(target.id, it.url) }
+                                        val added = AppSettings.addVideosToPlaylistAsync(target.id, res.entries.map { it.url })
                                         selectedPlaylistId = target.id
                                         showImportM3uDialog = false
-                                        Toast.makeText(context, "Imported ${res.entries.size} M3U links", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "Imported $added M3U links", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                                 is NetworkBrowseResult.Failure -> {
@@ -2176,31 +2192,93 @@ fun PlaylistsModule(
     }
 
     if (showAddItemsDialog && selectedPlaylist != null) {
+        var addTab by remember { mutableStateOf("VIDEOS") }
+        val videoFolderGroups = remember(allVideos) {
+            allVideos.groupBy { video ->
+                video.folderId.ifBlank {
+                    video.relativePath.trimEnd('/').ifBlank {
+                        video.folderName.ifBlank { "Videos" }
+                    }
+                }
+            }.entries.sortedBy { entry ->
+                (entry.value.firstOrNull()?.folderName?.ifBlank { entry.key.substringAfterLast('/') } ?: entry.key).lowercase(Locale.ROOT)
+            }
+        }
         AlertDialog(
             onDismissRequest = { showAddItemsDialog = false },
-            title = { Text("Add Videos to ${selectedPlaylist.name}", fontWeight = FontWeight.Bold) },
+            title = { Text("Add to ${selectedPlaylist.name}", fontWeight = FontWeight.Bold) },
             text = {
                 if (allVideos.isEmpty()) {
                     Text("No local videos available.")
                 } else {
-                    LazyColumn(modifier = Modifier.height(260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(allVideos, key = { it.id }) { video ->
-                            val included = video.id in selectedPlaylist.itemUris
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (included) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
-                                    .clickable {
-                                        if (included) AppSettings.removeVideoFromPlaylist(selectedPlaylist.id, video.id)
-                                        else AppSettings.addVideoToPlaylist(selectedPlaylist.id, video.id)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = addTab == "VIDEOS",
+                                onClick = { addTab = "VIDEOS" },
+                                label = { Text("Videos") }
+                            )
+                            FilterChip(
+                                selected = addTab == "FOLDERS",
+                                onClick = { addTab = "FOLDERS" },
+                                label = { Text("Folders (${videoFolderGroups.size})") }
+                            )
+                        }
+                        if (addTab == "VIDEOS") {
+                            LazyColumn(modifier = Modifier.height(260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(allVideos, key = { it.id }) { video ->
+                                    val included = video.id in selectedPlaylist.itemUris
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (included) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
+                                            .clickable {
+                                                if (included) AppSettings.removeVideoFromPlaylist(selectedPlaylist.id, video.id)
+                                                else AppSettings.addVideoToPlaylist(selectedPlaylist.id, video.id)
+                                            }
+                                            .padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(video.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        if (included) {
+                                            Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        }
                                     }
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(video.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (included) {
-                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        } else {
+                            LazyColumn(modifier = Modifier.height(260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(videoFolderGroups, key = { it.key }) { (folderPath, folderVideos) ->
+                                    val folderName = folderVideos.firstOrNull()?.folderName?.ifBlank { folderPath.substringAfterLast('/') } ?: folderPath.substringAfterLast('/')
+                                    val ids = folderVideos.map { it.id }
+                                    val allIncluded = ids.isNotEmpty() && ids.all { it in selectedPlaylist.itemUris }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (allIncluded) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
+                                            .clickable {
+                                                val added = AppSettings.addVideosToPlaylist(selectedPlaylist.id, ids)
+                                                if (added > 0) {
+                                                    Toast.makeText(context, "Added $added videos from $folderName", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                            .padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Rounded.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(folderName.ifBlank { "Videos" }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${folderVideos.size} videos • Tap to add all", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                        }
+                                        if (allIncluded) {
+                                            Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        } else {
+                                            Icon(Icons.Rounded.Add, contentDescription = "Add folder", tint = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -2892,7 +2970,10 @@ fun NetworkHubModule(
                                     IconButton(
                                         onClick = {
                                             val cm = context.getSystemService(android.content.ClipboardManager::class.java)
-                                            val clipText = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                                            val clip = cm?.primaryClip
+                                            val clipText = if (clip != null && clip.itemCount > 0) {
+                                                clip.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                                            } else ""
                                             if (clipText.isNotEmpty()) {
                                                 streamUrl = clipText
                                                 urlError = null

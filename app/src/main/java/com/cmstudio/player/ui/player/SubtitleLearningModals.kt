@@ -312,14 +312,18 @@ fun SubtitleBatchTranslateSheet(
         val textToSave = translatedSrt
         if (textToSave.isBlank()) return@rememberLauncherForActivityResult
         scope.launch {
-            withContext(Dispatchers.IO) {
+            val savedOk = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openOutputStream(destUri)?.use { out ->
-                        out.write(textToSave.toByteArray(Charsets.UTF_8))
-                    }
-                }
+                    val out = context.contentResolver.openOutputStream(destUri)
+                        ?: throw IllegalStateException("Could not open output stream")
+                    out.use { it.write(textToSave.toByteArray(Charsets.UTF_8)) }
+                }.isSuccess
             }
-            Toast.makeText(context, "Translated subtitle saved", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                if (savedOk) "Translated subtitle saved" else "Failed to save translated subtitle",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -359,6 +363,9 @@ fun SubtitleBatchTranslateSheet(
                 Text(if (pickedName.isBlank()) "Pick .srt or .vtt File" else "$pickedName ($parsedCueCount cues)")
             }
 
+            var showBatchLangPicker by remember { mutableStateOf(false) }
+            val batchLangLabel = OnlineSubtitleClient.TRANSLATION_LANGUAGES
+                .firstOrNull { it.first.equals(targetLang, ignoreCase = true) }?.second ?: targetLang.uppercase()
             Text("Target Language", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             Row(
                 modifier = Modifier
@@ -366,13 +373,30 @@ fun SubtitleBatchTranslateSheet(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                OnlineSubtitleClient.TRANSLATION_LANGUAGES.forEach { (code, label) ->
+                listOf("en" to "English", "hi" to "Hindi", "bn" to "Bengali", "mr" to "Marathi", "ta" to "Tamil", "te" to "Telugu", "pl" to "Polish", "es" to "Spanish", "fr" to "French", "de" to "German", "ar" to "Arabic", "ru" to "Russian", "ja" to "Japanese", "ko" to "Korean", "zh-CN" to "Chinese").forEach { (code, label) ->
                     FilterChip(
-                        selected = targetLang == code,
+                        selected = targetLang.equals(code, ignoreCase = true),
                         onClick = { if (!isRunning) targetLang = code },
                         label = { Text(label) }
                     )
                 }
+                FilterChip(
+                    selected = false,
+                    onClick = { if (!isRunning) showBatchLangPicker = true },
+                    label = { Text("More (${OnlineSubtitleClient.TRANSLATION_LANGUAGES.size}) • $batchLangLabel") }
+                )
+            }
+            if (showBatchLangPicker) {
+                com.cmstudio.player.ui.settings.SearchableLanguagePickerDialog(
+                    title = "Target Translation Language",
+                    languages = OnlineSubtitleClient.TRANSLATION_LANGUAGES,
+                    selectedCode = targetLang,
+                    onSelect = {
+                        targetLang = it
+                        showBatchLangPicker = false
+                    },
+                    onDismiss = { showBatchLangPicker = false }
+                )
             }
 
             if (isRunning && progress != null) {

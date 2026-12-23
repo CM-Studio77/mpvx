@@ -592,11 +592,11 @@ object ContainerMetadataParser {
                 level = formatLevel(lvlCode)
                 if (pCode != 66) cabac = "Yes"
                 if (bitDepth == 0) bitDepth = if (pCode == 110) 10 else 8
-            } else if (codecId.contains("HEVC", ignoreCase = true) && codecPrivate.size >= 18) {
+            } else if (codecId.contains("HEVC", ignoreCase = true) && codecPrivate.size >= 19) {
                 val pSpace = (codecPrivate[1].toInt() ushr 6) and 0x03
                 val pIdc = codecPrivate[1].toInt() and 0x1F
                 val lvlCode = codecPrivate[12].toInt() and 0xFF
-                val lumaDepthMinus8 = codecPrivate[16].toInt() and 0x07
+                val lumaDepthMinus8 = codecPrivate[17].toInt() and 0x07
                 if (bitDepth == 0) bitDepth = (8 + lumaDepthMinus8).coerceIn(8, 12)
                 profile = if (pIdc == 2) "Main 10@${formatHevcLevel(lvlCode)}" else "Main@${formatHevcLevel(lvlCode)}"
                 level = formatHevcLevel(lvlCode)
@@ -958,6 +958,7 @@ object ContainerMetadataParser {
                             return 0L
                         }
                         else -> {
+                            if (size < 0 || size > bEnd - pos) return 0L
                             pos += size
                         }
                     }

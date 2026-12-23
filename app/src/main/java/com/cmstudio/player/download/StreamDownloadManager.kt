@@ -105,7 +105,21 @@ object StreamDownloadManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val queueLock = Any()
     private val activeProcesses = ConcurrentHashMap<String, Process>()
+    private val activeCalls = ConcurrentHashMap<String, okhttp3.Call>()
     private val controlFlags = ConcurrentHashMap<String, String>() // "PAUSE" | "CANCEL"
+    @Volatile
+    private var lastPersistMs = 0L
+
+    fun hasPendingDownloads(): Boolean = synchronized(queueLock) {
+        _downloads.value.any { it.status == StreamDownloadStatus.QUEUED }
+    }
+
+    fun pauseActive(context: Context) {
+        val activeId = _activeTransferId.value
+            ?: _downloads.value.firstOrNull { it.status == StreamDownloadStatus.RUNNING || it.status == StreamDownloadStatus.QUEUED }?.id
+            ?: return
+        pause(context, activeId)
+    }
 
     @Volatile
     private var loadedFromDisk = false
@@ -243,6 +257,7 @@ object StreamDownloadManager {
         val appCtx = context.applicationContext
         ensureInitialized(appCtx)
         controlFlags[id] = "PAUSE"
+        activeCalls.remove(id)?.cancel()
         activeProcesses[id]?.let { destroyProcessCompat(it) }
         updateItem(appCtx, id) { cur ->
             if (cur.status == StreamDownloadStatus.QUEUED || cur.status == StreamDownloadStatus.RUNNING) {
@@ -280,6 +295,7 @@ object StreamDownloadManager {
         val appCtx = context.applicationContext
         ensureInitialized(appCtx)
         controlFlags[id] = "CANCEL"
+        activeCalls.remove(id)?.cancel()
         activeProcesses[id]?.let { destroyProcessCompat(it) }
         val target = _downloads.value.firstOrNull { it.id == id }
         target?.let { cleanupStagingForItem(appCtx, it) }
@@ -303,6 +319,7 @@ object StreamDownloadManager {
         val appCtx = context.applicationContext
         ensureInitialized(appCtx)
         controlFlags[id] = "CANCEL"
+        activeCalls.remove(id)?.cancel()
         activeProcesses[id]?.let { destroyProcessCompat(it) }
         val target = _downloads.value.firstOrNull { it.id == id }
         target?.let { cleanupStagingForItem(appCtx, it) }
@@ -441,7 +458,10 @@ object StreamDownloadManager {
                 if (validator.isNotBlank()) reqBuilder.header("If-Range", validator)
             }
 
-            client.newCall(reqBuilder.build()).execute().use { resp ->
+            val call = client.newCall(reqBuilder.build())
+            activeCalls[item.id] = call
+            try {
+                call.execute().use { resp ->
                 if (resumeFrom > 0L && resp.code == 416 && !attemptRestart) {
                     attemptRestart = true
                     partFile.delete()
@@ -509,7 +529,7 @@ object StreamDownloadManager {
                                 val deltaBytes = (downloaded - lastSampleBytes).coerceAtLeast(0L)
                                 val speedBps = (deltaBytes * 1000L) / dtMs
                                 val pct = if (totalBytes > 0L) ((downloaded * 100f) / totalBytes).coerceIn(0f, 100f) else 0f
-                                val snap = updateItem(appCtx, item.id) { cur ->
+                                val snap = updateItem(appCtx, item.id, forcePersist = false) { cur ->
                                     cur.copy(
                                         bytesDownloaded = downloaded,
                                         totalBytes = totalBytes,
@@ -542,6 +562,9 @@ object StreamDownloadManager {
                 )
                 runCatching { partFile.delete() }
                 return finalUri
+            }
+            } finally {
+                activeCalls.remove(item.id, call)
             }
         }
     }
@@ -578,7 +601,6 @@ object StreamDownloadManager {
             add("--no-playlist")
             add("--newline")
             add("--no-warnings")
-            add("--no-check-certificates")
             add("--retries")
             add("5")
             add("--fragment-retries")
@@ -669,7 +691,7 @@ object StreamDownloadManager {
                         val now = System.currentTimeMillis()
                         if (now - lastEmitMs >= 500L) {
                             lastEmitMs = now
-                            val snap = updateItem(appCtx, item.id) { cur ->
+                            val snap = updateItem(appCtx, item.id, forcePersist = false) { cur ->
                                 cur.copy(
                                     progressPercent = pct,
                                     speedText = extractSpeedFromYtdlpDetail(detail),
@@ -698,7 +720,7 @@ object StreamDownloadManager {
                 ?.sortedByDescending { it.length() }
                 .orEmpty()
 
-            if (exitCode != 0 && readyFiles.isEmpty()) {
+            if (exitCode != 0) {
                 error(lastLine.ifBlank { "yt-dlp failed (exit code $exitCode)" })
             }
 
@@ -797,6 +819,7 @@ object StreamDownloadManager {
                 MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
             }
             muxer = MediaMuxer(outFile.absolutePath, muxFmt)
+            var maxInputBytes = 1024 * 1024
             val tracks = listOf(vFile to "video/", aFile to "audio/").map { (src, prefix) ->
                 val ex = MediaExtractor()
                 extractors += ex
@@ -805,18 +828,26 @@ object StreamDownloadManager {
                     ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME).orEmpty().startsWith(prefix)
                 }
                 ex.selectTrack(idx)
-                muxer.addTrack(ex.getTrackFormat(idx))
+                val fmt = ex.getTrackFormat(idx)
+                if (fmt.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                    val hint = fmt.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
+                    if (hint > maxInputBytes) maxInputBytes = hint.coerceAtMost(16 * 1024 * 1024)
+                }
+                muxer.addTrack(fmt)
             }
             muxer.start()
-            val buf = ByteBuffer.allocate(1024 * 1024)
+            val buf = ByteBuffer.allocate(maxInputBytes)
             val info = MediaCodec.BufferInfo()
             extractors.forEachIndexed { idx, ex ->
+                var lastPts = 0L
                 while (true) {
                     val sampleSize = ex.readSampleData(buf, 0)
                     if (sampleSize < 0) break
                     info.offset = 0
                     info.size = sampleSize
-                    info.presentationTimeUs = ex.sampleTime.coerceAtLeast(0L)
+                    val rawPts = ex.sampleTime.coerceAtLeast(0L)
+                    info.presentationTimeUs = if (rawPts < lastPts) lastPts else rawPts
+                    lastPts = info.presentationTimeUs
                     var mappedFlags = 0
                     val sampleFlags = ex.sampleFlags
                     if ((sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
@@ -836,9 +867,9 @@ object StreamDownloadManager {
             muxer = null
             outFile.takeIf { it.isFile && it.length() > 0L }
         } catch (t: Throwable) {
-            Log.w(TAG, "MediaMuxer merge failed, using video file fallback", t)
+            Log.w(TAG, "MediaMuxer merge failed: ${t.message}", t)
             runCatching { outFile.delete() }
-            vFile
+            throw IllegalStateException("Failed to merge video and audio tracks: ${t.message}", t)
         } finally {
             extractors.forEach { runCatching { it.release() } }
             runCatching { muxer?.stop() }
@@ -978,14 +1009,17 @@ object StreamDownloadManager {
     private fun updateItem(
         appCtx: Context,
         id: String,
+        forcePersist: Boolean = true,
         transform: (StreamDownloadItem) -> StreamDownloadItem
     ): StreamDownloadItem? {
         var result: StreamDownloadItem? = null
         synchronized(queueLock) {
             var changed = false
+            var statusChanged = false
             val updated = _downloads.value.map { cur ->
                 if (cur.id == id) {
                     val next = transform(cur).copy(updatedAtMs = System.currentTimeMillis())
+                    if (next.status != cur.status) statusChanged = true
                     result = next
                     changed = true
                     next
@@ -995,7 +1029,11 @@ object StreamDownloadManager {
             }
             if (changed) {
                 _downloads.value = updated
-                persistLocked(appCtx)
+                val now = System.currentTimeMillis()
+                if (forcePersist || statusChanged || now - lastPersistMs >= 5_000L) {
+                    lastPersistMs = now
+                    persistLocked(appCtx)
+                }
             }
         }
         return result
@@ -1008,7 +1046,9 @@ object StreamDownloadManager {
         val arr = JSONArray()
         _downloads.value.take(MAX_PERSISTED_ITEMS).forEach { item ->
             val hdr = JSONObject()
-            item.headers.forEach { (k, v) -> hdr.put(k, v) }
+            if (!item.isTerminal) {
+                item.headers.forEach { (k, v) -> hdr.put(k, v) }
+            }
             arr.put(
                 JSONObject().apply {
                     put("id", item.id)

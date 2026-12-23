@@ -48,10 +48,10 @@ public final class MicroDvdParser implements SubtitleParser {
     private final int cueReplacementBehavior;
 
     private final double fallbackFrameRate;
-    private double headerFrameRate;
+    private volatile double headerFrameRate;
 
-    private boolean isSubtitleFormatDetected;
-    private SubtitleFormat subtitleFormat = SubtitleFormat.UNKNOWN;
+    private volatile boolean isSubtitleFormatDetected;
+    private volatile SubtitleFormat subtitleFormat = SubtitleFormat.UNKNOWN;
 
     public MicroDvdParser(@NonNull Format format, @NonNull SubtitleParser fallbackParser, double fallbackFrameRate) {
         this.fallbackParser = fallbackParser;
@@ -164,8 +164,11 @@ public final class MicroDvdParser implements SubtitleParser {
 
         if (!match.matches()) return null;
 
-        long startFrame = Long.parseLong(match.group(1));
-        long endFrame = Long.parseLong(match.group(2));
+        Long startFrameObj = parseLongOrNull(match.group(1));
+        Long endFrameObj = parseLongOrNull(match.group(2));
+        if (startFrameObj == null || endFrameObj == null) return null;
+        long startFrame = startFrameObj;
+        long endFrame = endFrameObj;
 
         String rawText = match.group(3);
         if (isFrameRateHeader(startFrame, endFrame, rawText)) {
@@ -205,13 +208,16 @@ public final class MicroDvdParser implements SubtitleParser {
     }
 
     private long frameToTimeUs(long frame) {
-        long safeFrame = Math.max(frame, 0);
+        long safeFrame = Math.max(frame, 0L);
         double frameRate = resolvedFrameRate();
+        double us;
         if (frameRate == DEFAULT_FRAME_RATE) {
-            return (safeFrame * 1_000_000L * 1001L) / 24_000L;
+            us = (safeFrame * 1_000_000.0 * 1001.0) / 24_000.0;
         } else {
-            return (long) ((safeFrame * 1_000_000.0) / frameRate);
+            us = (safeFrame * 1_000_000.0) / Math.max(frameRate, 1.0);
         }
+        if (!Double.isFinite(us) || us < 0.0) return 0L;
+        return us >= (double) Long.MAX_VALUE ? Long.MAX_VALUE : (long) us;
     }
 
     private double resolvedFrameRate() {
@@ -342,7 +348,12 @@ public final class MicroDvdParser implements SubtitleParser {
                 String colorGroup = matcher.group(1);
                 try {
                     if (colorGroup.charAt(0) == '$') {
-                        style.color = Color.parseColor('#' + colorGroup.substring(1));
+                        String hex = colorGroup.substring(1);
+                        if (hex.length() == 6) {
+                            // MicroDVD uses $BBGGRR; swap to Android #RRGGBB
+                            hex = hex.substring(4, 6) + hex.substring(2, 4) + hex.substring(0, 2);
+                        }
+                        style.color = Color.parseColor('#' + hex);
                     } else {
                         style.color = Color.parseColor(colorGroup);
                     }

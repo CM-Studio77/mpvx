@@ -15,6 +15,7 @@ import java.io.File
 object GlslShaderPrewarmer {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
     private var isWarmed = false
 
     @JvmStatic

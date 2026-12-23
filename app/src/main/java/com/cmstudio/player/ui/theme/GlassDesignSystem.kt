@@ -1,6 +1,7 @@
 package com.cmstudio.player.ui.theme
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -8,6 +9,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -36,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,14 +69,17 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -189,6 +195,7 @@ fun GlassSurface(
 ) {
     val isLiquidGlass by AppSettings.isLiquidGlassEnabled.collectAsState()
     val userFrostOpacity by AppSettings.glassFrostOpacity.collectAsState()
+    val userBlurRadius by AppSettings.glassBlurRadius.collectAsState()
     val colorScheme = MaterialTheme.colorScheme
 
     val backgroundColor = when {
@@ -210,7 +217,13 @@ fun GlassSurface(
     }
 
     val surfaceElevation = if (isLiquidGlass) elevation.coerceAtMost(8.dp) else 0.dp
-    val effectiveBlur = if (isLiquidGlass && blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier
+    val resolvedBlurDp = if (blurRadius > 0.dp) blurRadius else userBlurRadius.dp
+    val supportsRealBlur = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    val effectiveBlur = if (isLiquidGlass && supportsRealBlur && resolvedBlurDp > 0.dp) {
+        Modifier.blur(resolvedBlurDp)
+    } else {
+        Modifier
+    }
 
     Box(
         modifier = modifier
@@ -660,9 +673,97 @@ fun GlassIndicator(
 }
 
 /**
- * Frosted Material You vertical capsule slider overlay for Volume & Brightness gestures.
- * Displays percentage at top, smooth animated capsule fill bar (with optional boost overflow) in middle,
- * and level icon at bottom.
+ * Gesture HUD kind & pure level-by-level colorful gradient resolver matching MPVX's tall
+ * translucent capsule slider design.
+ */
+enum class GestureLevelKind { BRIGHTNESS, VOLUME }
+
+data class GestureLevelPalette(
+    val topArgb: Long,
+    val bottomArgb: Long,
+    val accentArgb: Long,
+    val isLightFill: Boolean
+)
+
+fun resolveGestureLevelPalette(
+    kind: GestureLevelKind,
+    fillFraction: Float,
+    overflowFraction: Float = 0f
+): GestureLevelPalette {
+    val fill = fillFraction.coerceIn(0f, 1f)
+    val overflow = overflowFraction.coerceIn(0f, 1f)
+    return when (kind) {
+        GestureLevelKind.BRIGHTNESS -> when {
+            overflow > 0f -> GestureLevelPalette(
+                topArgb = 0xFFFFD166L,
+                bottomArgb = 0xFFFF6B00L,
+                accentArgb = 0xFFFF9100L,
+                isLightFill = true
+            )
+            fill < 0.25f -> GestureLevelPalette(
+                topArgb = 0xFF818CF8L,
+                bottomArgb = 0xFF4338CAL,
+                accentArgb = 0xFF818CF8L,
+                isLightFill = false
+            )
+            fill < 0.55f -> GestureLevelPalette(
+                topArgb = 0xFF7DD3FCL,
+                bottomArgb = 0xFF0284C7L,
+                accentArgb = 0xFF38BDF8L,
+                isLightFill = true
+            )
+            fill < 0.85f -> GestureLevelPalette(
+                topArgb = 0xFFFDE047L,
+                bottomArgb = 0xFFF59E0BL,
+                accentArgb = 0xFFFBBF24L,
+                isLightFill = true
+            )
+            else -> GestureLevelPalette(
+                topArgb = 0xFFFEF08AL,
+                bottomArgb = 0xFFF97316L,
+                accentArgb = 0xFFFACC15L,
+                isLightFill = true
+            )
+        }
+        GestureLevelKind.VOLUME -> when {
+            overflow > 0f -> GestureLevelPalette(
+                topArgb = 0xFFFB7185L,
+                bottomArgb = 0xFFEA580CL,
+                accentArgb = 0xFFEF4444L,
+                isLightFill = false
+            )
+            fill <= 0.005f -> GestureLevelPalette(
+                topArgb = 0xFF64748BL,
+                bottomArgb = 0xFF334155L,
+                accentArgb = 0xFF94A3B8L,
+                isLightFill = false
+            )
+            fill < 0.35f -> GestureLevelPalette(
+                topArgb = 0xFF6EE7B7L,
+                bottomArgb = 0xFF059669L,
+                accentArgb = 0xFF34D399L,
+                isLightFill = true
+            )
+            fill < 0.70f -> GestureLevelPalette(
+                topArgb = 0xFF38BDF8L,
+                bottomArgb = 0xFF2563EBL,
+                accentArgb = 0xFF38BDF8L,
+                isLightFill = false
+            )
+            else -> GestureLevelPalette(
+                topArgb = 0xFFFCD34DL,
+                bottomArgb = 0xFFD97706L,
+                accentArgb = 0xFFFBBF24L,
+                isLightFill = true
+            )
+        }
+    }
+}
+
+/**
+ * Tall frosted stadium-capsule gesture HUD for Volume & Brightness.
+ * Starts slim & compact, glows brightly, lifts upward, and pops slightly larger while actively
+ * dragged/touched, then smoothly shrinks back to its resting pill shape on release.
  */
 @Composable
 fun FrostedVerticalSliderOverlay(
@@ -673,87 +774,182 @@ fun FrostedVerticalSliderOverlay(
     overflowFraction: Float = 0f,
     accentColor: Color = CinematicGlassColors.FrostedAccentPurple,
     overflowColor: Color = Color(0xFFFF6D00),
-    iconTint: Color = if (overflowFraction > 0f) overflowColor else accentColor
+    iconTint: Color = if (overflowFraction > 0f) overflowColor else accentColor,
+    isDragging: Boolean = false,
+    kind: GestureLevelKind? = null
 ) {
+    val safeFill = fillFraction.coerceIn(0f, 1f)
+    val safeOverflow = overflowFraction.coerceIn(0f, 1f)
     val animatedFill by animateFloatAsState(
-        targetValue = fillFraction.coerceIn(0f, 1f),
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 320f),
+        targetValue = safeFill,
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = 540f),
         label = "frostedVerticalFill"
     )
     val animatedOverflow by animateFloatAsState(
-        targetValue = overflowFraction.coerceIn(0f, 1f),
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 320f),
+        targetValue = safeOverflow,
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = 540f),
         label = "frostedVerticalOverflow"
     )
+    val popSpringDp = spring<Dp>(dampingRatio = 0.78f, stiffness = 480f)
+    val popSpringFloat = spring<Float>(dampingRatio = 0.78f, stiffness = 480f)
+    val animWidth by animateDpAsState(
+        targetValue = if (isDragging) 58.dp else 52.dp,
+        animationSpec = popSpringDp,
+        label = "gestureCapsuleWidth"
+    )
+    val animHeight by animateDpAsState(
+        targetValue = if (isDragging) 184.dp else 170.dp,
+        animationSpec = popSpringDp,
+        label = "gestureCapsuleHeight"
+    )
+    val animLiftY by animateDpAsState(
+        targetValue = if (isDragging) (-6).dp else 0.dp,
+        animationSpec = popSpringDp,
+        label = "gestureCapsuleLift"
+    )
+    val animScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.04f else 0.98f,
+        animationSpec = popSpringFloat,
+        label = "gestureCapsuleScale"
+    )
+    val animGlowAlpha by animateFloatAsState(
+        targetValue = if (isDragging) 0.26f else 0.0f,
+        animationSpec = tween(durationMillis = if (isDragging) 140 else 240),
+        label = "gestureCapsuleGlow"
+    )
+    val palette = kind?.let { resolveGestureLevelPalette(it, safeFill, safeOverflow) }
+    val targetTopColor = if (palette != null) Color(palette.topArgb) else if (safeOverflow > 0f) Color(0xFFFF9100) else accentColor.copy(alpha = 0.85f)
+    val targetBottomColor = if (palette != null) Color(palette.bottomArgb) else if (safeOverflow > 0f) overflowColor else accentColor
+    val targetGlowColor = if (palette != null) Color(palette.accentArgb) else if (safeOverflow > 0f) overflowColor else accentColor
+    val animTopColor by animateColorAsState(targetValue = targetTopColor, animationSpec = tween(180), label = "gestureTopColor")
+    val animBottomColor by animateColorAsState(targetValue = targetBottomColor, animationSpec = tween(180), label = "gestureBottomColor")
+    val animGlowColor by animateColorAsState(targetValue = targetGlowColor, animationSpec = tween(180), label = "gestureGlowColor")
+    val targetBorderTint = animGlowColor.copy(alpha = if (isDragging) 0.78f else 0.40f)
+    val animBorderColor by animateColorAsState(targetValue = targetBorderTint, animationSpec = tween(160), label = "gestureBorderColor")
+
+    val fillVisibleAtBottom = animatedFill > 0.14f || animatedOverflow > 0.08f
+    val fillVisibleAtTop = animatedFill > 0.84f
+    val labelShadow = Shadow(color = Color.Black.copy(alpha = 0.65f), offset = Offset(0f, 1f), blurRadius = 4f)
+    val effectivePercentColor = when {
+        safeOverflow > 0f -> if (palette?.isLightFill == true && fillVisibleAtTop) Color(0xFF1A1206) else Color(0xFFFFD166)
+        fillVisibleAtTop && animTopColor.luminance() > 0.56f -> Color(0xFF111318)
+        else -> Color.White
+    }
+    val effectiveIconTint = when {
+        palette == null -> iconTint
+        fillVisibleAtBottom && animBottomColor.luminance() > 0.56f -> Color(0xFF111318)
+        else -> Color.White
+    }
+    val capsuleShape = RoundedCornerShape(percent = 50)
 
     Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
-            .clip(RoundedCornerShape(24.dp))
-            .background(Color(0xD80E121B), RoundedCornerShape(24.dp))
-            .border(1.dp, CinematicGlassColors.FrostedSpecularBorder, RoundedCornerShape(24.dp))
+            .offset(y = animLiftY)
+            .scale(animScale)
     ) {
-        Column(
-            modifier = Modifier
-                .padding(horizontal = 12.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = percentageText,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = if (overflowFraction > 0f) overflowColor else Color.White,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(min = 44.dp)
-            )
-
+        // Subtle outer glow visible while actively pressed/dragged
+        if (animGlowAlpha > 0.01f) {
             Box(
                 modifier = Modifier
-                    .width(34.dp)
-                    .height(128.dp)
-                    .clip(RoundedCornerShape(17.dp))
-                    .background(Color.White.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                if (animatedFill > 0f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(animatedFill.coerceAtLeast(0.05f))
-                            .clip(RoundedCornerShape(17.dp))
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        accentColor.copy(alpha = 0.80f),
-                                        accentColor
-                                    )
-                                )
+                    .width(animWidth + 12.dp)
+                    .height(animHeight + 12.dp)
+                    .background(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                animGlowColor.copy(alpha = animGlowAlpha),
+                                animGlowColor.copy(alpha = animGlowAlpha * 0.22f),
+                                Color.Transparent
                             )
+                        ),
+                        shape = capsuleShape
                     )
-                }
-                if (animatedOverflow > 0f) {
+            )
+        }
+        Box(
+            modifier = Modifier
+                .width(animWidth)
+                .height(animHeight)
+                .shadow(
+                    elevation = if (isDragging) 10.dp else 3.dp,
+                    shape = capsuleShape,
+                    ambientColor = animGlowColor.copy(alpha = if (isDragging) 0.45f else 0.20f),
+                    spotColor = animGlowColor.copy(alpha = if (isDragging) 0.55f else 0.20f)
+                )
+                .clip(capsuleShape)
+                .background(Color(0xA60E1016), capsuleShape)
+                .border(if (isDragging) 1.4.dp else 1.0.dp, animBorderColor, capsuleShape)
+        ) {
+            // Full-width colorful rising level fill clipped to the capsule
+            if (animatedFill > 0.005f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(animatedFill.coerceIn(0f, 1f))
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    animTopColor.copy(alpha = 0.92f),
+                                    animBottomColor.copy(alpha = 0.96f)
+                                )
+                            )
+                        )
+                ) {
+                    // Crisp subtle meniscus sheen at the top edge of the level fill
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .fillMaxHeight(animatedOverflow.coerceAtLeast(0.05f))
-                            .clip(RoundedCornerShape(17.dp))
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color(0xFFFF9100),
-                                        overflowColor
-                                    )
-                                )
-                            )
+                            .height(1.5.dp)
+                            .align(Alignment.TopCenter)
+                            .background(Color.White.copy(alpha = 0.45f))
                     )
                 }
             }
+            // Subtle inner overflow boost band rising cleanly from bottom when >100%
+            if (animatedOverflow > 0.005f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(animatedOverflow.coerceIn(0f, 1f))
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color(0xFFFFD166).copy(alpha = 0.45f),
+                                    overflowColor.copy(alpha = 0.65f)
+                                )
+                            )
+                        )
+                )
+            }
 
+            // Percentage pinned at top
+            Text(
+                text = percentageText,
+                style = TextStyle(
+                    fontSize = if (isDragging) 13.sp else 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = effectivePercentColor,
+                    shadow = if (effectivePercentColor == Color.White) labelShadow else null
+                ),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = if (isDragging) 16.dp else 14.dp, start = 4.dp, end = 4.dp)
+            )
+
+            // Level-reactive icon pinned at bottom
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(22.dp)
+                tint = effectiveIconTint,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = if (isDragging) 18.dp else 16.dp)
+                    .size(if (isDragging) 24.dp else 20.dp)
             )
         }
     }

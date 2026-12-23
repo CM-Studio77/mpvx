@@ -130,7 +130,7 @@ object MpvConfManager {
     fun readStoredText(context: Context): String {
         val file = configFile(context)
         return runCatching {
-            if (file.isFile) file.readText() else ""
+            if (file.isFile) com.cmstudio.player.Utils.readFileTextBounded(file, 512 * 1024) else ""
         }.getOrDefault("")
     }
 

@@ -319,7 +319,10 @@ object NetworkBrowserClient {
             val remoteDir = parsed.path?.ifBlank { "/" } ?: "/"
 
             ftp.connectTimeout = 10_000
+            ftp.defaultTimeout = 15_000
             ftp.connect(host, port)
+            ftp.soTimeout = 15_000
+            ftp.setDataTimeout(java.time.Duration.ofSeconds(15))
             val user = username.ifBlank { "anonymous" }
             val pass = if (username.isBlank()) "anonymous@" else password
             if (!ftp.login(user, pass)) {
@@ -420,7 +423,7 @@ object NetworkBrowserClient {
                 if (resp.code !in 200..299) {
                     return null
                 }
-                val body = resp.body.string()
+                val body = readBoundedText(resp.body) ?: return null
                 val entries = parseWebDavXml(body, normalizedUrl)
                 NetworkBrowseResult.Success(entries, normalizedUrl)
             }
@@ -446,7 +449,8 @@ object NetworkBrowserClient {
                     return NetworkBrowseResult.Failure("Server returned HTTP ${resp.code} ${resp.message}.")
                 }
                 val contentType = resp.header("Content-Type").orEmpty()
-                val body = resp.body.string()
+                val body = readBoundedText(resp.body)
+                    ?: return NetworkBrowseResult.Failure("Directory listing exceeded 4 MB safety limit.")
                 val baseUri = safeParseUri(if (url.endsWith("/")) url else "$url/")
                     ?: return NetworkBrowseResult.Failure("Invalid server URL.")
                 val entries = parseHtmlLinks(body, baseUri, contentType)
@@ -472,12 +476,31 @@ object NetworkBrowserClient {
                 if (!resp.isSuccessful) {
                     return NetworkBrowseResult.Failure("Playlist fetch failed (HTTP ${resp.code}).")
                 }
-                val lines = resp.body.string().lines()
+                val raw = readBoundedText(resp.body)
+                    ?: return NetworkBrowseResult.Failure("Playlist exceeded 4 MB safety limit.")
+                val lines = raw.lines()
                 val entries = parseM3uLines(url, lines)
                 NetworkBrowseResult.Success(entries, url)
             }
         } catch (e: Exception) {
             NetworkBrowseResult.Failure(e.localizedMessage ?: "Failed to read M3U playlist.")
+        }
+    }
+
+    private fun readBoundedText(body: okhttp3.ResponseBody, maxBytes: Int = 4 * 1024 * 1024): String? {
+        if (body.contentLength() > maxBytes) return null
+        return body.byteStream().use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) return@use null
+                out.write(buf, 0, n)
+            }
+            out.toString(Charsets.UTF_8.name())
         }
     }
 
@@ -680,8 +703,19 @@ object NetworkBrowserClient {
                 if (!resp.isSuccessful) {
                     return@withContext NetworkBrowseResult.Failure("Playlist fetch failed (HTTP ${resp.code}).", isAuthError = resp.code == 401 || resp.code == 403)
                 }
-                val entries = parseM3uLines(cleanUrl, resp.body.string().lines())
-                entries.forEach { entry -> NetworkPlaybackHeaders.registerForUrl(entry.url, hdrs) }
+                val body = resp.body
+                val text = com.cmstudio.player.Utils.readTextBounded(body.byteStream(), 4 * 1024 * 1024)
+                val entries = parseM3uLines(cleanUrl, text.lines())
+                val playlistOrigin = NetworkPlaybackHeaders.extractOriginPrefix(cleanUrl)
+                // Register auth headers strictly for entries matching the playlist's own origin
+                if (playlistOrigin.isNotEmpty()) {
+                    NetworkPlaybackHeaders.registerForUrl(cleanUrl, hdrs)
+                    entries.forEach { entry ->
+                        if (NetworkPlaybackHeaders.extractOriginPrefix(entry.url) == playlistOrigin) {
+                            NetworkPlaybackHeaders.registerForUrl(entry.url, hdrs)
+                        }
+                    }
+                }
                 NetworkBrowseResult.Success(entries, cleanUrl)
             }
         } catch (e: Exception) {
@@ -717,8 +751,8 @@ object NetworkPlaybackHeaders {
     internal fun extractOriginPrefix(rawUrl: String): String {
         return try {
             val parsed = java.net.URI(rawUrl.trim())
-            val scheme = parsed.scheme ?: return ""
-            val host = parsed.host ?: return ""
+            val scheme = parsed.scheme?.lowercase(java.util.Locale.ROOT) ?: return ""
+            val host = parsed.host?.lowercase(java.util.Locale.ROOT) ?: return ""
             val port = if (parsed.port > 0) ":${parsed.port}" else ""
             "$scheme://$host$port"
         } catch (_: Exception) {

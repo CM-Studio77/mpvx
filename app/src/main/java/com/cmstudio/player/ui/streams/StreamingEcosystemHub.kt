@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -157,6 +158,17 @@ fun TorrentMagnetPane(
     var serverTorrents by remember { mutableStateOf<List<TorrServerTorrentInfo>>(emptyList()) }
     var isLoadingTorrents by remember { mutableStateOf(false) }
 
+    val fallbackTorrentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            val uriStr = uri.toString()
+            magnetInput = uriStr
+            AppSettings.setTorrentEngineMode("BUILTIN")
+            onOpenTorrentLink(uriStr)
+        }
+    }
+
     val pickTorrentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -212,16 +224,20 @@ fun TorrentMagnetPane(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Magnet & Torrent Streaming", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = if (engineMode == "BUILTIN") "Instant Torrent Streaming Ready" else "TorrServer Relay",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
                             Text(
                                 text = if (engineMode == "BUILTIN") {
-                                    "On-device streamer (no external server required)"
+                                    "Built-in libtorrent4j engine active — paste any magnet or pick a .torrent file"
                                 } else {
                                     "TorrServer: $torrUrl"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -372,7 +388,17 @@ fun TorrentMagnetPane(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = {
-                                pickTorrentLauncher.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*"))
+                                val opened = runCatching {
+                                    pickTorrentLauncher.launch(arrayOf("application/x-bittorrent", "application/octet-stream", "*/*"))
+                                }.isSuccess
+                                if (!opened) {
+                                    val fallbackOk = runCatching {
+                                        fallbackTorrentLauncher.launch("application/octet-stream")
+                                    }.isSuccess
+                                    if (!fallbackOk) {
+                                        Toast.makeText(context, "No file picker available", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
                             },
                             modifier = Modifier.weight(1f)
                         ) {
@@ -465,7 +491,7 @@ fun TorrentMagnetPane(
                 }
             }
 
-            items(serverTorrents, key = { it.hash }) { tor ->
+            itemsIndexed(serverTorrents, key = { idx, tor -> "${idx}_${tor.hash}" }) { _, tor ->
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -854,7 +880,7 @@ fun TorrentFilesSheet(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 640.dp),
+                            .heightIn(max = 560.dp),
                         contentPadding = PaddingValues(bottom = 24.dp)
                     ) {
                         item {
@@ -1554,24 +1580,31 @@ fun CatalogsIptvPane(
         listOf(
             CatalogEntry(
                 id = "sample_sintel",
-                title = "Sintel (Open Movie 1080p)",
-                url = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4",
+                title = "Sintel (Open Movie HD)",
+                url = "https://archive.org/download/Sintel/sintel-2048-surround_512kb.mp4",
                 category = "Open Cinema",
-                posterUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/Sintel.jpg"
+                posterUrl = "https://durian.blender.org/wp-content/uploads/2010/06/05.8b_comp_000272.jpg"
             ),
             CatalogEntry(
                 id = "sample_tears",
-                title = "Tears of Steel (Sci-Fi Short)",
-                url = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4",
+                title = "Tears of Steel (Sci-Fi 720p)",
+                url = "https://archive.org/download/Tears-of-Steel/tears_of_steel_720p.mp4",
                 category = "Open Cinema",
-                posterUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/TearsOfSteel.jpg"
+                posterUrl = "https://archive.org/services/img/Tears-of-Steel"
             ),
             CatalogEntry(
                 id = "sample_bbb",
-                title = "Big Buck Bunny (Animation)",
-                url = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+                title = "Big Buck Bunny (Animation 720p)",
+                url = "https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4",
                 category = "Open Cinema",
-                posterUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/BigBuckBunny.jpg"
+                posterUrl = "https://peach.blender.org/wp-content/uploads/title_anouncement.jpg"
+            ),
+            CatalogEntry(
+                id = "sample_hls_mux",
+                title = "Adaptive HLS Test Stream",
+                url = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+                category = "HLS Test",
+                posterUrl = "https://archive.org/services/img/BigBuckBunny_124"
             )
         )
     }
@@ -1859,7 +1892,7 @@ fun CatalogsIptvPane(
 }
 
 /**
- * Full-width Hero Carousel Banner + Categorized Shelves (Hollywood, Bollywood, South Cinema, Sci-Fi, Animation)
+ * Full-width Hero Carousel Banner + Categorized Shelves (Latest Releases, Top Rated, Sci-Fi, Animation)
  * with Poster cards, ratings, quality tags, and interactive details modal sheet.
  * Used by both Torrent Showcase Hub and Demo/Connected Jellyfin Showcase.
  */
@@ -1879,9 +1912,9 @@ fun ShowcaseHeroCatalogBrowser(
     var selectedDetailItem by remember { mutableStateOf<ShowcaseMediaItem?>(null) }
 
     val orderedCategories = remember(items) {
-        val preferred = listOf("Hollywood", "Bollywood", "South Cinema", "Sci-Fi & Action", "Animation")
+        val preferred = listOf("Latest Releases", "Top Rated", "Movies", "Series", "Anime", "Sci-Fi & Action", "Animation", "Classic Cinema")
         val found = items.map { it.category }.filter { it.isNotBlank() }.distinct()
-        listOf("All") + preferred.filter { it in found } + found.filterNot { it in preferred }
+        listOf("All") + preferred + found.filterNot { it in preferred }
     }
     val heroItems = remember(items) {
         items.filter { it.featured }.ifEmpty { items.take(3) }
@@ -1889,14 +1922,24 @@ fun ShowcaseHeroCatalogBrowser(
     val activeHero = heroItems.getOrNull(heroIndex.coerceIn(0, (heroItems.size - 1).coerceAtLeast(0)))
 
     val filteredItems = remember(items, selectedCategory, searchQuery) {
-        items.filter { entry ->
-            val catMatch = selectedCategory == "All" || entry.category.equals(selectedCategory, ignoreCase = true)
+        val matched = items.filter { entry ->
+            val catMatch = when (selectedCategory) {
+                "All" -> true
+                "Latest Releases" -> entry.year >= 2023 || entry.category.contains("Latest", ignoreCase = true)
+                "Top Rated" -> entry.rating >= 8.0 || entry.category.contains("Top", ignoreCase = true)
+                else -> entry.category.equals(selectedCategory, ignoreCase = true)
+            }
             val qMatch = searchQuery.isBlank() ||
                 entry.title.contains(searchQuery, ignoreCase = true) ||
                 entry.genres.any { it.contains(searchQuery, ignoreCase = true) } ||
                 entry.category.contains(searchQuery, ignoreCase = true) ||
                 entry.description.contains(searchQuery, ignoreCase = true)
             catMatch && qMatch
+        }
+        when (selectedCategory) {
+            "Latest Releases" -> matched.sortedByDescending { it.year }
+            "Top Rated" -> matched.sortedByDescending { it.rating }
+            else -> matched
         }
     }
 
@@ -1930,22 +1973,55 @@ fun ShowcaseHeroCatalogBrowser(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item(key = "showcase_search_bar") {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Search movies, genres, Hindi, South, 4K...") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                        decorationBox = { innerTextField ->
+                            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Search catalog titles...",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                     if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                        IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
                         }
                     }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
+                }
+            }
         }
 
         if (searchQuery.isBlank() && selectedCategory == "All" && activeHero != null) {
@@ -2147,12 +2223,33 @@ fun ShowcaseHeroCatalogBrowser(
                                                 .fillMaxWidth()
                                                 .aspectRatio(0.74f)
                                                 .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                                                .background(Color(0xFF141822))
+                                                .background(Color(0xFF141822)),
+                                            contentAlignment = Alignment.Center
                                         ) {
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                modifier = Modifier.padding(10.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Movie,
+                                                    contentDescription = null,
+                                                    tint = Color.White.copy(alpha = 0.45f),
+                                                    modifier = Modifier.size(26.dp)
+                                                )
+                                                Text(
+                                                    text = entry.title,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White.copy(alpha = 0.72f),
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                             AsyncImage(
                                                 model = ImageRequest.Builder(context)
                                                     .data(entry.posterUrl.ifBlank { entry.backdropUrl })
-                                                    .crossfade(true)
+                                                    .size(320, 440)
+                                                    .crossfade(false)
                                                     .build(),
                                                 contentDescription = entry.title,
                                                 contentScale = ContentScale.Crop,
@@ -2228,74 +2325,74 @@ fun ShowcaseHeroCatalogBrowser(
                 }
             }
         } else {
-            items(filteredItems, key = { it.id }) { entry ->
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { selectedDetailItem = entry },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+            val rows = filteredItems.chunked(2)
+            items(rows, key = { pair -> pair.joinToString("_") { it.id } }) { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
+                    pair.forEach { entry ->
+                        Column(
                             modifier = Modifier
-                                .size(width = 72.dp, height = 100.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF141822))
+                                .weight(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { selectedDetailItem = entry },
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(entry.posterUrl.ifBlank { entry.backdropUrl })
-                                    .crossfade(true)
-                                    .build(),
-                                contentDescription = entry.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(entry.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                text = listOfNotNull(
-                                    entry.category,
-                                    entry.year.takeIf { it > 0 }?.toString(),
-                                    entry.rating.takeIf { it > 0.0 }?.let { "★ ${String.format(java.util.Locale.US, "%.1f", it)}" },
-                                    entry.quality.takeIf { it.isNotBlank() }
-                                ).joinToString(" • "),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (entry.genres.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(0.68f)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Text(
-                                    text = entry.genres.joinToString(" • "),
+                                    text = entry.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                                val poster = entry.posterUrl.ifBlank { entry.backdropUrl }
+                                if (poster.isNotBlank()) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(poster)
+                                            .size(360, 520)
+                                            .crossfade(false)
+                                            .build(),
+                                        contentDescription = entry.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.padding(horizontal = 2.dp)) {
+                                Text(
+                                    text = entry.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = listOfNotNull(
+                                        entry.category.takeIf { it.isNotBlank() },
+                                        entry.year.takeIf { it > 0 }?.toString()
+                                    ).joinToString(" • "),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (entry.description.isNotBlank()) {
-                                Text(
-                                    text = entry.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
-                        IconButton(onClick = { onPlayItem(entry) }) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = "Stream", tint = MaterialTheme.colorScheme.primary)
-                        }
+                    }
+                    if (pair.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -2307,88 +2404,238 @@ fun ShowcaseHeroCatalogBrowser(
         ModalBottomSheet(
             onDismissRequest = { selectedDetailItem = null },
             sheetState = sheetState,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = null
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(detail.posterUrl.ifBlank { detail.backdropUrl })
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = detail.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(width = 88.dp, height = 124.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                    )
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(detail.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-                        Text(
-                            text = listOfNotNull(
-                                detail.category,
-                                detail.year.takeIf { it > 0 }?.toString(),
-                                detail.rating.takeIf { it > 0.0 }?.let { "★ ${String.format(java.util.Locale.US, "%.1f", it)}" }
-                            ).joinToString(" • "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
+                // Hero Backdrop Banner with corner poster & metadata pills
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(216.dp)
+                        .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                        .background(Color(0xFF141822))
+                ) {
+                    val heroImg = detail.backdropUrl.ifBlank { detail.posterUrl }
+                    if (heroImg.isNotBlank()) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(heroImg)
+                                .crossfade(true)
+                                .build(),
+                            contentDescription = detail.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
                         )
-                        if (detail.quality.isNotBlank()) {
-                            Text(detail.quality, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                        }
-                        if (detail.genres.isNotEmpty()) {
-                            Text(detail.genres.joinToString(" • "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (detail.language.isNotBlank()) {
-                            Text("Audio: ${detail.language}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
                     }
-                }
-                if (detail.description.isNotBlank()) {
-                    Text(detail.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(
-                        onClick = {
-                            selectedDetailItem = null
-                            onPlayItem(detail)
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Stream Now", fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            if (detail.streamUrl.startsWith("http", ignoreCase = true)) {
-                                StreamDownloadManager.enqueueDownload(
-                                    context = context,
-                                    url = detail.streamUrl,
-                                    title = detail.title,
-                                    artworkUrl = detail.posterUrl
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color(0x440B0E14),
+                                        Color(0xAA0B0E14),
+                                        Color(0xEE0B0E14)
+                                    )
                                 )
-                                Toast.makeText(context, "Downloading ${detail.title}", Toast.LENGTH_SHORT).show()
-                            } else {
-                                Toast.makeText(context, "Resolve stream inside Torrent Files sheet first", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        shape = RoundedCornerShape(14.dp)
+                            )
+                    )
+                    if (detail.posterUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(detail.posterUrl)
+                                .crossfade(true)
+                                .build(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 18.dp, end = 18.dp)
+                                .size(width = 76.dp, height = 108.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Download")
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (detail.category.isNotBlank()) {
+                                Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.52f)) {
+                                    Text(
+                                        text = detail.category.uppercase(Locale.US),
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            if (detail.year > 0) {
+                                Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.52f)) {
+                                    Text(
+                                        text = detail.year.toString(),
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            if (detail.durationText.isNotBlank()) {
+                                Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.52f)) {
+                                    Text(
+                                        text = detail.durationText,
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = detail.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(end = 84.dp)
+                        )
+                        Button(
+                            onClick = {
+                                selectedDetailItem = null
+                                onPlayItem(detail)
+                            },
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Play", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+
+                // Clean Source Picker section ("Choose a link" layout)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (detail.description.isNotBlank()) {
+                        Text(
+                            text = detail.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Choose a source", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+                            Text(
+                                text = if (TorrentMagnetParser.isTorrentOrMagnet(detail.streamUrl)) "Built-in P2P torrent source" else "Authorized catalog source",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "Ready",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = buildString {
+                                        append(detail.title)
+                                        if (detail.quality.isNotBlank()) append(" (${detail.quality.substringBefore("•").trim()})")
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = listOfNotNull(
+                                        detail.quality.takeIf { it.isNotBlank() },
+                                        detail.language.takeIf { it.isNotBlank() },
+                                        sourceBadge
+                                    ).joinToString(" • "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(onClick = {
+                                if (detail.streamUrl.startsWith("http", ignoreCase = true)) {
+                                    StreamDownloadManager.enqueueDownload(
+                                        context = context,
+                                        url = detail.streamUrl,
+                                        title = detail.title,
+                                        artworkUrl = detail.posterUrl
+                                    )
+                                    Toast.makeText(context, "Downloading ${detail.title}", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "Resolve stream inside Torrent Files sheet first", Toast.LENGTH_SHORT).show()
+                                }
+                            }) {
+                                Icon(Icons.Rounded.Download, contentDescription = "Download", tint = MaterialTheme.colorScheme.primary)
+                            }
+                            Button(
+                                onClick = {
+                                    selectedDetailItem = null
+                                    onPlayItem(detail)
+                                },
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("Play", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
             }
         }
     }
@@ -2397,7 +2644,7 @@ fun ShowcaseHeroCatalogBrowser(
 /**
  * Dedicated two-stage Torrent Hub tab:
  * 1. Torrent & Stream Setup page (Engine choice, TorrServer/Addon URL, editable Demo loader)
- * 2. Configured Stream Hub with Discover (Hero + Hollywood/Bollywood/South Cinema shelves) & Direct Magnet/Torrent Stream.
+ * 2. Configured Stream Hub with Discover (Hero + Latest Releases & Top Rated shelves) & Direct Magnet/Torrent Stream.
  */
 @Composable
 fun TorrentHubScreen(
@@ -2414,11 +2661,20 @@ fun TorrentHubScreen(
     val feedUrl by AppSettings.torrentCatalogFeedUrl.collectAsState()
     val showcaseJson by AppSettings.torrentShowcaseJson.collectAsState()
 
-    // 0 = Discover (Hero & Categories), 1 = Stream (Magnet / .torrent / TorrServer), 2 = Setup
-    var activeSection by rememberSaveable(setupDone) { mutableStateOf(if (setupDone) 0 else 2) }
+    // 0 = Discover (Hero & Categories), 1 = Stream (Magnet / .torrent / TorrServer), 2 = Optional Settings
+    var activeSection by rememberSaveable { mutableStateOf(0) }
     var torrUrlDraft by remember(torrUrl) { mutableStateOf(torrUrl) }
     var torrAuthDraft by remember(torrAuth) { mutableStateOf(torrAuth) }
     var feedUrlDraft by remember(feedUrl) { mutableStateOf(feedUrl) }
+
+    LaunchedEffect(Unit) {
+        if (!setupDone) {
+            AppSettings.setTorrentSetupCompleted(true)
+        }
+        if (feedUrl.isBlank() && showcaseJson.isBlank()) {
+            AppSettings.loadDefaultDemoShowcase(context)
+        }
+    }
 
     var remoteCatalogItems by remember { mutableStateOf<List<ShowcaseMediaItem>>(emptyList()) }
     var isFetchingFeed by remember { mutableStateOf(false) }
@@ -2452,7 +2708,7 @@ fun TorrentHubScreen(
 
     val showcaseItems = remember(showcaseJson) { ShowcaseCatalogStore.parseJson(showcaseJson) }
     val activeCatalogItems = if (feedUrl.isNotBlank() && remoteCatalogItems.isNotEmpty()) remoteCatalogItems else showcaseItems
-    val sourceBadge = if (feedUrl.isNotBlank() && remoteCatalogItems.isNotEmpty()) "CUSTOM CATALOG" else "DEMO SHOWCASE"
+    val sourceBadge = if (feedUrl.isNotBlank() && remoteCatalogItems.isNotEmpty()) "CUSTOM CATALOG" else "OPEN MOVIES"
 
     Column(
         modifier = modifier
@@ -2474,7 +2730,7 @@ fun TorrentHubScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Torrent & Stream Hub", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
-                        text = if (!setupDone) "Setup required to launch catalog & streamer" else if (engineMode == "BUILTIN") "On-Device BitTorrent Engine • Catalog Ready" else "TorrServer • $torrUrl",
+                        text = if (engineMode == "BUILTIN") "On-Device BitTorrent Engine • Ready by Default" else "TorrServer • $torrUrl",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -2488,7 +2744,7 @@ fun TorrentHubScreen(
                 ) {
                     Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(if (activeSection == 2) "Back" else "Setup")
+                    Text(if (activeSection == 2) "Back" else "Config")
                 }
             }
         }
@@ -2513,7 +2769,7 @@ fun TorrentHubScreen(
             FilterChip(
                 selected = activeSection == 2,
                 onClick = { activeSection = 2 },
-                label = { Text("Setup") }
+                label = { Text("Settings") }
             )
         }
 
@@ -2532,9 +2788,9 @@ fun TorrentHubScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("Torrent & Catalog Setup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("Torrent & Catalog Settings (Pre-Configured)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text(
-                                    "Choose your streaming backend and optionally connect a JSON/Addon catalog feed, or load the editable Demo Showcase.",
+                                    "The Built-in P2P Engine and Demo Showcase are ready by default. Adjust backend mode or connect your own JSON/Addon catalog URL anytime.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -2612,7 +2868,7 @@ fun TorrentHubScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(14.dp)
                                 ) {
-                                    Text("Save Setup & Open Stream Hub", fontWeight = FontWeight.Bold)
+                                    Text("Save Settings & Open Hub", fontWeight = FontWeight.Bold)
                                 }
                             }
                         }

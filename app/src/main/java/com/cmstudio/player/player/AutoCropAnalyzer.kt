@@ -80,8 +80,10 @@ object AutoCropAnalyzer {
             right = minEdge(window.map { it.right }),
             bottom = minEdge(window.map { it.bottom })
         )
-        if (result.left + result.right > MAX_EDGE_FRACTION) return null
-        if (result.top + result.bottom > MAX_EDGE_FRACTION) return null
+        if (result.left > MAX_EDGE_FRACTION || result.right > MAX_EDGE_FRACTION) return null
+        if (result.top > MAX_EDGE_FRACTION || result.bottom > MAX_EDGE_FRACTION) return null
+        if (result.left + result.right > MAX_EDGE_FRACTION * 2f) return null
+        if (result.top + result.bottom > MAX_EDGE_FRACTION * 2f) return null
         return result.takeIf { it.hasCrop }
     }
 

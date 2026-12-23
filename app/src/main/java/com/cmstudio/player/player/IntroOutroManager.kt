@@ -6,6 +6,7 @@ import com.cmstudio.player.ui.player.VideoChapterItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -86,7 +87,9 @@ object IntroOutroManager {
         val clean = rawUrl?.replace(Regex("[\\r\\n]+"), "")?.trim()?.trimEnd('/').orEmpty()
         if (clean.isEmpty()) return SPONSORBLOCK_API_BASE
         val lower = clean.lowercase(Locale.ROOT)
-        return if (lower.startsWith("https://") || lower.startsWith("http://")) clean else SPONSORBLOCK_API_BASE
+        if (!lower.startsWith("https://") && !lower.startsWith("http://")) return SPONSORBLOCK_API_BASE
+        val parsed = runCatching { "$clean/skipSegments".toHttpUrlOrNull() }.getOrNull()
+        return if (parsed != null) clean else SPONSORBLOCK_API_BASE
     }
 
     internal fun bindCachePrefs(prefs: SharedPreferences?) {
@@ -468,7 +471,9 @@ object IntroOutroManager {
         }
         val categoriesJson = JSONArray(cats.toList()).toString()
         val trimmedBase = sanitizeSponsorBlockBaseUrl(baseUrl)
-        val url = "$trimmedBase/skipSegments".toHttpUrl().newBuilder()
+        val parsedBase = runCatching { "$trimmedBase/skipSegments".toHttpUrlOrNull() }.getOrNull()
+            ?: return@withContext emptyList()
+        val url = parsedBase.newBuilder()
             .addQueryParameter("videoID", cleanId)
             .addQueryParameter("categories", categoriesJson)
             .build()
@@ -489,7 +494,7 @@ object IntroOutroManager {
                             ?: emptyList()
                     } else emptyList()
                 }
-                val body = resp.body.string()
+                val body = readBoundedBody(resp.body)
                 val parsed = if (body.isBlank()) emptyList() else parseSponsorBlockJson(body)
                 if (useCache) {
                     putCachedSponsorBlockSegments(cleanId, cats, parsed, nowMs = nowMs)
@@ -517,7 +522,7 @@ object IntroOutroManager {
             if (segArr.length() < 2) continue
             val startSec = segArr.optDouble(0, -1.0)
             val endSec = segArr.optDouble(1, -1.0)
-            if (startSec < 0.0 || endSec <= startSec) continue
+            if (!startSec.isFinite() || !endSec.isFinite() || startSec < 0.0 || endSec <= startSec) continue
             val category = obj.optString("category", "sponsor").trim().lowercase(Locale.ROOT)
             val kind = when (category) {
                 "selfpromo" -> IntroSegmentKind.SELF_PROMO
@@ -538,6 +543,25 @@ object IntroOutroManager {
         return out
     }
 
+    private const val MAX_JSON_BYTES = 2 * 1024 * 1024
+
+    private fun readBoundedBody(body: okhttp3.ResponseBody, maxBytes: Int = MAX_JSON_BYTES): String {
+        if (body.contentLength() > maxBytes) return ""
+        return body.byteStream().use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) return@use ""
+                out.write(buf, 0, n)
+            }
+            out.toString(Charsets.UTF_8.name())
+        }
+    }
+
     private fun queryIntroDbApp(imdbId: String, season: Int?, episode: Int?): List<IntroOutroSegment> {
         val url = "https://api.introdb.app/segments".toHttpUrl().newBuilder()
             .addQueryParameter("imdb_id", imdbId)
@@ -550,7 +574,7 @@ object IntroOutroManager {
         val req = Request.Builder().url(url).header("User-Agent", userAgent).get().build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return emptyList()
-            val body = resp.body.string()
+            val body = readBoundedBody(resp.body)
             if (body.isBlank()) return emptyList()
             return parseIntroJsonSegments(body, "IntroDB")
         }
@@ -570,7 +594,7 @@ object IntroOutroManager {
         val req = Request.Builder().url(urlBuilder.build()).header("User-Agent", userAgent).get().build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return emptyList()
-            val body = resp.body.string()
+            val body = readBoundedBody(resp.body)
             if (body.isBlank()) return emptyList()
             return parseIntroJsonSegments(body, "TheIntroDB")
         }
@@ -586,12 +610,15 @@ object IntroOutroManager {
         return runCatching {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
-                val obj = JSONObject(resp.body.string())
+                val raw = readBoundedBody(resp.body)
+                if (raw.isBlank()) return@use null
+                val obj = JSONObject(raw)
                 val arr = obj.optJSONArray("results") ?: return@use null
                 if (arr.length() == 0) return@use null
                 val first = arr.getJSONObject(0)
-                val matchedTitle = first.optString("title").lowercase(Locale.ROOT)
-                val qNorm = title.lowercase(Locale.ROOT)
+                val matchedTitle = first.optString("title").ifBlank { first.optString("name") }.trim().lowercase(Locale.ROOT)
+                val qNorm = title.trim().lowercase(Locale.ROOT)
+                if (matchedTitle.isEmpty() || qNorm.isEmpty()) return@use null
                 if (!matchedTitle.contains(qNorm) && !qNorm.contains(matchedTitle)) return@use null
                 first.optInt("id", -1).takeIf { it > 0 }?.toString()
             }
@@ -608,7 +635,9 @@ object IntroOutroManager {
             .build()
         val malId = client.newCall(jikanReq).execute().use { resp ->
             if (!resp.isSuccessful) return emptyList()
-            val data = JSONObject(resp.body.string()).optJSONArray("data") ?: return emptyList()
+            val raw = readBoundedBody(resp.body)
+            if (raw.isBlank()) return emptyList()
+            val data = JSONObject(raw).optJSONArray("data") ?: return emptyList()
             if (data.length() == 0) return emptyList()
             data.getJSONObject(0).optInt("mal_id", -1).takeIf { it > 0 } ?: return emptyList()
         }
@@ -620,16 +649,20 @@ object IntroOutroManager {
             .build()
         return client.newCall(skipReq).execute().use { resp ->
             if (!resp.isSuccessful) return emptyList()
-            val root = JSONObject(resp.body.string())
+            val raw = readBoundedBody(resp.body)
+            if (raw.isBlank()) return emptyList()
+            val root = JSONObject(raw)
             if (!root.optBoolean("found", false)) return emptyList()
             val results = root.optJSONArray("results") ?: return emptyList()
             val out = mutableListOf<IntroOutroSegment>()
             for (i in 0 until results.length()) {
                 val item = results.optJSONObject(i) ?: continue
                 val interval = item.optJSONObject("interval") ?: continue
-                val startMs = (interval.optDouble("startTime", -1.0) * 1000.0).toLong()
-                val endMs = (interval.optDouble("endTime", -1.0) * 1000.0).toLong()
-                if (startMs < 0L || endMs <= startMs) continue
+                val startSec = interval.optDouble("startTime", -1.0)
+                val endSec = interval.optDouble("endTime", -1.0)
+                if (!startSec.isFinite() || !endSec.isFinite() || startSec < 0.0 || endSec <= startSec) continue
+                val startMs = (startSec * 1000.0).toLong()
+                val endMs = (endSec * 1000.0).toLong()
                 val skipType = item.optString("skipType").lowercase(Locale.ROOT)
                 val kind = when {
                     skipType.contains("ed") -> IntroSegmentKind.OUTRO
@@ -669,7 +702,7 @@ object IntroOutroManager {
             val obj = arr.optJSONObject(i) ?: continue
             val startSec = obj.optDouble("start_sec", obj.optDouble("start", -1.0))
             val endSec = obj.optDouble("end_sec", obj.optDouble("end", -1.0))
-            if (startSec < 0.0 || endSec <= startSec) continue
+            if (!startSec.isFinite() || !endSec.isFinite() || startSec < 0.0 || endSec <= startSec) continue
             val typeStr = obj.optString("segment_type", obj.optString("type", "intro")).lowercase(Locale.ROOT)
             val kind = when {
                 "outro" in typeStr || "end" in typeStr || "credit" in typeStr -> IntroSegmentKind.OUTRO

@@ -39,37 +39,56 @@ class StreamDownloadService : Service() {
         when (intent?.action) {
             ACTION_CANCEL_ACTIVE -> {
                 StreamDownloadManager.cancelActive(this)
+                stopForegroundCompat()
+                stopSelfResult(startId)
                 return START_NOT_STICKY
             }
         }
         val initial = buildProgressNotification(null)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                initial,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, initial)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    initial,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, initial)
+            }
+        } catch (t: Throwable) {
+            android.util.Log.w("StreamDownloadService", "startForeground failed: ${t.message}")
+            stopSelfResult(startId)
+            return START_NOT_STICKY
         }
 
         if (drainJob?.isActive != true) {
             drainJob = scope.launch {
                 try {
-                    StreamDownloadManager.drainQueue(applicationContext) { snapshot ->
-                        val now = System.currentTimeMillis()
-                        if (snapshot != null && (now - lastNotificationMs >= 450L || snapshot.isTerminal)) {
-                            lastNotificationMs = now
-                            updateNotification(snapshot)
+                    // Drain continuously while foreground is active so Android 12+ never needs a background restart
+                    while (true) {
+                        StreamDownloadManager.drainQueue(applicationContext) { snapshot ->
+                            val now = System.currentTimeMillis()
+                            if (snapshot != null && (now - lastNotificationMs >= 450L || snapshot.isTerminal)) {
+                                lastNotificationMs = now
+                                updateNotification(snapshot)
+                            }
                         }
+                        if (!StreamDownloadManager.hasPendingDownloads()) break
                     }
                 } finally {
                     stopForegroundCompat()
-                    stopSelf()
+                    stopSelfResult(startId)
                 }
             }
         }
         return START_NOT_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        // Required on Android 15/16 (targetSdk 35+) for dataSync 6h runtime quota
+        StreamDownloadManager.pauseActive(this)
+        stopForegroundCompat()
+        stopSelfResult(startId)
     }
 
     private fun updateNotification(snapshot: StreamDownloadItem) {
@@ -92,12 +111,21 @@ class StreamDownloadService : Service() {
             ).joinToString(" • ").ifBlank { "Downloading..." }
         }
 
-        val cancelIntent = PendingIntent.getService(
-            this,
-            101,
-            Intent(this, StreamDownloadService::class.java).setAction(ACTION_CANCEL_ACTIVE),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val cancelIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PendingIntent.getForegroundService(
+                this,
+                101,
+                Intent(this, StreamDownloadService::class.java).setAction(ACTION_CANCEL_ACTIVE),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        } else {
+            PendingIntent.getService(
+                this,
+                101,
+                Intent(this, StreamDownloadService::class.java).setAction(ACTION_CANCEL_ACTIVE),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
         val contentIntent = PendingIntent.getActivity(
             this,
             102,
@@ -159,10 +187,14 @@ class StreamDownloadService : Service() {
         fun start(context: Context) {
             val appCtx = context.applicationContext
             val intent = Intent(appCtx, StreamDownloadService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                appCtx.startForegroundService(intent)
-            } else {
-                appCtx.startService(intent)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    appCtx.startForegroundService(intent)
+                } else {
+                    appCtx.startService(intent)
+                }
+            } catch (t: Throwable) {
+                android.util.Log.w("StreamDownloadService", "Unable to start download service: ${t.message}")
             }
         }
     }

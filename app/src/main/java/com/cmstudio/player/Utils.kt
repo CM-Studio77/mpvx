@@ -834,7 +834,18 @@ object Utils {
 
     @JvmStatic
     fun showFocused(dialog: android.app.AlertDialog, button: Int) {
-        dialog.show()
+        val ctx = dialog.context
+        val activity = when (ctx) {
+            is android.app.Activity -> ctx
+            is android.content.ContextWrapper -> ctx.baseContext as? android.app.Activity
+            else -> null
+        }
+        if (activity != null && (activity.isFinishing || activity.isDestroyed)) return
+        try {
+            dialog.show()
+        } catch (_: android.view.WindowManager.BadTokenException) {
+            return
+        }
         val target = dialog.getButton(button) ?: return
         target.requestFocus()
         val window = dialog.window ?: return

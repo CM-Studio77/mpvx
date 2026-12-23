@@ -30,4 +30,5 @@ Full licence texts live in [`licenses/`](licenses/) and are packaged inside the 
 | **OkHttp** | Apache-2.0 |
 | **SMBJ & Apache Commons Net** (SMB / FTP / WebDAV) | Apache-2.0 |
 | **JSch & NanoHTTPD** (SFTP & local streaming bridge) | BSD-3-Clause |
+| **libtorrent4j** (`org.libtorrent4j:libtorrent4j:2.1.0-38` & native Android ABIs) | MIT (`libtorrent4j` wrapper) / BSD-3-Clause (`libtorrent`) |
 | **ZXing Core & chardet4j** | Apache-2.0 |

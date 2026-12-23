@@ -21,6 +21,8 @@ import com.cmstudio.player.PlaybackHistoryBridge
 import com.cmstudio.player.service.MediaPlaybackService
 import com.cmstudio.player.ui.AppSettings
 import com.cmstudio.player.ui.player.EqualizerPresetsCatalog
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -48,8 +50,14 @@ object AudioPlayerManager {
     private var positionPollJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var standbyReleaseJob: Job? = null
+    private val audioFxLock = Any()
+    private val audioFxGeneration = AtomicInteger(0)
+    private val audioFxExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "mpvx-audio-fx").apply { isDaemon = true }
+    }
     private var equalizer: Equalizer? = null
     private var loudnessNormEnhancer: LoudnessEnhancer? = null
+    @Volatile
     private var activeSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var boundAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
 
@@ -201,39 +209,43 @@ object AudioPlayerManager {
         if (positionPollJob?.isActive == true) return
         positionPollJob = scope.launch {
             while (isActive) {
-                val player = exoPlayer
-                if (player != null) {
-                    val pos = player.currentPosition.coerceAtLeast(0L)
-                    val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
-                        ?: _durationMs.value
-                    _currentPositionMs.value = pos
-                    _durationMs.value = dur
-                    val progress = if (dur > 0L) (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
-                    AppSettings.setMiniPlayerProgress(progress)
+                val player = exoPlayer ?: break
+                val pos = player.currentPosition.coerceAtLeast(0L)
+                val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+                    ?: _durationMs.value
+                _currentPositionMs.value = pos
+                _durationMs.value = dur
+                val progress = if (dur > 0L) (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
+                AppSettings.setMiniPlayerProgress(progress)
 
-                    // Smooth audio crossfade transition (when sleep timer is not actively fading)
-                    val fadeSec = AppSettings.audioCrossfadeSec.value.coerceIn(0, 8)
-                    if (_sleepTimerRemainingMs.value == 0L) {
-                        if (fadeSec > 0 && player.isPlaying && dur > fadeSec * 2000L) {
-                            val fadeMs = fadeSec * 1000L
-                            val remaining = dur - pos
-                            val canAdvance = player.hasNextMediaItem() || _isRepeat.value
-                            val targetVol = when {
-                                remaining in 1L..fadeMs && canAdvance ->
-                                    (remaining.toFloat() / fadeMs.toFloat()).coerceIn(0.05f, 1.0f)
-                                pos in 0L..fadeMs && player.currentMediaItemIndex > 0 ->
-                                    (pos.toFloat() / fadeMs.toFloat()).coerceIn(0.15f, 1.0f)
-                                else -> 1.0f
-                            }
-                            if (kotlin.math.abs(player.volume - targetVol) > 0.02f) {
-                                player.volume = targetVol
-                            }
-                        } else if (player.volume < 0.99f) {
-                            player.volume = 1.0f
-                        }
+                if (!player.isPlaying) {
+                    if (_sleepTimerRemainingMs.value == 0L && player.volume < 0.99f) {
+                        player.volume = 1.0f
                     }
-                } else {
+                    // Stop 5 Hz polling loop while paused/ended/idle to save battery & avoid needless recompositions
                     break
+                }
+
+                // Smooth audio crossfade transition (when sleep timer is not actively fading)
+                val fadeSec = AppSettings.audioCrossfadeSec.value.coerceIn(0, 8)
+                if (_sleepTimerRemainingMs.value == 0L) {
+                    if (fadeSec > 0 && dur > fadeSec * 2000L) {
+                        val fadeMs = fadeSec * 1000L
+                        val remaining = dur - pos
+                        val canAdvance = player.hasNextMediaItem() || _isRepeat.value
+                        val targetVol = when {
+                            remaining in 1L..fadeMs && canAdvance ->
+                                (remaining.toFloat() / fadeMs.toFloat()).coerceIn(0.05f, 1.0f)
+                            pos in 0L..fadeMs && player.currentMediaItemIndex > 0 ->
+                                (pos.toFloat() / fadeMs.toFloat()).coerceIn(0.15f, 1.0f)
+                            else -> 1.0f
+                        }
+                        if (kotlin.math.abs(player.volume - targetVol) > 0.02f) {
+                            player.volume = targetVol
+                        }
+                    } else if (player.volume < 0.99f) {
+                        player.volume = 1.0f
+                    }
                 }
                 delay(200L)
             }
@@ -292,42 +304,49 @@ object AudioPlayerManager {
         val sid = activeSessionId.takeIf { it != C.AUDIO_SESSION_ID_UNSET && it != 0 }
             ?: exoPlayer?.audioSessionId?.takeIf { it != C.AUDIO_SESSION_ID_UNSET && it != 0 }
             ?: return
-        if (boundAudioSessionId != sid) {
-            runCatching { equalizer?.release() }
-            runCatching { loudnessNormEnhancer?.release() }
-            equalizer = null
-            loudnessNormEnhancer = null
-            boundAudioSessionId = sid
-        }
-        val bandsDb = EqualizerPresetsCatalog.bandsForPreset(
+        val targetBands = EqualizerPresetsCatalog.bandsForPreset(
             AppSettings.eqPreset.value,
             AppSettings.eqCustomBandsDb.value
         )
-        try {
-            val eq = equalizer ?: Equalizer(0, sid).also { equalizer = it }
-            eq.enabled = true
-            val bands = eq.numberOfBands.toInt()
-            val minLv = eq.bandLevelRange[0]
-            val maxLv = eq.bandLevelRange[1]
-            for (b in 0 until bands) {
-                val targetDb = bandsDb.getOrElse((b * 5) / bands.coerceAtLeast(1)) { 0f }
-                val ratio = (targetDb / 12f).coerceIn(-1f, 1f)
-                val level: Short = if (ratio >= 0f) (ratio * maxLv).roundToInt().toShort()
-                else (-ratio * minLv).roundToInt().toShort()
-                eq.setBandLevel(b.toShort(), level.coerceIn(minLv, maxLv))
+        val normEnabled = AppSettings.volumeNormalization.value
+        val gen = audioFxGeneration.incrementAndGet()
+        // Apply hardware audio effect IPC on a single FIFO daemon thread (no main-thread ExoPlayer access or lock contention)
+        audioFxExecutor.execute {
+            synchronized(audioFxLock) {
+                if (audioFxGeneration.get() != gen || activeSessionId != sid) return@synchronized
+                if (boundAudioSessionId != sid) {
+                    runCatching { equalizer?.release() }
+                    runCatching { loudnessNormEnhancer?.release() }
+                    equalizer = null
+                    loudnessNormEnhancer = null
+                    boundAudioSessionId = sid
+                }
+                try {
+                    val eq = equalizer ?: Equalizer(0, sid).also { equalizer = it }
+                    eq.enabled = true
+                    val bands = eq.numberOfBands.toInt()
+                    val minLv = eq.bandLevelRange[0]
+                    val maxLv = eq.bandLevelRange[1]
+                    for (b in 0 until bands) {
+                        val targetDb = targetBands.getOrElse((b * 5) / bands.coerceAtLeast(1)) { 0f }
+                        val ratio = (targetDb / 12f).coerceIn(-1f, 1f)
+                        val level: Short = if (ratio >= 0f) (ratio * maxLv).roundToInt().toShort()
+                        else (-ratio * minLv).roundToInt().toShort()
+                        eq.setBandLevel(b.toShort(), level.coerceIn(minLv, maxLv))
+                    }
+                } catch (_: Throwable) {
+                }
+                try {
+                    if (normEnabled) {
+                        val enh = loudnessNormEnhancer ?: LoudnessEnhancer(sid).also { loudnessNormEnhancer = it }
+                        enh.setTargetGain(350) // +3.5 dB gentle leveling for quiet tracks
+                        enh.enabled = true
+                    } else {
+                        loudnessNormEnhancer?.enabled = false
+                    }
+                } catch (_: Throwable) {
+                }
             }
-        } catch (_: Throwable) {
-        }
-        try {
-            val normEnabled = AppSettings.volumeNormalization.value
-            if (normEnabled) {
-                val enh = loudnessNormEnhancer ?: LoudnessEnhancer(sid).also { loudnessNormEnhancer = it }
-                enh.setTargetGain(350) // +3.5 dB gentle leveling for quiet tracks
-                enh.enabled = true
-            } else {
-                loudnessNormEnhancer?.enabled = false
-            }
-        } catch (_: Throwable) {
         }
     }
 
@@ -352,20 +371,22 @@ object AudioPlayerManager {
     fun setSleepTimerMinutes(minutes: Int) {
         sleepTimerJob?.cancel()
         val totalMs = (minutes * 60_000L).coerceAtLeast(60_000L)
+        val deadlineElapsedMs = android.os.SystemClock.elapsedRealtime() + totalMs
         _sleepTimerRemainingMs.value = totalMs
         exoPlayer?.volume = 1.0f
         sleepTimerJob = scope.launch {
-            while (_sleepTimerRemainingMs.value > 0L && isActive) {
-                delay(1000L)
-                val next = (_sleepTimerRemainingMs.value - 1000L).coerceAtLeast(0L)
-                _sleepTimerRemainingMs.value = next
-                if (next in 1L..5000L) {
-                    exoPlayer?.volume = (next.toFloat() / 5000f).coerceIn(0.05f, 1f)
+            while (isActive) {
+                val remaining = (deadlineElapsedMs - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                _sleepTimerRemainingMs.value = remaining
+                if (remaining in 1L..5000L) {
+                    exoPlayer?.volume = (remaining.toFloat() / 5000f).coerceIn(0.05f, 1f)
                 }
-                if (next == 0L) {
+                if (remaining == 0L) {
                     exoPlayer?.pause()
                     exoPlayer?.volume = 1.0f
+                    break
                 }
+                delay(minOf(1000L, remaining))
             }
         }
     }
@@ -522,12 +543,18 @@ object AudioPlayerManager {
         standbyReleaseJob?.cancel()
         standbyReleaseJob = null
         _sleepTimerRemainingMs.value = 0L
-        try { equalizer?.release() } catch (_: Throwable) {}
-        equalizer = null
-        try { loudnessNormEnhancer?.release() } catch (_: Throwable) {}
-        loudnessNormEnhancer = null
+        val fxGen = audioFxGeneration.incrementAndGet()
         activeSessionId = C.AUDIO_SESSION_ID_UNSET
-        boundAudioSessionId = C.AUDIO_SESSION_ID_UNSET
+        audioFxExecutor.execute {
+            synchronized(audioFxLock) {
+                if (audioFxGeneration.get() != fxGen) return@synchronized
+                try { equalizer?.release() } catch (_: Throwable) {}
+                equalizer = null
+                try { loudnessNormEnhancer?.release() } catch (_: Throwable) {}
+                loudnessNormEnhancer = null
+                boundAudioSessionId = C.AUDIO_SESSION_ID_UNSET
+            }
+        }
         _audioSessionId.value = C.AUDIO_SESSION_ID_UNSET
         positionPollJob?.cancel()
         positionPollJob = null

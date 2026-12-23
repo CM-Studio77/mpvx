@@ -363,11 +363,11 @@ class PlayStoreFeedbackFixesTest {
         // Torrent Hub & editable Showcase catalog JSON parsing
         assertTrue("TORRENT" in AppSettings.OPTIONAL_SERVER_TABS)
         val parsed = com.cmstudio.player.ui.servers.ShowcaseCatalogStore.parseJson(
-            """[{"id":"a1","title":"Movie A","category":"Hollywood","year":2024,"rating":8.5,"quality":"4K HDR10","streamUrl":"https://example.com/a.mp4","featured":true},{"id":"b1","title":"Movie B","category":"Bollywood","year":2023,"rating":8.1,"streamUrl":"https://example.com/b.mp4"}]"""
+            """[{"id":"a1","title":"Movie A","category":"Latest Releases","year":2024,"rating":8.5,"quality":"4K HDR10","streamUrl":"https://example.com/a.mp4","featured":true},{"id":"b1","title":"Movie B","category":"Top Rated","year":2023,"rating":8.1,"streamUrl":"https://example.com/b.mp4"}]"""
         )
         assertEquals(2, parsed.size)
-        assertEquals("Hollywood", parsed[0].category)
-        assertEquals("Bollywood", parsed[1].category)
+        assertEquals("Latest Releases", parsed[0].category)
+        assertEquals("Top Rated", parsed[1].category)
         assertTrue(parsed[0].featured)
 
         AppSettings.setTorrentShowcaseJson("[]")
@@ -475,7 +475,7 @@ class PlayStoreFeedbackFixesTest {
     @Test
     fun homeNavDefaultsStickyHeaderAndSingleDoubleTapHud_matchSpec() {
         VerificationTestSupport.resetAppStateForTest()
-        assertEquals(listOf("HOME", "RECENTS", "PLAYLISTS", "NETWORK"), NavTabRegistry.defaultEnabledIds)
+        assertEquals(listOf("HOME", "MUSIC", "RECENTS", "PLAYLISTS", "STREAMS", "NETWORK"), NavTabRegistry.defaultEnabledIds)
         assertFalse("LIBRARY" in NavTabRegistry.allIds)
         assertTrue(NavTabRegistry.allIds.indexOf("MUSIC") < NavTabRegistry.allIds.indexOf("RECENTS"))
         assertTrue(NavTabRegistry.allIds.indexOf("RECENTS") < NavTabRegistry.allIds.indexOf("PLAYLISTS"))

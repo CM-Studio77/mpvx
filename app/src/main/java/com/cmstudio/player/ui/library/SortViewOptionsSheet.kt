@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.cmstudio.player.library.MediaQualityFilterType
+import com.cmstudio.player.library.SmartCollectionsAndStats
 import com.cmstudio.player.ui.AppSettings
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -134,7 +135,9 @@ fun SortViewOptionsSheet(
     var draftDualPaneTablet by remember(currentDualPaneTablet) { mutableStateOf(currentDualPaneTablet) }
     var draftManualGridColumns by remember(currentManualGridColumns) { mutableStateOf(currentManualGridColumns) }
     var draftSeparateFolderVideo by remember(currentSeparateFolderVideo) { mutableStateOf(currentSeparateFolderVideo) }
-    var draftQualityFilter by remember(currentQualityFilter) { mutableStateOf(currentQualityFilter) }
+    var draftQualityFilters by remember(currentQualityFilter) {
+        mutableStateOf(SmartCollectionsAndStats.parseQualityFilters(currentQualityFilter))
+    }
     var draftOnlyShowFolders by remember(currentOnlyShowFolders) { mutableStateOf(currentOnlyShowFolders) }
     var draftHomeCompactGrid by remember(currentHomeCompactGrid) { mutableStateOf(currentHomeCompactGrid) }
     var draftGridCols by remember(currentGridCols) { mutableStateOf(currentGridCols) }
@@ -402,6 +405,31 @@ fun SortViewOptionsSheet(
                 )
             }
 
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Show Folder Thumbnails",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (draftFolderThumbs) "Thumbnail preview on folders" else "Clean folder icon (videos inside keep thumbnails)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = draftFolderThumbs,
+                    onCheckedChange = { draftFolderThumbs = it }
+                )
+            }
+
             Spacer(modifier = Modifier.height(14.dp))
 
             // Section 3: Layout & Grid Columns
@@ -512,13 +540,24 @@ fun SortViewOptionsSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Media Quality Filter
-            Text(
-                text = "Media Quality Filter",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            // Media Quality Filter (Multi-select)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Media Quality Filter",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = if (draftQualityFilters.isEmpty()) "Multi-select" else "${draftQualityFilters.size} selected",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (draftQualityFilters.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+                )
+            }
             Spacer(modifier = Modifier.height(8.dp))
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -526,9 +565,16 @@ fun SortViewOptionsSheet(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 MediaQualityFilterType.entries.forEach { qFilter ->
+                    val isChipSelected = if (qFilter == MediaQualityFilterType.ALL) {
+                        draftQualityFilters.isEmpty()
+                    } else {
+                        qFilter in draftQualityFilters
+                    }
                     FilterChip(
-                        selected = draftQualityFilter == qFilter.id,
-                        onClick = { draftQualityFilter = qFilter.id },
+                        selected = isChipSelected,
+                        onClick = {
+                            draftQualityFilters = SmartCollectionsAndStats.toggleQualityFilter(draftQualityFilters, qFilter)
+                        },
                         label = { Text(qFilter.label, style = MaterialTheme.typography.labelSmall) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -658,11 +704,6 @@ fun SortViewOptionsSheet(
                             onCheckedChange = { draftTotalDuration = it }
                         )
                         FieldCheckRow(
-                            label = "Show Folder Thumbnails",
-                            checked = draftFolderThumbs,
-                            onCheckedChange = { draftFolderThumbs = it }
-                        )
-                        FieldCheckRow(
                             label = "Center Grid Titles",
                             checked = draftCenterGridTitles,
                             onCheckedChange = { draftCenterGridTitles = it }
@@ -700,19 +741,19 @@ fun SortViewOptionsSheet(
                         draftShowFolderPath = true
                         draftShowDate = false
                         draftShowResolutionBadge = true
-                        draftExtension = true
+                        draftExtension = false
                         draftDuration = true
                         draftProgressBar = true
                         draftUnlimitedLines = false
-                        draftCenterGridTitles = false
+                        draftCenterGridTitles = true
                         draftTotalVideos = true
-                        draftTotalDuration = true
-                        draftFolderThumbs = true
+                        draftTotalDuration = false
+                        draftFolderThumbs = false
                         draftNewBadge = true
                         draftDualPaneTablet = true
                         draftManualGridColumns = false
                         draftSeparateFolderVideo = false
-                        draftQualityFilter = MediaQualityFilterType.ALL.id
+                        draftQualityFilters = emptySet()
                         draftOnlyShowFolders = false
                         draftHomeCompactGrid = false
                         draftGridCols = if (isLandscape) 4 else 2
@@ -746,7 +787,7 @@ fun SortViewOptionsSheet(
                         AppSettings.setDualPaneTablet(draftDualPaneTablet)
                         AppSettings.setManualGridColumnsEnabled(draftManualGridColumns)
                         AppSettings.setSeparateFolderVideoLayout(draftSeparateFolderVideo)
-                        AppSettings.setMediaQualityFilter(draftQualityFilter)
+                        AppSettings.setMediaQualityFilter(SmartCollectionsAndStats.serializeQualityFilters(draftQualityFilters))
                         AppSettings.setOnlyShowFoldersInHome(draftOnlyShowFolders)
                         AppSettings.setHomeCompactGrid(draftHomeCompactGrid)
                         if (draftLayoutMode == "GRID") {

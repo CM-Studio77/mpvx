@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -323,7 +324,7 @@ fun MediaServerTabContent(
                                         Icon(Icons.Rounded.Verified, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                     }
                                     Text(
-                                        "Hero Banner • Hollywood, Bollywood & South categories • Tap to browse",
+                                        "Hero Banner • Latest Releases & Top Rated categories • Tap to browse",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -731,19 +732,19 @@ private fun JellyfinBrowserPane(
                 val jfCategories = remember(items) {
                     buildList {
                         add("All")
+                        if (items.any { it.year >= 2023 }) add("Latest Releases")
+                        if (items.any { (it.rating ?: 0.0) >= 8.0 }) add("Top Rated")
                         if (items.any { !it.isFolder && it.type.equals("Movie", true) }) add("Movies")
                         if (items.any { it.type in listOf("Series", "Episode", "Season") }) add("Series")
-                        if (items.any { it.name.contains("Hindi", true) || it.name.contains("Bollywood", true) || it.genres.any { g -> g.contains("Bollywood", true) } }) add("Bollywood")
-                        if (items.any { it.name.contains("Tamil", true) || it.name.contains("Telugu", true) || it.name.contains("South", true) }) add("South Cinema")
                         if (items.any { it.isFolder }) add("Folders")
                     }
                 }
                 val visibleItems = remember(items, selectedCat) {
                     when (selectedCat) {
+                        "Latest Releases" -> items.filter { !it.isFolder }.sortedByDescending { it.year }
+                        "Top Rated" -> items.filter { !it.isFolder }.sortedByDescending { it.rating ?: 0.0 }
                         "Movies" -> items.filter { !it.isFolder && it.type.equals("Movie", true) }
                         "Series" -> items.filter { it.type in listOf("Series", "Episode", "Season") }
-                        "Bollywood" -> items.filter { it.name.contains("Hindi", true) || it.name.contains("Bollywood", true) || it.genres.any { g -> g.contains("Bollywood", true) } }
-                        "South Cinema" -> items.filter { it.name.contains("Tamil", true) || it.name.contains("Telugu", true) || it.name.contains("South", true) }
                         "Folders" -> items.filter { it.isFolder }
                         else -> items
                     }
@@ -1006,7 +1007,7 @@ private fun NavidromeBrowserPane(
                 }
             }
             tab == "ARTISTS" -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 100.dp)) {
-                items(artists, key = { it.id }) { a ->
+                itemsIndexed(artists, key = { idx, a -> "${idx}_${a.id}" }) { _, a ->
                     Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.extendedColors.cardBackground), modifier = Modifier.fillMaxWidth()) {
                         Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -1020,7 +1021,7 @@ private fun NavidromeBrowserPane(
                 }
             }
             tab == "PLAYLISTS" -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 100.dp)) {
-                items(playlists, key = { it.id }) { p ->
+                itemsIndexed(playlists, key = { idx, p -> "${idx}_${p.id}" }) { _, p ->
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable {
                             scope.launch {
@@ -1048,7 +1049,7 @@ private fun NavidromeBrowserPane(
                 }
             }
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 100.dp)) {
-                items(albums, key = { it.id }) { al ->
+                itemsIndexed(albums, key = { idx, al -> "${idx}_${al.id}" }) { _, al ->
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable {
                             scope.launch {
@@ -1320,7 +1321,7 @@ private fun AudiobookshelfBrowserPane(
                 }
             }
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 100.dp)) {
-                items(books, key = { it.id }) { book ->
+                itemsIndexed(books, key = { idx, book -> "${idx}_${book.id}" }) { _, book ->
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable {
                             scope.launch {

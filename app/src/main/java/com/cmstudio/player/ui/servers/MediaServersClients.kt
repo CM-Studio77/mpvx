@@ -120,7 +120,28 @@ object MediaServerUrlUtils {
 
     fun md5Hex(input: String): String {
         val digest = MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
+        return digest.joinToString("") { "%02x".format(Locale.ROOT, it) }
+    }
+
+    internal fun readBoundedBody(body: okhttp3.ResponseBody, maxBytes: Int = 4 * 1024 * 1024): String {
+        if (body.contentLength() > maxBytes) {
+            throw IllegalStateException("Server response exceeded ${maxBytes / (1024 * 1024)} MB safety limit")
+        }
+        return body.byteStream().use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) {
+                    throw IllegalStateException("Server response exceeded ${maxBytes / (1024 * 1024)} MB safety limit")
+                }
+                out.write(buf, 0, n)
+            }
+            out.toString(Charsets.UTF_8.name())
+        }
     }
 }
 
@@ -133,6 +154,7 @@ object JellyfinClient {
         OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(18, TimeUnit.SECONDS)
+            .followSslRedirects(false)
             .build()
     }
 
@@ -168,7 +190,7 @@ object JellyfinClient {
                 if (!resp.isSuccessful) {
                     return@withContext ServerCallResult.Err("Jellyfin login failed (HTTP ${resp.code})")
                 }
-                val obj = JSONObject(resp.body.string())
+                val obj = JSONObject(MediaServerUrlUtils.readBoundedBody(resp.body))
                 val token = obj.optString("AccessToken")
                 val userId = obj.optJSONObject("User")?.optString("Id").orEmpty()
                 if (token.isBlank() || userId.isBlank()) {
@@ -218,7 +240,7 @@ object JellyfinClient {
                     return@withContext ServerCallResult.Err("Jellyfin returned HTTP ${resp.code}")
                 }
                 NetworkPlaybackHeaders.registerForUrl(cleanUrl, mapOf("X-Emby-Token" to token))
-                ServerCallResult.Ok(parseItemsJson(resp.body.string(), cleanUrl, token))
+                ServerCallResult.Ok(parseItemsJson(MediaServerUrlUtils.readBoundedBody(resp.body), cleanUrl, token))
             }
         } catch (e: Exception) {
             ServerCallResult.Err(e.localizedMessage ?: "Failed to browse Jellyfin")
@@ -298,6 +320,7 @@ object NavidromeClient {
         OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
+            .followSslRedirects(false)
             .build()
     }
 
@@ -329,7 +352,7 @@ object NavidromeClient {
                 val url = subsonicUrl(baseUrl, "ping.view", username, password)
                 client.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
                     if (!resp.isSuccessful) return@withContext ServerCallResult.Err("HTTP ${resp.code}")
-                    val sub = JSONObject(resp.body.string()).optJSONObject("subsonic-response")
+                    val sub = JSONObject(MediaServerUrlUtils.readBoundedBody(resp.body)).optJSONObject("subsonic-response")
                         ?: return@withContext ServerCallResult.Err("Invalid Subsonic response")
                     if (sub.optString("status") == "ok") {
                         ServerCallResult.Ok(true)
@@ -354,7 +377,7 @@ object NavidromeClient {
             val url = subsonicUrl(baseUrl, "getAlbumList2.view", username, password, mapOf("type" to type, "size" to "40"))
             client.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext ServerCallResult.Err("HTTP ${resp.code}")
-                val body = resp.body.string()
+                val body = MediaServerUrlUtils.readBoundedBody(resp.body)
                 val sub = JSONObject(body).optJSONObject("subsonic-response")
                     ?: return@withContext ServerCallResult.Err("Invalid response")
                 if (sub.optString("status") != "ok") {
@@ -378,7 +401,7 @@ object NavidromeClient {
             val url = subsonicUrl(baseUrl, "getAlbum.view", username, password, mapOf("id" to albumId))
             client.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext ServerCallResult.Err("HTTP ${resp.code}")
-                ServerCallResult.Ok(parseSongsJson(resp.body.string(), "album", "song", baseUrl, username, password))
+                ServerCallResult.Ok(parseSongsJson(MediaServerUrlUtils.readBoundedBody(resp.body), "album", "song", baseUrl, username, password))
             }
         } catch (e: Exception) {
             ServerCallResult.Err(e.localizedMessage ?: "Failed to load album tracks")
@@ -394,7 +417,7 @@ object NavidromeClient {
             val url = subsonicUrl(baseUrl, "getArtists.view", username, password)
             client.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext ServerCallResult.Err("HTTP ${resp.code}")
-                val sub = JSONObject(resp.body.string()).optJSONObject("subsonic-response")
+                val sub = JSONObject(MediaServerUrlUtils.readBoundedBody(resp.body)).optJSONObject("subsonic-response")
                 val indices = sub?.optJSONObject("artists")?.optJSONArray("index") ?: JSONArray()
                 val out = mutableListOf<NavidromeArtistItem>()
                 for (i in 0 until indices.length()) {
@@ -424,7 +447,7 @@ object NavidromeClient {
             val url = subsonicUrl(baseUrl, "getPlaylists.view", username, password)
             client.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext ServerCallResult.Err("HTTP ${resp.code}")
-                val sub = JSONObject(resp.body.string()).optJSONObject("subsonic-response")
+                val sub = JSONObject(MediaServerUrlUtils.readBoundedBody(resp.body)).optJSONObject("subsonic-response")
                 val arr = sub?.optJSONObject("playlists")?.optJSONArray("playlist") ?: JSONArray()
                 val out = mutableListOf<NavidromePlaylistItem>()
                 for (i in 0 until arr.length()) {
@@ -452,7 +475,7 @@ object NavidromeClient {
             val url = subsonicUrl(baseUrl, "getPlaylist.view", username, password, mapOf("id" to playlistId))
             client.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext ServerCallResult.Err("HTTP ${resp.code}")
-                ServerCallResult.Ok(parseSongsJson(resp.body.string(), "playlist", "entry", baseUrl, username, password))
+                ServerCallResult.Ok(parseSongsJson(MediaServerUrlUtils.readBoundedBody(resp.body), "playlist", "entry", baseUrl, username, password))
             }
         } catch (e: Exception) {
             ServerCallResult.Err(e.localizedMessage ?: "Failed to load playlist")
@@ -527,6 +550,7 @@ object AudiobookshelfClient {
         OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(18, TimeUnit.SECONDS)
+            .followSslRedirects(false)
             .build()
     }
     private val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
@@ -551,7 +575,7 @@ object AudiobookshelfClient {
                 if (!resp.isSuccessful) {
                     return@withContext ServerCallResult.Err("Audiobookshelf login failed (HTTP ${resp.code})")
                 }
-                val user = JSONObject(resp.body.string()).optJSONObject("user")
+                val user = JSONObject(MediaServerUrlUtils.readBoundedBody(resp.body)).optJSONObject("user")
                     ?: return@withContext ServerCallResult.Err("Missing user payload")
                 val token = user.optString("token")
                 val userId = user.optString("id")
@@ -578,7 +602,7 @@ object AudiobookshelfClient {
                         return@withContext ServerCallResult.Err("Session expired", authExpired = true)
                     }
                     if (!resp.isSuccessful) return@withContext ServerCallResult.Err("HTTP ${resp.code}")
-                    val arr = JSONObject(resp.body.string()).optJSONArray("libraries") ?: JSONArray()
+                    val arr = JSONObject(MediaServerUrlUtils.readBoundedBody(resp.body)).optJSONArray("libraries") ?: JSONArray()
                     val out = mutableListOf<AbsLibraryItem>()
                     for (i in 0 until arr.length()) {
                         val lib = arr.optJSONObject(i) ?: continue
@@ -613,7 +637,7 @@ object AudiobookshelfClient {
                 }
                 if (!resp.isSuccessful) return@withContext ServerCallResult.Err("HTTP ${resp.code}")
                 NetworkPlaybackHeaders.registerForUrl(cleanUrl, mapOf("Authorization" to "Bearer $token"))
-                ServerCallResult.Ok(parseBooksJson(resp.body.string(), cleanUrl, token))
+                ServerCallResult.Ok(parseBooksJson(MediaServerUrlUtils.readBoundedBody(resp.body), cleanUrl, token))
             }
         } catch (e: Exception) {
             ServerCallResult.Err(e.localizedMessage ?: "Failed to load audiobooks")
@@ -638,7 +662,7 @@ object AudiobookshelfClient {
                 }
                 if (!resp.isSuccessful) return@withContext ServerCallResult.Err("HTTP ${resp.code}")
                 NetworkPlaybackHeaders.registerForUrl(cleanUrl, mapOf("Authorization" to "Bearer $token"))
-                ServerCallResult.Ok(parseSingleBookDetail(JSONObject(resp.body.string()), cleanUrl, token))
+                ServerCallResult.Ok(parseSingleBookDetail(JSONObject(MediaServerUrlUtils.readBoundedBody(resp.body)), cleanUrl, token))
             }
         } catch (e: Exception) {
             ServerCallResult.Err(e.localizedMessage ?: "Failed to load book details")

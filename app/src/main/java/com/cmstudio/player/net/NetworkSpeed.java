@@ -70,13 +70,13 @@ public final class NetworkSpeed implements BandwidthMeter {
         }
         if (bytesPerSecond >= 1024 * 1024) {
             final double megabytes = bytesPerSecond / (1024d * 1024d);
-            return String.format(Locale.getDefault(),
+            return String.format(Locale.US,
                     megabytes >= 10 ? "%.0f MB/s" : "%.1f MB/s", megabytes);
         }
         if (bytesPerSecond >= 1024) {
-            return String.format(Locale.getDefault(), "%d KB/s", bytesPerSecond / 1024);
+            return String.format(Locale.US, "%d KB/s", bytesPerSecond / 1024);
         }
-        return String.format(Locale.getDefault(), "%d B/s", bytesPerSecond);
+        return String.format(Locale.US, "%d B/s", bytesPerSecond);
     }
 
     @Override

@@ -39,8 +39,15 @@ public final class PatientLoadControl implements LoadControl {
         return parameters.bufferedDurationUs >= goalUs || !inner.shouldContinueLoading(parameters);
     }
 
+    private void resetPatience() {
+        patience.reset();
+        stallSeenAtMs = C.TIME_UNSET;
+        goalUs = 0;
+    }
+
     @Override
     public void onPrepared(@NonNull final PlayerId playerId) {
+        resetPatience();
         inner.onPrepared(playerId);
     }
 
@@ -52,11 +59,13 @@ public final class PatientLoadControl implements LoadControl {
 
     @Override
     public void onStopped(@NonNull final PlayerId playerId) {
+        resetPatience();
         inner.onStopped(playerId);
     }
 
     @Override
     public void onReleased(@NonNull final PlayerId playerId) {
+        resetPatience();
         inner.onReleased(playerId);
     }
 

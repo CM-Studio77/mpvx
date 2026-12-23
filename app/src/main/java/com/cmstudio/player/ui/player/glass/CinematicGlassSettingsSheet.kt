@@ -69,6 +69,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
@@ -689,24 +691,112 @@ private fun SegmentedSeekbarSettingsTab() {
     ) {
         Text("Seekbar Appearance & Live Preview", fontWeight = FontWeight.SemiBold, color = Color.White)
 
-        // Live preview of the segmented seekbar with user parameters
+        // Cinema-grade live preview stage for the segmented seekbar
         Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = Color(0x660A192F),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-            modifier = Modifier.padding(vertical = 4.dp)
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xFF070C14),
+            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
         ) {
-            Box(modifier = Modifier.padding(16.dp)) {
-                GlassProgressBar(
-                    progressState = dummyProgress,
-                    onSeekCommitted = { dummyProgress.update(it, 120_000L, 80_000L) },
-                    segmentCount = segCount,
-                    segmentGap = segGap.dp,
-                    cornerRadius = segRadius.dp,
-                    barHeight = segThickness.dp,
-                    playedColorBottom = accentColor,
-                    cursorGlowColor = accentColor
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFF0B1322), Color(0xFF0A1220), Color(0xFF050910))
+                        )
+                    )
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(accentColor.copy(alpha = 0.18f), Color.Transparent),
+                            center = Offset(320f, 180f),
+                            radius = 440f
+                        )
+                    )
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.45f),
+                            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor)
+                                )
+                                Text(
+                                    text = "LIVE PREVIEW",
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    letterSpacing = 0.5.sp
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = accentColor.copy(alpha = 0.16f)
+                        ) {
+                            Text(
+                                text = "$segCount blocks • ${segGap.roundToInt()}dp gap",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accentColor,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    GlassProgressBar(
+                        progressState = dummyProgress,
+                        onSeekCommitted = { dummyProgress.update(it, 120_000L, 80_000L) },
+                        segmentCount = segCount,
+                        segmentGap = segGap.dp,
+                        cornerRadius = segRadius.dp,
+                        barHeight = segThickness.dp,
+                        playedColorBottom = accentColor,
+                        cursorGlowColor = accentColor
+                    )
+                    val curSec = (dummyProgress.positionMs / 1000L).toInt().coerceAtLeast(0)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = String.format(Locale.US, "%02d:%02d", curSec / 60, curSec % 60),
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Drag to test blocks",
+                            fontSize = 10.sp,
+                            color = Color.White.copy(alpha = 0.56f)
+                        )
+                        Text(
+                            text = "02:00",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = Color.White.copy(alpha = 0.72f)
+                        )
+                    }
+                }
             }
         }
 

@@ -124,7 +124,8 @@ object PlaybackHistoryBridge {
         val trimmed = raw?.trim().orEmpty()
         if (trimmed.isEmpty()) return ""
         val decoded = try {
-            URLDecoder.decode(trimmed, "UTF-8")
+            // Preserve literal '+' characters in file names / storage paths.
+            URLDecoder.decode(trimmed.replace("+", "%2B"), "UTF-8")
         } catch (_: Throwable) {
             trimmed
         }
@@ -139,7 +140,7 @@ object PlaybackHistoryBridge {
         val clean = uriOrPath?.trim()?.substringBefore('?')?.substringBefore('#').orEmpty()
         if (clean.isEmpty()) return ""
         val decoded = try {
-            URLDecoder.decode(clean, "UTF-8")
+            URLDecoder.decode(clean.replace("+", "%2B"), "UTF-8")
         } catch (_: Throwable) {
             clean
         }
@@ -504,8 +505,10 @@ object PlaybackHistoryBridge {
                 cachedPrefsRef = sharedPrefs
             }
         }
-        saveRecordsToPrefs(sharedPrefs, updatedSnapshot)
         _historyRevision.update { it + 1L }
+        ioWriterScope.launch {
+            saveRecordsToPrefs(sharedPrefs, updatedSnapshot)
+        }
     }
 
     fun clearHistory(context: Context) {

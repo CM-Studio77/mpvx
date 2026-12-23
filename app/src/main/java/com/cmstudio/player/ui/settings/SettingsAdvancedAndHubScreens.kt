@@ -352,7 +352,7 @@ internal fun JsonBackupAndRestoreCard() {
             title = { Text("Encrypt Backup (AES-256-GCM)", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Enter a passphrase (minimum 4 characters) to encrypt your backup file.", style = MaterialTheme.typography.bodySmall)
+                    Text("Enter a passphrase (minimum 8 characters) to encrypt your backup file.", style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(
                         value = exportPassphraseDraft,
                         onValueChange = { exportPassphraseDraft = it },
@@ -365,16 +365,22 @@ internal fun JsonBackupAndRestoreCard() {
             },
             confirmButton = {
                 Button(
-                    enabled = exportPassphraseDraft.trim().length >= 4,
+                    enabled = exportPassphraseDraft.length >= 8,
                     onClick = {
-                        val plain = AppSettings.exportSettingsJson()
-                        pendingEncryptedPayloadToSave = MpvxEncryptedBackupCrypto.encryptBackupJson(plain, exportPassphraseDraft)
-                        showEncryptExportDialog = false
-                        runCatching { encryptedExportLauncher.launch("mpvx-settings.mpvxbackup") }
-                            .onFailure {
-                                pendingEncryptedPayloadToSave = null
-                                Toast.makeText(context, "No document picker available", Toast.LENGTH_SHORT).show()
+                        val pass = exportPassphraseDraft
+                        scope.launch {
+                            val encrypted = withContext(Dispatchers.IO) {
+                                val plain = AppSettings.exportSettingsJson()
+                                MpvxEncryptedBackupCrypto.encryptBackupJson(plain, pass)
                             }
+                            pendingEncryptedPayloadToSave = encrypted
+                            showEncryptExportDialog = false
+                            runCatching { encryptedExportLauncher.launch("mpvx-settings.mpvxbackup") }
+                                .onFailure {
+                                    pendingEncryptedPayloadToSave = null
+                                    Toast.makeText(context, "No document picker available", Toast.LENGTH_SHORT).show()
+                                }
+                        }
                     }
                 ) { Text("Encrypt & Save") }
             },
@@ -409,16 +415,21 @@ internal fun JsonBackupAndRestoreCard() {
                     enabled = decryptPassphraseDraft.isNotBlank(),
                     onClick = {
                         val envelope = pendingEncryptedPayloadToDecrypt ?: return@Button
-                        val decrypted = MpvxEncryptedBackupCrypto.decryptBackupJson(envelope, decryptPassphraseDraft)
-                        if (decrypted == null) {
-                            decryptError = "Wrong passphrase or corrupted backup"
-                        } else {
-                            val count = AppSettings.importSettingsJson(decrypted)
-                            pendingEncryptedPayloadToDecrypt = null
-                            if (count >= 0) {
-                                Toast.makeText(context, "Decrypted & restored $count setting(s)", Toast.LENGTH_SHORT).show()
+                        val pass = decryptPassphraseDraft
+                        scope.launch {
+                            val decrypted = withContext(Dispatchers.IO) {
+                                MpvxEncryptedBackupCrypto.decryptBackupJson(envelope, pass)
+                            }
+                            if (decrypted == null) {
+                                decryptError = "Wrong passphrase or corrupted backup"
                             } else {
-                                Toast.makeText(context, "Decrypted payload was invalid", Toast.LENGTH_SHORT).show()
+                                val count = withContext(Dispatchers.IO) { AppSettings.importSettingsJson(decrypted) }
+                                pendingEncryptedPayloadToDecrypt = null
+                                if (count >= 0) {
+                                    Toast.makeText(context, "Decrypted & restored $count setting(s)", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "Decrypted payload was invalid", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                     }
@@ -615,7 +626,7 @@ internal fun GenuineExtraHubCards() {
     }
 
     var activeCollection by remember { mutableStateOf<SmartCollectionType?>(null) }
-    var activeQuality by remember { mutableStateOf(MediaQualityFilterType.ALL) }
+    var activeQualities by remember { mutableStateOf<Set<MediaQualityFilterType>>(emptySet()) }
     val diagEntries by PlaybackDiagnosticsLog.entries.collectAsState()
 
     val stats = remember(data) {
@@ -638,24 +649,25 @@ internal fun GenuineExtraHubCards() {
                 )
             }
         }
-        Text("Quality Filter", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Quality Filter (Multi-select)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             MediaQualityFilterType.entries.forEach { qf ->
+                val isSelected = if (qf == MediaQualityFilterType.ALL) activeQualities.isEmpty() else qf in activeQualities
                 FilterChip(
-                    selected = activeQuality == qf,
+                    selected = isSelected,
                     onClick = {
-                        activeQuality = qf
-                        AppSettings.setMediaQualityFilter(qf.id)
+                        activeQualities = SmartCollectionsAndStats.toggleQualityFilter(activeQualities, qf)
+                        AppSettings.setMediaQualityFilter(SmartCollectionsAndStats.serializeQualityFilters(activeQualities))
                     },
                     label = { Text(qf.label) }
                 )
             }
         }
-        val previewList = remember(data, activeCollection, activeQuality) {
+        val previewList = remember(data, activeCollection, activeQualities) {
             val base = activeCollection?.let { SmartCollectionsAndStats.resolveSmartCollection(it, data.videos, data.history) } ?: data.videos
-            SmartCollectionsAndStats.filterByQuality(base, activeQuality)
+            SmartCollectionsAndStats.filterByQualities(base, activeQualities)
         }
-        if (activeCollection != null || activeQuality != MediaQualityFilterType.ALL) {
+        if (activeCollection != null || activeQualities.isNotEmpty()) {
             HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
             if (previewList.isEmpty()) {
                 Text("No matching videos in this collection/filter.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

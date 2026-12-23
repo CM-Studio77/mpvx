@@ -100,7 +100,7 @@ class StabilityAndLifecycleVerificationTest {
     }
 
     @Test
-    fun t1_f9_06_settingsJsonRoundtripRestoresSettingsCleanly() {
+    fun t1_f9_06_settingsJsonRoundtripRestoresSafeSettingsAndExcludesSensitiveKeys() {
         val sourcePrefs = resetAppStateForTest()
         AppSettings.setYtdlCookiesPath("/tmp/test_cookies.txt")
         AppSettings.setYtdlCustomUserAgent("CustomUA/1.0")
@@ -115,8 +115,8 @@ class StabilityAndLifecycleVerificationTest {
         assertFalse(AppSettings.autoDownloadOnlineSubtitles.value)
 
         val importedCount = AppSettings.importSettingsJson(exported, targetPrefs)
-        assertTrue("Expected >= 5 restored keys, got $importedCount", importedCount >= 5)
-        assertEquals("/tmp/test_cookies.txt", AppSettings.ytdlCookiesPath.value)
+        assertTrue("Expected >= 4 restored keys, got $importedCount", importedCount >= 4)
+        assertEquals("Sensitive cookies path must not be restored from backup", "", AppSettings.ytdlCookiesPath.value)
         assertEquals("CustomUA/1.0", AppSettings.ytdlCustomUserAgent.value)
         assertTrue(AppSettings.autoDownloadOnlineSubtitles.value)
         assertFalse(AppSettings.sponsorBlockEnabled.value)

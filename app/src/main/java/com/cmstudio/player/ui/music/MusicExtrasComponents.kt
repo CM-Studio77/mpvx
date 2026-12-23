@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MusicNote
@@ -256,7 +258,7 @@ fun AudioTrackGrid(
     val context = LocalContext.current
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 148.dp),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 132.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
@@ -369,8 +371,8 @@ fun MusicPlaylistsTabContent(
                     }
                 }
             } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 100.dp)) {
-                    items(resolved, key = { it.id }) { track ->
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 132.dp)) {
+                    itemsIndexed(resolved, key = { idx, track -> "${idx}_${track.id}" }) { idx, track ->
                         val uriStr = track.uri.toString()
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Box(modifier = Modifier.weight(1f)) {
@@ -378,11 +380,28 @@ fun MusicPlaylistsTabContent(
                                     track = track,
                                     isPlaying = false,
                                     isCurrent = false,
-                                    onClick = { onPlayQueue(resolved, resolved.indexOf(track).coerceAtLeast(0), false) }
+                                    onClick = { onPlayQueue(resolved, idx, false) }
                                 )
                             }
-                            IconButton(onClick = { AppSettings.removeTrackFromMusicPlaylist(activePlaylist.id, uriStr) }) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            IconButton(
+                                onClick = { AppSettings.moveTrackInMusicPlaylist(activePlaylist.id, idx, -1) },
+                                enabled = idx > 0,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move Up", modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(
+                                onClick = { AppSettings.moveTrackInMusicPlaylist(activePlaylist.id, idx, 1) },
+                                enabled = idx < resolved.lastIndex,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move Down", modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(
+                                onClick = { AppSettings.removeTrackFromMusicPlaylist(activePlaylist.id, uriStr) },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -393,7 +412,7 @@ fun MusicPlaylistsTabContent(
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 100.dp)
+            contentPadding = PaddingValues(bottom = 132.dp)
         ) {
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -467,31 +486,83 @@ fun MusicPlaylistsTabContent(
     }
 
     if (showAddTracksDialog && activePlaylist != null) {
+        var addTab by remember { mutableStateOf("SONGS") }
+        val musicFolderGroups = remember(scannedSongs) {
+            scannedSongs.groupBy { song ->
+                java.io.File(song.path).parent?.takeIf { p -> p.isNotBlank() } ?: song.folderName.ifBlank { "Music" }
+            }.entries.sortedBy { entry ->
+                (entry.value.firstOrNull()?.folderName?.ifBlank { java.io.File(entry.key).name } ?: entry.key).lowercase(Locale.ROOT)
+            }
+        }
         AlertDialog(
             onDismissRequest = { showAddTracksDialog = false },
-            title = { Text("Add Songs to ${activePlaylist.name}", fontWeight = FontWeight.Bold) },
+            title = { Text("Add to ${activePlaylist.name}", fontWeight = FontWeight.Bold) },
             text = {
-                LazyColumn(modifier = Modifier.height(260.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(scannedSongs, key = { it.id }) { song ->
-                        val uriStr = song.uri.toString()
-                        val included = uriStr in activePlaylist.itemUris
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (included) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
-                                .clickable {
-                                    if (included) AppSettings.removeTrackFromMusicPlaylist(activePlaylist.id, uriStr)
-                                    else AppSettings.addTrackToMusicPlaylist(activePlaylist.id, uriStr)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = addTab == "SONGS",
+                            onClick = { addTab = "SONGS" },
+                            label = { Text("Songs") }
+                        )
+                        FilterChip(
+                            selected = addTab == "FOLDERS",
+                            onClick = { addTab = "FOLDERS" },
+                            label = { Text("Folders (${musicFolderGroups.size})") }
+                        )
+                    }
+                    if (addTab == "SONGS") {
+                        LazyColumn(modifier = Modifier.height(260.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            items(scannedSongs, key = { it.id }) { song ->
+                                val uriStr = song.uri.toString()
+                                val included = uriStr in activePlaylist.itemUris
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (included) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
+                                        .clickable {
+                                            if (included) AppSettings.removeTrackFromMusicPlaylist(activePlaylist.id, uriStr)
+                                            else AppSettings.addTrackToMusicPlaylist(activePlaylist.id, uriStr)
+                                        }
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(song.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(song.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                    }
+                                    if (included) Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 }
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(song.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(song.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
-                            if (included) Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        }
+                    } else {
+                        LazyColumn(modifier = Modifier.height(260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(musicFolderGroups, key = { it.key }) { (folderPath, songs) ->
+                                val folderName = songs.firstOrNull()?.folderName?.ifBlank { java.io.File(folderPath).name } ?: java.io.File(folderPath).name
+                                val songUris = songs.map { it.uri.toString() }
+                                val allIncluded = songUris.isNotEmpty() && songUris.all { it in activePlaylist.itemUris }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (allIncluded) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
+                                        .clickable {
+                                            AppSettings.addTracksToMusicPlaylist(activePlaylist.id, songUris)
+                                        }
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(folderName.ifBlank { "Music" }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${songs.size} songs • Tap to add all", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                    }
+                                    if (allIncluded) Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    else Icon(Icons.Rounded.Add, contentDescription = "Add folder", tint = MaterialTheme.colorScheme.primary)
+                                }
+                            }
                         }
                     }
                 }

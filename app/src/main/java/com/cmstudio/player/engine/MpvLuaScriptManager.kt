@@ -61,7 +61,9 @@ object MpvLuaScriptManager {
     fun readScript(context: Context, fileName: String): String {
         val safeName = sanitizeScriptFileName(fileName)
         val file = File(scriptsDir(context), safeName)
-        return if (file.isFile) runCatching { file.readText() }.getOrDefault("") else ""
+        return if (file.isFile) {
+            runCatching { com.cmstudio.player.Utils.readFileTextBounded(file, 512 * 1024) }.getOrDefault("")
+        } else ""
     }
 
     fun saveScript(context: Context, rawFileName: String, content: String): File =

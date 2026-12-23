@@ -217,18 +217,25 @@ object SyncplayProtocol {
         var ignoringMap: Map<String, Int>? = null
         obj.optJSONObject("State")?.let { sObj ->
             sObj.optJSONObject("ping")?.let { p ->
+                fun safeFiniteDouble(key: String): Double? {
+                    if (!p.has(key) || p.isNull(key)) return null
+                    return p.optDouble(key, Double.NaN).takeIf { it.isFinite() }
+                }
                 pingPayload = SyncplayPingPayload(
-                    clientLatencyCalculation = if (p.has("clientLatencyCalculation") && !p.isNull("clientLatencyCalculation")) p.optDouble("clientLatencyCalculation") else null,
-                    clientRtt = if (p.has("clientRtt") && !p.isNull("clientRtt")) p.optDouble("clientRtt") else null,
-                    serverRtt = if (p.has("serverRtt") && !p.isNull("serverRtt")) p.optDouble("serverRtt") else null,
-                    latencyCalculation = if (p.has("latencyCalculation") && !p.isNull("latencyCalculation")) p.optDouble("latencyCalculation") else null,
-                    senderLatency = if (p.has("senderLatency") && !p.isNull("senderLatency")) p.optDouble("senderLatency") else null
+                    clientLatencyCalculation = safeFiniteDouble("clientLatencyCalculation"),
+                    clientRtt = safeFiniteDouble("clientRtt"),
+                    serverRtt = safeFiniteDouble("serverRtt"),
+                    latencyCalculation = safeFiniteDouble("latencyCalculation"),
+                    senderLatency = safeFiniteDouble("senderLatency")
                 )
             }
             sObj.optJSONObject("playstate")?.let { ps ->
+                val safePos = if (ps.has("position") && !ps.isNull("position")) {
+                    ps.optDouble("position", Double.NaN).takeIf { it.isFinite() && it >= 0.0 }
+                } else null
                 playstatePayload = SyncplayPlaystatePayload(
                     paused = if (ps.has("paused") && !ps.isNull("paused")) ps.optBoolean("paused") else null,
-                    position = if (ps.has("position") && !ps.isNull("position")) ps.optDouble("position") else null,
+                    position = safePos,
                     doSeek = if (ps.has("doSeek") && !ps.isNull("doSeek")) ps.optBoolean("doSeek") else null,
                     setBy = ps.optString("setBy", "").ifEmpty { null }
                 )
@@ -262,6 +269,23 @@ object SyncplayProtocol {
             ignoringOnTheFly = ignoringMap,
             chatMessage = chatMsg
         )
+    }
+
+    /**
+     * Smooth drift correction policy for watch-party playback:
+     * - |drift| < 0.6s: keep normal 1.0x speed
+     * - 0.6s <= |drift| < 2.5s: gently nudge speed (1.05x if behind, 0.95x if ahead)
+     * - |drift| >= 2.5s: return null so caller performs a hard seek to re-align immediately
+     */
+    fun resolveDriftPlaybackRate(localPosSec: Double, remotePosSec: Double, isPaused: Boolean): Float? {
+        if (isPaused || !localPosSec.isFinite() || !remotePosSec.isFinite()) return 1.0f
+        val drift = remotePosSec - localPosSec
+        val absDrift = kotlin.math.abs(drift)
+        return when {
+            absDrift >= 2.5 -> null
+            absDrift >= 0.6 -> if (drift > 0.0) 1.05f else 0.95f
+            else -> 1.0f
+        }
     }
 
     fun md5OrNull(raw: String?): String? {

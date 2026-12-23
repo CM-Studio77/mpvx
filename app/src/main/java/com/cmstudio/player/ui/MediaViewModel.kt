@@ -77,16 +77,19 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
             com.cmstudio.player.net.StreamThumbnailStore.revision.collect { rev ->
                 if (rev > 0L) {
                     val app = getApplication<Application>()
-                    val updated = _continueWatching.value.map { item ->
-                        val scheme = item.uri.scheme?.lowercase().orEmpty()
-                        if (scheme in setOf("http", "https", "rtsp", "rtmp", "udp", "rtp")) {
-                            val newThumb = com.cmstudio.player.net.StreamThumbnailStore.resolveThumbnailUri(app, item.uri)
-                            if (newThumb != item.thumbnailUri) item.copy(thumbnailUri = newThumb) else item
-                        } else {
-                            item
+                    val current = _continueWatching.value
+                    val updated = withContext(Dispatchers.IO) {
+                        current.map { item ->
+                            val scheme = item.uri.scheme?.lowercase().orEmpty()
+                            if (scheme in setOf("http", "https", "rtsp", "rtmp", "udp", "rtp")) {
+                                val newThumb = com.cmstudio.player.net.StreamThumbnailStore.resolveThumbnailUri(app, item.uri)
+                                if (newThumb != item.thumbnailUri) item.copy(thumbnailUri = newThumb) else item
+                            } else {
+                                item
+                            }
                         }
                     }
-                    if (updated != _continueWatching.value) {
+                    if (updated != _continueWatching.value && current == _continueWatching.value) {
                         _continueWatching.value = updated
                     }
                 }
@@ -293,7 +296,9 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
 
                 val folderItems = groupedByFolder.entries.map { (folderId, videosInFolder) ->
                     val rawFolder = rawFolderLookup[folderId]
-                    val latestVideo = videosInFolder.maxByOrNull { it.modifiedTimestamp }
+                    val sortedByNewest = videosInFolder.sortedByDescending { it.modifiedTimestamp }
+                    val latestVideo = sortedByNewest.firstOrNull()
+                    val collageVideos = sortedByNewest.take(4)
                     val newestAdded = videosInFolder.maxOfOrNull { it.dateAddedTimestamp } ?: 0L
                     val totalSize = videosInFolder.sumOf { it.sizeBytes }
                     val totalDuration = videosInFolder.sumOf { it.durationMs }
@@ -310,6 +315,8 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
                         sizeText = formatFileSize(totalSize),
                         dateModifiedText = formatDate(modifiedMs),
                         latestVideoThumbnailUri = latestVideo?.uri,
+                        collageThumbnailUris = collageVideos.map { it.uri },
+                        collageDurationsMs = collageVideos.map { it.durationMs },
                         newCount = recentCount,
                         totalSizeBytes = totalSize,
                         modifiedTimestamp = modifiedMs,
@@ -491,10 +498,22 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun formatFileSize(bytes: Long): String {
-        if (bytes <= 0) return "0 B"
+        if (bytes <= 0L) return "0 B"
         val units = arrayOf("B", "KB", "MB", "GB", "TB")
-        val digitGroups = (log10(bytes.toDouble()) / log10(1024.0)).toInt().coerceIn(0, 4)
-        return String.format(Locale.US, "%.1f %s", bytes / 1024.0.pow(digitGroups.toDouble()), units[digitGroups])
+        var value = bytes.toDouble()
+        var unitIdx = 0
+        while (value >= 1024.0 && unitIdx < units.lastIndex) {
+            value /= 1024.0
+            unitIdx++
+        }
+        var tenths = kotlin.math.round(value * 10.0).toLong()
+        if (tenths >= 10240L && unitIdx < units.lastIndex) {
+            tenths = 10L
+            unitIdx++
+        }
+        val whole = tenths / 10L
+        val frac = kotlin.math.abs(tenths % 10L)
+        return "$whole.$frac ${units[unitIdx]}"
     }
 
     private fun formatDuration(ms: Long): String {
@@ -502,10 +521,11 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
         val hours = totalSec / 3600L
         val min = (totalSec % 3600L) / 60L
         val sec = totalSec % 60L
+        fun two(n: Long): String = if (n < 10L) "0$n" else n.toString()
         return if (hours > 0L) {
-            String.format(Locale.US, "%d:%02d:%02d", hours, min, sec)
+            "$hours:${two(min)}:${two(sec)}"
         } else {
-            String.format(Locale.US, "%02d:%02d", min, sec)
+            "${two(min)}:${two(sec)}"
         }
     }
 

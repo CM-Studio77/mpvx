@@ -41,7 +41,9 @@ sealed interface BuiltInTorrentStatus {
         val peers: Int,
         val seeds: Int,
         val downloadRateBytes: Long,
-        val bufferProgress: Float
+        val bufferProgress: Float,
+        val uploadRateBytes: Long = 0L,
+        val downloadedBytes: Long = 0L
     ) : BuiltInTorrentStatus
 
     data class Failed(val message: String) : BuiltInTorrentStatus
@@ -124,5 +126,27 @@ object MpvxTorrentRangeMath {
         if (normalized.startsWith("/")) return false
         if (normalized.length >= 2 && normalized[0].isLetter() && normalized[1] == ':') return false
         return normalized.split('/').none { seg -> seg == ".." || seg == "." || seg.isEmpty() }
+    }
+
+    /** Formats a live transfer rate for player HUD pills and sheets. */
+    fun formatRateBytesPerSec(bytesPerSec: Long): String {
+        val safe = bytesPerSec.coerceAtLeast(0L)
+        return when {
+            safe >= 1_048_576L -> String.format(Locale.US, "%.1f MB/s", safe / 1_048_576.0)
+            safe >= 1_024L -> String.format(Locale.US, "%.0f KB/s", safe / 1_024.0)
+            else -> "$safe B/s"
+        }
+    }
+
+    /**
+     * Preserves explicit/private tracker policies: only inject public fallback trackers
+     * when the magnet source supplied none of its own.
+     */
+    fun selectFallbackTrackers(
+        explicitTrackers: List<String>,
+        fallbackTrackers: List<String>
+    ): List<String> {
+        if (explicitTrackers.any { it.isNotBlank() }) return emptyList()
+        return fallbackTrackers.filter { it.isNotBlank() }.distinct()
     }
 }

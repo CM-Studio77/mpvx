@@ -21,10 +21,10 @@ object NavTabRegistry {
     /** Core (non media-server) tabs, in canonical display order. */
     val coreTabs: List<TabSpec> = listOf(
         TabSpec("HOME", defaultEnabled = true),
-        TabSpec("MUSIC", defaultEnabled = false),
+        TabSpec("MUSIC", defaultEnabled = true),
         TabSpec("RECENTS", defaultEnabled = true),
         TabSpec("PLAYLISTS", defaultEnabled = true),
-        TabSpec("STREAMS", defaultEnabled = false),
+        TabSpec("STREAMS", defaultEnabled = true),
         TabSpec("NETWORK", defaultEnabled = true),
         TabSpec("VAULT", defaultEnabled = false)
     )
@@ -41,7 +41,7 @@ object NavTabRegistry {
         "MUSIC" to "Local music player, queue & notification controls",
         "RECENTS" to "Recently played videos & audio with resume positions",
         "PLAYLISTS" to "Custom persistent video queues",
-        "STREAMS" to "Direct HLS, DASH, HTTP & RTSP streams",
+        "STREAMS" to "Built-in BitTorrent hub, magnet links & custom catalogs",
         "NETWORK" to "Local Network, Stream URL, Torrent & Media Servers",
         "VAULT" to "PIN-protected private video list"
     )

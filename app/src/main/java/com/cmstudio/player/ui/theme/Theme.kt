@@ -63,6 +63,9 @@ import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.view.WindowCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -492,7 +495,7 @@ fun MpvxTheme(
         LocalSpacing provides Spacing()
     ) {
         val themedBody: @Composable () -> Unit = {
-            ThemeTransitionOverlay(state = transitionState) {
+            ThemeTransitionOverlay(state = transitionState, backgroundColor = colorScheme.background) {
                 MaterialExpressiveTheme(
                     colorScheme = colorScheme,
                     motionScheme = MotionScheme.expressive(),
@@ -511,6 +514,7 @@ fun MpvxTheme(
                 brightness = wallpaperBrightness,
                 saturation = wallpaperSaturation,
                 scrimAlpha = wallpaperScrim,
+                backgroundColor = colorScheme.background,
                 content = themedBody
             )
         } else {
@@ -522,6 +526,7 @@ fun MpvxTheme(
 @Composable
 private fun ThemeTransitionOverlay(
     state: ThemeTransitionState,
+    backgroundColor: Color,
     content: @Composable () -> Unit
 ) {
     val graphicsContext = LocalGraphicsContext.current
@@ -538,7 +543,7 @@ private fun ThemeTransitionOverlay(
     state.snapshotLayer = graphicsLayer
     val featherPx = 30.dp
 
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(modifier = Modifier.fillMaxSize().background(backgroundColor)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -590,6 +595,7 @@ private fun CustomThemeBackdrop(
     brightness: Float,
     saturation: Float,
     scrimAlpha: Float,
+    backgroundColor: Color,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -602,9 +608,10 @@ private fun CustomThemeBackdrop(
         ColorFilter.colorMatrix(ColorMatrix(vals))
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(modifier = Modifier.fillMaxSize().background(backgroundColor)) {
         if (isVideo) {
             val appCtx = remember(context) { context.applicationContext }
+            val lifecycleOwner = LocalLifecycleOwner.current
             val exo = remember(uriString) {
                 ExoPlayer.Builder(appCtx).build().apply {
                     repeatMode = Player.REPEAT_MODE_ALL
@@ -617,12 +624,28 @@ private fun CustomThemeBackdrop(
                     if (parsed != null) {
                         setMediaItem(MediaItem.fromUri(parsed))
                         prepare()
-                        playWhenReady = true
+                        playWhenReady = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
                     }
                 }
             }
-            DisposableEffect(exo) {
+            DisposableEffect(exo, lifecycleOwner) {
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_RESUME -> runCatching { exo.playWhenReady = true }
+                        Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> runCatching { exo.playWhenReady = false }
+                        else -> Unit
+                    }
+                }
+                val errorListener = object : Player.Listener {
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        runCatching { exo.stop() }
+                    }
+                }
+                exo.addListener(errorListener)
+                lifecycleOwner.lifecycle.addObserver(observer)
                 onDispose {
+                    lifecycleOwner.lifecycle.removeObserver(observer)
+                    exo.removeListener(errorListener)
                     runCatching { exo.release() }
                 }
             }
@@ -682,18 +705,48 @@ private fun CustomThemeBackdrop(
  * Utility for sampling first video frame or image bitmap and saving wallpaper safely to app storage.
  */
 object CustomThemeMediaHelper {
+    private const val MAX_WALLPAPER_BYTES = 50L * 1024L * 1024L
+
     suspend fun copyMediaToAppStorage(context: Context, sourceUri: Uri, isVideo: Boolean): String? =
         withContext(Dispatchers.IO) {
+            var dest: File? = null
             runCatching {
                 val dir = File(context.filesDir, "themes").apply { mkdirs() }
-                val ext = if (isVideo) "mp4" else "jpg"
-                val dest = File(dir, "custom_wallpaper_${System.currentTimeMillis()}.$ext")
-                context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                    dest.outputStream().use { out -> input.copyTo(out) }
+                val mime = runCatching { context.contentResolver.getType(sourceUri) }.getOrNull().orEmpty().lowercase()
+                val ext = when {
+                    mime.contains("png") -> "png"
+                    mime.contains("webp") -> "webp"
+                    mime.contains("webm") -> "webm"
+                    isVideo -> "mp4"
+                    else -> "jpg"
                 }
-                // Remove older custom wallpapers so cache never bloats
-                dir.listFiles()?.filter { it.name != dest.name }?.forEach { it.delete() }
-                dest.absolutePath
+                val target = File(dir, "custom_wallpaper_${System.currentTimeMillis()}.$ext")
+                dest = target
+                val copied = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                    target.outputStream().use { out ->
+                        val buf = ByteArray(16 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            total += read
+                            if (total > MAX_WALLPAPER_BYTES) {
+                                throw IllegalStateException("Wallpaper exceeds 50 MB limit")
+                            }
+                            out.write(buf, 0, read)
+                        }
+                        total
+                    }
+                } ?: return@runCatching null
+                if (copied <= 0L) {
+                    target.delete()
+                    return@runCatching null
+                }
+                // Remove older custom wallpapers so storage never bloats
+                dir.listFiles()?.filter { it.name != target.name }?.forEach { it.delete() }
+                target.absolutePath
+            }.onFailure {
+                dest?.delete()
             }.getOrNull()
         }
 

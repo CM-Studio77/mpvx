@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Share
@@ -81,8 +83,8 @@ internal fun VideoClipTrimmerSheet(
         (initialStart + 15_000L).coerceAtMost(safeDuration)
     }
 
-    var startMs by remember(videoUri, durationMs) { mutableStateOf(initialStart) }
-    var endMs by remember(videoUri, durationMs) { mutableStateOf(initialEnd.coerceAtLeast((initialStart + 500L).coerceAtMost(safeDuration))) }
+    var startMs by remember(videoUri) { mutableStateOf(initialStart) }
+    var endMs by remember(videoUri) { mutableStateOf(initialEnd.coerceAtLeast((initialStart + 500L).coerceAtMost(safeDuration))) }
     var includeAudio by remember { mutableStateOf(true) }
     var exporting by remember { mutableStateOf(false) }
     var exportStatus by remember { mutableStateOf<String?>(null) }
@@ -100,6 +102,7 @@ internal fun VideoClipTrimmerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)

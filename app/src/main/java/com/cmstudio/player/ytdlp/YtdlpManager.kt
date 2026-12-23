@@ -127,8 +127,9 @@ object YtdlpManager {
         if (trimmed.isEmpty()) return false
         val lower = trimmed.lowercase(Locale.ROOT)
         if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
-        val hostPart = lower.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
-        if (hostPart.startsWith("127.0.0.1") || hostPart.startsWith("localhost") || hostPart.startsWith("[::1]")) {
+        val rawHost = lower.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
+        val host = if (rawHost.startsWith("[")) rawHost.substringBefore("]") + "]" else rawHost.substringBefore(':')
+        if (host == "127.0.0.1" || host == "localhost" || host == "[::1]") {
             return false
         }
         val withoutQuery = lower.substringBefore('?').substringBefore('#')
@@ -136,8 +137,8 @@ object YtdlpManager {
         if (ext in directMediaExtensions) return false
         // Direct CDN playback endpoints (e.g. resolved googlevideo/videoplayback, direct /dl/ or /stream/ file IDs)
         // must play natively instead of spawning a blocking yt-dlp extraction.
-        if (hostPart.contains("googlevideo.com") || withoutQuery.endsWith("/videoplayback")) return false
-        if (portalHostTokens.any { hostPart.contains(it) || lower.contains(it) }) return true
+        if (host == "googlevideo.com" || host.endsWith(".googlevideo.com") || withoutQuery.endsWith("/videoplayback")) return false
+        if (portalHostTokens.any { tok -> host == tok || host.endsWith(".$tok") }) return true
         return ext in setOf("html", "htm", "php", "aspx") ||
             "/watch" in withoutQuery ||
             "/embed/" in withoutQuery
@@ -241,17 +242,7 @@ object YtdlpManager {
         if (includeScriptTarget) {
             envMap["YTDL_SCRIPT"] = ytDlpScriptPath
         }
-        synchronized(assetLock) {
-            runCatching {
-                // Only set shared process env vars when YTDL_SCRIPT is included so libmpv ytdl_hook
-                // never races against a process-wide unsetenv() from concurrent updater jobs.
-                envMap.forEach { (k, v) ->
-                    if (includeScriptTarget || k != "YTDL_SCRIPT") {
-                        Os.setenv(k, v, true)
-                    }
-                }
-            }
-        }
+        // Return env map strictly for ProcessBuilder.environment(); never mutate live process env via Os.setenv().
         return envMap
     }
 
@@ -289,6 +280,16 @@ object YtdlpManager {
         }
     }
 
+    private fun escapeMpvYtdlValue(raw: String): String =
+        raw.replace("\\", "\\\\").replace(",", "\\,")
+
+    private fun isSafeHttpUrl(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("-")) return false
+        val lower = trimmed.lowercase(Locale.ROOT)
+        return lower.startsWith("https://") || lower.startsWith("http://")
+    }
+
     @JvmOverloads
     fun buildMpvRawYtdlOptions(
         cookiesPath: String = "",
@@ -300,7 +301,7 @@ object YtdlpManager {
         geoBypass: Boolean = false,
         proxyUrl: String = ""
     ): String {
-        val parts = mutableListOf("no-check-certificates=")
+        val parts = mutableListOf<String>()
         if (!allowPlaylist) {
             parts += "no-playlist="
         }
@@ -315,19 +316,19 @@ object YtdlpManager {
         }
         val cleanProxy = sanitizeHeaderParam(proxyUrl)
         if (cleanProxy.isNotEmpty()) {
-            parts += "proxy=${cleanProxy.replace(",", "\\,")}"
+            parts += "proxy=${escapeMpvYtdlValue(cleanProxy)}"
         }
         val cleanCookies = sanitizeHeaderParam(cookiesPath)
         if (cleanCookies.isNotEmpty() && File(cleanCookies).isFile) {
-            parts += "cookies=${cleanCookies.replace(",", "\\,")}"
+            parts += "cookies=${escapeMpvYtdlValue(cleanCookies)}"
         }
         val cleanUa = sanitizeHeaderParam(userAgent)
         if (cleanUa.isNotEmpty()) {
-            parts += "user-agent=${cleanUa.replace(",", "\\,")}"
+            parts += "user-agent=${escapeMpvYtdlValue(cleanUa)}"
         }
         val cleanRef = sanitizeHeaderParam(referer)
         if (cleanRef.isNotEmpty()) {
-            parts += "referer=${cleanRef.replace(",", "\\,")}"
+            parts += "referer=${escapeMpvYtdlValue(cleanRef)}"
         }
         return parts.joinToString(",")
     }
@@ -500,15 +501,19 @@ object YtdlpManager {
         if (!File(ytdlBinary).isFile) {
             return@withContext Result.failure(IllegalStateException("yt-dlp native runner unavailable on this device"))
         }
+        if (!isSafeHttpUrl(cleanUrl)) {
+            return@withContext Result.failure(IllegalArgumentException("Only http:// or https:// URLs are supported"))
+        }
         try {
             val cmd = buildList {
                 add(ytdlBinary)
+                add("--ignore-config")
                 add("--dump-single-json")
                 add("--no-warnings")
-                add("--no-check-certificates")
                 add("--no-playlist")
                 add("--skip-download")
                 appendAuthCliArgs(cookiesPath, userAgent, referer)
+                add("--")
                 add(cleanUrl)
             }
             val pb = ProcessBuilder(cmd)
@@ -562,15 +567,19 @@ object YtdlpManager {
         if (!File(ytdlBinary).isFile) {
             return@withContext Result.failure(IllegalStateException("yt-dlp native runner unavailable on this device"))
         }
+        if (!isSafeHttpUrl(cleanUrl)) {
+            return@withContext Result.failure(IllegalArgumentException("Only http:// or https:// URLs are supported"))
+        }
         try {
             val cmd = buildList {
                 add(ytdlBinary)
+                add("--ignore-config")
                 add("--flat-playlist")
                 add("--dump-json")
                 add("--no-warnings")
-                add("--no-check-certificates")
                 add("--skip-download")
                 appendAuthCliArgs(cookiesPath, userAgent, referer)
+                add("--")
                 add(cleanUrl)
             }
             val pb = ProcessBuilder(cmd)
@@ -776,6 +785,10 @@ object YtdlpManager {
     }
 
     suspend fun runUpdate(context: Context, onLog: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        if (!com.cmstudio.player.BuildConfig.ENABLE_YTDLP_SELF_UPDATE) {
+            onLog("Runtime self-updates are disabled in this Play-safe build. Update the app via Google Play.\n")
+            return@withContext false
+        }
         val appCtx = context.applicationContext
         ensureAssetsCopied(appCtx)
         val env = prepareEnvironment(appCtx, includeScriptTarget = false)

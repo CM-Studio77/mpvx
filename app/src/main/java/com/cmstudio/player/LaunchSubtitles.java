@@ -67,7 +67,10 @@ public final class LaunchSubtitles {
             }
             addParcelableArray(found, bundle, key);
             addParcelableList(found, bundle, key);
-            addStrings(found, bundle.getStringArray(key));
+            try {
+                addStrings(found, bundle.getStringArray(key));
+            } catch (Exception ignored) {
+            }
             final ArrayList<String> list = stringList(bundle, key);
             if (list != null) {
                 addStrings(found, list.toArray(new String[0]));
@@ -92,7 +95,12 @@ public final class LaunchSubtitles {
             return new String[0];
         }
         for (final String key : keys) {
-            final String[] array = bundle.getStringArray(key);
+            final String[] array;
+            try {
+                array = bundle.getStringArray(key);
+            } catch (Exception ignored) {
+                continue;
+            }
             if (array != null && array.length > 0) {
                 return array;
             }
@@ -194,8 +202,21 @@ public final class LaunchSubtitles {
         }
         try {
             final Uri uri = Uri.parse(value.trim());
-            // a bare path with no scheme is still a file somebody meant
-            return uri.getScheme() == null ? Uri.fromFile(new java.io.File(value.trim())) : uri;
+            // a bare path with no scheme is still a file somebody meant, except internal app storage
+            if (uri.getScheme() == null) {
+                final String trimmed = value.trim();
+                if (trimmed.contains("/data/data/com.cmstudio.player") || trimmed.contains("/data/user/")) {
+                    return null;
+                }
+                return Uri.fromFile(new java.io.File(trimmed));
+            }
+            if ("file".equalsIgnoreCase(uri.getScheme())) {
+                final String path = uri.getPath();
+                if (path != null && (path.contains("/data/data/com.cmstudio.player") || path.contains("/data/user/"))) {
+                    return null;
+                }
+            }
+            return uri;
         } catch (Exception e) {
             return null;
         }

@@ -358,24 +358,40 @@ object DeepSettingsSearchIndex {
             proc = ProcessBuilder(cmd)
                 .redirectErrorStream(true)
                 .start()
+            val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(3L)
+            val watchdog = Thread {
+                try {
+                    Thread.sleep(3_000L)
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+                runCatching { proc.destroyForcibly() }
+            }.apply { isDaemon = true; name = "mpvx-logcat-watchdog"; start() }
             val ring = java.util.ArrayDeque<String>(maxLines.coerceAtMost(1200))
             var totalBytes = 0
             val maxBytes = 256 * 1024
-            BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
-                while (true) {
-                    val line = reader.readLine() ?: break
-                    val clipped = if (line.length > 512) line.substring(0, 512) + "..." else line
-                    if (ring.size >= maxLines) {
-                        val dropped = ring.removeFirst()
-                        totalBytes -= dropped.length
-                    }
-                    ring.addLast(clipped)
-                    totalBytes += clipped.length
-                    if (totalBytes > maxBytes && ring.size > maxLines / 2) {
-                        val dropped = ring.removeFirst()
-                        totalBytes -= dropped.length
+            var linesRead = 0
+            val maxScannedLines = (maxLines * 6).coerceAtLeast(3_000)
+            try {
+                BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
+                    while (linesRead < maxScannedLines && System.nanoTime() < deadlineNs) {
+                        val line = reader.readLine() ?: break
+                        linesRead++
+                        val clipped = if (line.length > 512) line.substring(0, 512) + "..." else line
+                        if (ring.size >= maxLines) {
+                            val dropped = ring.removeFirst()
+                            totalBytes -= dropped.length
+                        }
+                        ring.addLast(clipped)
+                        totalBytes += clipped.length
+                        if (totalBytes > maxBytes && ring.size > maxLines / 2) {
+                            val dropped = ring.removeFirst()
+                            totalBytes -= dropped.length
+                        }
                     }
                 }
+            } finally {
+                watchdog.interrupt()
             }
             val exited = proc.waitFor(2, TimeUnit.SECONDS)
             if (!exited) {

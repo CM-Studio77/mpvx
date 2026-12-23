@@ -151,7 +151,12 @@ class MpvxOkHttpDataSource(
                     return 0L
                 }
             }
-            val errBody = runCatching { body.bytes() }.getOrDefault(ByteArray(0))
+            val errBody = runCatching {
+                val src = body.source()
+                src.request(64L * 1024L)
+                val len = src.buffer.size.coerceAtMost(64L * 1024L)
+                src.buffer.readByteArray(len)
+            }.getOrDefault(ByteArray(0))
             closeConnectionQuietly()
             throw HttpDataSource.InvalidResponseCodeException(
                 code,

@@ -36,8 +36,11 @@ public final class AppLanguage {
 
     public static String chosen(final Context context) {
         if (Build.VERSION.SDK_INT >= 33 && phoneKeepsIt(context)) {
-            final LocaleList locales = context.getSystemService(LocaleManager.class).getApplicationLocales();
-            return locales.isEmpty() ? "" : locales.get(0).toLanguageTag();
+            final LocaleManager lm = context.getSystemService(LocaleManager.class);
+            if (lm != null) {
+                final LocaleList locales = lm.getApplicationLocales();
+                return locales.isEmpty() ? "" : locales.get(0).toLanguageTag();
+            }
         }
         return prefs(context).getString(PREF_KEY, "");
     }
@@ -72,9 +75,12 @@ public final class AppLanguage {
     public static void choose(final Activity activity, final String tag) {
         prefs(activity).edit().putString(PREF_KEY, tag).apply();
         if (Build.VERSION.SDK_INT >= 33 && phoneKeepsIt(activity)) {
-            activity.getSystemService(LocaleManager.class).setApplicationLocales(
-                    tag.isEmpty() ? LocaleList.getEmptyLocaleList() : LocaleList.forLanguageTags(tag));
-            return;
+            final LocaleManager lm = activity.getSystemService(LocaleManager.class);
+            if (lm != null) {
+                lm.setApplicationLocales(
+                        tag.isEmpty() ? LocaleList.getEmptyLocaleList() : LocaleList.forLanguageTags(tag));
+                return;
+            }
         }
         applyToApp(activity.getApplicationContext(), tag);
         if (Build.VERSION.SDK_INT < 33) {

@@ -312,6 +312,105 @@ object MpvBackendOptions {
         }
     }
 
+    /** Maps UI/ISO language preference values into libmpv `alang` / `slang` fallback lists. */
+    fun mapPreferredLanguageToMpvCodes(rawLang: String?): String {
+        val norm = rawLang?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (norm.isEmpty() || norm == "auto") return ""
+        return when (norm) {
+            "en", "eng", "english" -> "en,eng"
+            "hi", "hin", "hindi" -> "hi,hin"
+            "ja", "jpn", "japanese" -> "ja,jpn"
+            "es", "spa", "spanish" -> "es,spa"
+            "ta", "tam", "tamil" -> "ta,tam"
+            "te", "tel", "telugu" -> "te,tel"
+            "bn", "ben", "bengali" -> "bn,ben"
+            "mr", "mar", "marathi" -> "mr,mar"
+            "pa", "pan", "punjabi" -> "pa,pan"
+            "gu", "guj", "gujarati" -> "gu,guj"
+            "kn", "kan", "kannada" -> "kn,kan"
+            "ml", "mal", "malayalam" -> "ml,mal"
+            "ur", "urd", "urdu" -> "ur,urd"
+            "fr", "fra", "fre", "french" -> "fr,fra,fre"
+            "de", "deu", "ger", "german" -> "de,deu,ger"
+            "ko", "kor", "korean" -> "ko,kor"
+            "zh", "zho", "chi", "chinese" -> "zh,zho,chi"
+            "ru", "rus", "russian" -> "ru,rus"
+            "ar", "ara", "arabic" -> "ar,ara"
+            "pt", "por", "portuguese" -> "pt,por"
+            else -> norm.take(8)
+        }
+    }
+
+    /** Normalizes audio track labels across libmpv (`Title • HI • EAC3 • 5.1`) and ExoPlayer (`Hindi (E-AC3 • 5.1)`). */
+    fun normalizeTrackLabel(raw: String): String {
+        return raw.replace(Regex("^#\\d+[:\\s]+"), "")
+            .replace(Regex("\\s*•\\s*Needs\\s+MPV\\s*$", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s*\\([^)]*\\)\\s*$"), "")
+            .substringBefore(" • ")
+            .trim()
+            .lowercase(Locale.ROOT)
+    }
+
+    /**
+     * Resolves the best matching audio track list index across ExoPlayer (0-based per-group trackIndex)
+     * and libmpv (1-based `aid`), honoring exact label, explicit list ordinal, normalized name, and
+     * same-engine trackIndex fallback without confusing Track #1 (`aid=1`) with Track #2 (`tIdx=1`).
+     */
+    fun resolveCrossEngineAudioListIndex(
+        savedTrackIndex: Int,
+        savedOrdinal: Int,
+        savedLabel: String,
+        targetLabels: List<String>,
+        targetTrackIndices: List<Int>,
+        targetIsMpv: Boolean
+    ): Int {
+        if (targetLabels.isEmpty()) return -1
+        val trimmedLabel = savedLabel.trim()
+        if (trimmedLabel.isNotEmpty()) {
+            val exact = targetLabels.indexOfFirst { it.equals(trimmedLabel, ignoreCase = true) }
+            if (exact >= 0) return exact
+        }
+        val savedNorm = normalizeTrackLabel(trimmedLabel)
+        val savedLooksMpv = trimmedLabel.contains(" • ") && !trimmedLabel.contains("(")
+        val savedLooksExo = trimmedLabel.contains("(") && trimmedLabel.contains(")")
+        val crossEngineToExo = savedLooksMpv && !targetIsMpv
+        val crossEngineToMpv = savedLooksExo && targetIsMpv
+
+        if (savedOrdinal in targetLabels.indices) {
+            val candidateNorm = normalizeTrackLabel(targetLabels[savedOrdinal])
+            if (savedNorm.isEmpty() || candidateNorm == savedNorm) {
+                return savedOrdinal
+            }
+        }
+        if (savedNorm.isNotEmpty()) {
+            val mappedOrd = when {
+                crossEngineToExo && savedTrackIndex >= 1 -> savedTrackIndex - 1
+                crossEngineToMpv && savedTrackIndex >= 0 -> savedTrackIndex
+                !targetIsMpv && savedTrackIndex >= 0 -> savedTrackIndex
+                targetIsMpv && savedTrackIndex >= 1 -> savedTrackIndex - 1
+                else -> -1
+            }
+            if (mappedOrd in targetLabels.indices &&
+                normalizeTrackLabel(targetLabels[mappedOrd]) == savedNorm
+            ) {
+                return mappedOrd
+            }
+            val normMatch = targetLabels.indexOfFirst { normalizeTrackLabel(it) == savedNorm }
+            if (normMatch >= 0) return normMatch
+        }
+        if (!crossEngineToExo && !crossEngineToMpv && savedTrackIndex >= 0) {
+            val sameIdx = targetTrackIndices.indexOfFirst { it == savedTrackIndex }
+            if (sameIdx >= 0) return sameIdx
+        }
+        if (savedOrdinal in targetLabels.indices) return savedOrdinal
+        val fallbackOrd = when {
+            crossEngineToExo && savedTrackIndex >= 1 -> savedTrackIndex - 1
+            crossEngineToMpv && savedTrackIndex >= 0 -> savedTrackIndex
+            else -> -1
+        }
+        return if (fallbackOrd in targetLabels.indices) fallbackOrd else -1
+    }
+
     fun resolveVideoBackend(config: EngineRenderConfig): Triple<String, String, String> {
         val vulkanWanted = config.useVulkan && !config.forceOpenGlFallback
         val vo = if (config.useGpuNext && !(config.anime4kEnabled && !vulkanWanted)) "gpu-next" else "gpu"

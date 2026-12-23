@@ -3,6 +3,7 @@ package com.cmstudio.player.ui.settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -11,14 +12,19 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -34,29 +40,47 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.DeveloperBoard
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.FlipCameraAndroid
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Screenshot
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SpaceBar
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.ZoomIn
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import com.cmstudio.player.ui.player.SubtitleFontDirectorySync
 import androidx.compose.material3.AlertDialog
@@ -74,17 +98,24 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -103,12 +134,25 @@ import kotlin.math.PI
 import kotlin.math.roundToInt
 
 /**
- * Live animated seekbar preview selector rendering all 6 styles via the real shared [MpvxSeekbarCanvas].
+ * Cinema-grade interactive seekbar preview stage with live scrubbing, animated playback simulation,
+ * and a compact 2-column visual picker rendering all styles via the shared [MpvxSeekbarCanvas].
  */
 @Composable
 fun SeekbarStyleLivePreviewCard() {
     val activeStyle by AppSettings.seekbarStyle.collectAsState()
     val accent = MaterialTheme.colorScheme.primary
+    val previewDurationMs = 250_000L // 04:10 sample clip
+    var previewPlaying by remember { mutableStateOf(true) }
+    var previewProgress by remember { mutableFloatStateOf(0.36f) }
+    var isScrubbing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(previewPlaying, isScrubbing) {
+        while (previewPlaying && !isScrubbing) {
+            delay(65L)
+            previewProgress = if (previewProgress >= 0.96f) 0.08f else (previewProgress + 0.0045f)
+        }
+    }
+
     val wavePhase by rememberInfiniteTransition(label = "settingsSeekPreview").animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
@@ -120,76 +164,339 @@ fun SeekbarStyleLivePreviewCard() {
     )
     val sampleChapters = remember {
         listOf(
-            VideoChapterItem("Intro", 15_000L, 45_000L),
-            VideoChapterItem("Scene 2", 62_000L, 100_000L)
+            VideoChapterItem("Intro", 38_000L, 112_000L),
+            VideoChapterItem("Action", 112_000L, 190_000L),
+            VideoChapterItem("Finale", 190_000L, 250_000L)
         )
+    }
+    val activeLabel = remember(activeStyle) {
+        PlayerControlCatalog.SEEKBAR_STYLES.firstOrNull { it.first.equals(activeStyle, ignoreCase = true) }?.second
+            ?: activeStyle
+    }
+    val bufferedFraction = (previewProgress + 0.24f).coerceIn(previewProgress, 0.98f)
+    val curTimeText = remember(previewProgress) {
+        val totalSec = ((previewProgress * previewDurationMs) / 1000L).toInt().coerceAtLeast(0)
+        String.format(Locale.US, "%02d:%02d", totalSec / 60, totalSec % 60)
     }
 
     SettingsCard {
-        Text("Seekbar Style (Live Preview)", fontWeight = FontWeight.Bold)
-        Text(
-            "Tap any preview to customize the player progress bar look.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Seekbar Style", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    "Drag the timeline to test scrub feel, or tap a style card below.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                shape = CircleShape,
+                color = accent.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+            ) {
+                Text(
+                    text = activeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+        }
+
         Spacer(modifier = Modifier.height(6.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            PlayerControlCatalog.SEEKBAR_STYLES.forEach { (id, label) ->
-                val selected = activeStyle.equals(id, ignoreCase = true)
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFF0E131B),
-                    border = BorderStroke(
-                        width = if (selected) 1.6.dp else 1.dp,
-                        color = if (selected) accent else Color.White.copy(alpha = 0.14f)
-                    ),
+
+        // Hero Mini Cinema Player Live Preview Stage
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xFF070C14),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(152.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF0B1322),
+                                Color(0xFF0D1729),
+                                Color(0xFF060A11)
+                            )
+                        )
+                    )
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(accent.copy(alpha = 0.22f), Color.Transparent),
+                            center = Offset(420f, 310f),
+                            radius = 520f
+                        )
+                    )
+            ) {
+                // Top cinema preview badges
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { AppSettings.setSeekbarStyle(id) }
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.48f),
+                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.16f))
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(
-                                    imageVector = if (selected) Icons.Rounded.RadioButtonChecked else Icons.Rounded.RadioButtonUnchecked,
-                                    contentDescription = null,
-                                    tint = if (selected) accent else Color.White.copy(alpha = 0.45f),
-                                    modifier = Modifier.size(18.dp)
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isScrubbing) Color(0xFFFACC15) else if (previewPlaying) accent else Color.White.copy(alpha = 0.5f))
+                            )
+                            Text(
+                                text = if (isScrubbing) "SCRUBBING" else if (previewPlaying) "LIVE PREVIEW" else "PAUSED",
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White.copy(alpha = 0.92f),
+                                letterSpacing = 0.6.sp
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.42f),
+                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f))
+                    ) {
+                        Text(
+                            text = "1080p • HDR • A–B Loop",
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.78f),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                // Center Play/Pause toggle to pause or animate live preview
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(bottom = 14.dp)
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable { previewPlaying = !previewPlaying }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (previewPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (previewPlaying) "Pause preview" else "Play preview",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
+                // Bottom frosted dock containing interactive seekbar + live timestamps
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))
+                            )
+                        )
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (isScrubbing) {
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            val bubbleW = 54.dp
+                            val targetPad = ((maxWidth - bubbleW) * previewProgress).coerceIn(0.dp, (maxWidth - bubbleW).coerceAtLeast(0.dp))
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = accent,
+                                modifier = Modifier.padding(start = targetPad)
+                            ) {
                                 Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) accent else Color.White
+                                    text = curTimeText,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Color(0xFF04101C),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
-                            }
-                            if (selected) {
-                                Text("Active", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = accent)
                             }
                         }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(26.dp)
+                            .pointerInput(Unit) {
+                                detectTapGestures { offset ->
+                                    if (size.width > 0) {
+                                        previewProgress = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                    }
+                                }
+                            }
+                            .pointerInput(Unit) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { offset ->
+                                        isScrubbing = true
+                                        if (size.width > 0) {
+                                            previewProgress = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                        }
+                                    },
+                                    onDragEnd = { isScrubbing = false },
+                                    onDragCancel = { isScrubbing = false },
+                                    onHorizontalDrag = { change, _ ->
+                                        change.consume()
+                                        if (size.width > 0) {
+                                            previewProgress = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                        }
+                                    }
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
                         MpvxSeekbarCanvas(
-                            seekbarStyle = id,
-                            progressFraction = 0.56f,
-                            bufferedFraction = 0.78f,
-                            durationMs = 100_000L,
+                            seekbarStyle = activeStyle,
+                            progressFraction = previewProgress,
+                            bufferedFraction = bufferedFraction,
+                            durationMs = previewDurationMs,
                             accentColor = accent,
                             wavePhase = wavePhase,
                             chapters = sampleChapters,
-                            abLoopStartMs = 20_000L,
-                            abLoopEndMs = 45_000L,
+                            abLoopStartMs = 45_000L,
+                            abLoopEndMs = 110_000L,
                             abLoopActive = true,
+                            isScrubbing = isScrubbing,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(22.dp)
+                                .height(24.dp)
                         )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = curTimeText,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "3 Chapters • Drag to scrub",
+                            fontSize = 10.sp,
+                            color = Color.White.copy(alpha = 0.56f)
+                        )
+                        Text(
+                            text = "04:10",
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = Color.White.copy(alpha = 0.72f)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Compact 2-column visual style picker grid
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PlayerControlCatalog.SEEKBAR_STYLES.chunked(2).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowItems.forEach { (id, label) ->
+                        val selected = activeStyle.equals(id, ignoreCase = true)
+                        val borderColor by animateColorAsState(
+                            targetValue = if (selected) accent else Color.White.copy(alpha = 0.12f),
+                            animationSpec = tween(180),
+                            label = "seekCardBorder"
+                        )
+                        val bgColor by animateColorAsState(
+                            targetValue = if (selected) Color(0xFF102033) else Color(0xFF0C121B),
+                            animationSpec = tween(180),
+                            label = "seekCardBg"
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = bgColor,
+                            border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { AppSettings.setSeekbarStyle(id) }
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) accent else Color.White.copy(alpha = 0.90f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (selected) {
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Icon(
+                                            imageVector = Icons.Rounded.CheckCircle,
+                                            contentDescription = "Selected",
+                                            tint = accent,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                                MpvxSeekbarCanvas(
+                                    seekbarStyle = id,
+                                    progressFraction = if (selected) previewProgress else 0.56f,
+                                    bufferedFraction = if (selected) bufferedFraction else 0.78f,
+                                    durationMs = previewDurationMs,
+                                    accentColor = accent,
+                                    wavePhase = wavePhase,
+                                    chapters = sampleChapters,
+                                    abLoopStartMs = -1L,
+                                    abLoopEndMs = -1L,
+                                    abLoopActive = false,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(18.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (rowItems.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -323,12 +630,48 @@ fun PlayerControlsVisualSummaryCard(
     }
 
     val landscapeSlots = listOf(
-        Triple(PlayerControlCatalog.SLOT_TOP_RIGHT, "Top Right", topRightCsv),
-        Triple(PlayerControlCatalog.SLOT_BOTTOM_LEFT, "Bottom Left", bottomLeftCsv),
-        Triple(PlayerControlCatalog.SLOT_BOTTOM_RIGHT, "Bottom Right", bottomRightCsv)
+        Triple(PlayerControlCatalog.SLOT_TOP_RIGHT, "Top Right Controls", topRightCsv),
+        Triple(PlayerControlCatalog.SLOT_BOTTOM_RIGHT, "Bottom Right Controls", bottomRightCsv),
+        Triple(PlayerControlCatalog.SLOT_BOTTOM_LEFT, "Bottom Left Controls", bottomLeftCsv)
     )
 
-    SettingsCard {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsSectionLabel("Landscape Controls")
+        SettingsCard {
+            landscapeSlots.forEachIndexed { index, (slotId, title, csv) ->
+                if (index > 0) {
+                    HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder.copy(alpha = 0.65f))
+                }
+                val isSelected = activeSlot == slotId
+                val tokens = PlayerControlCatalog.parseSlotCsv(csv)
+                PlayerControlSlotIconSection(
+                    title = title,
+                    slotId = slotId,
+                    tokens = tokens,
+                    isSelected = isSelected,
+                    showLeadingCastTile = slotId == PlayerControlCatalog.SLOT_TOP_RIGHT,
+                    showTrimClipTileAfterScreenshot = slotId == PlayerControlCatalog.SLOT_BOTTOM_RIGHT,
+                    onClick = { onSelectSlotToEdit(slotId) }
+                )
+            }
+        }
+
+        SettingsSectionLabel("Portrait Controls")
+        SettingsCard {
+            val pSelected = activeSlot == PlayerControlCatalog.SLOT_PORTRAIT_BOTTOM
+            val pTokens = PlayerControlCatalog.parseSlotCsv(portraitCsv)
+            PlayerControlSlotIconSection(
+                title = "Portrait Bottom Controls",
+                slotId = PlayerControlCatalog.SLOT_PORTRAIT_BOTTOM,
+                tokens = pTokens,
+                isSelected = pSelected,
+                showLeadingCastTile = true,
+                showTrimClipTileAfterScreenshot = true,
+                onClick = { onSelectSlotToEdit(PlayerControlCatalog.SLOT_PORTRAIT_BOTTOM) }
+            )
+        }
+
+        SettingsCard {
         Text("Player Layout Preview", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         Text(
             "Matches the active translucent Glass player screen — tap any zone to customize",
@@ -612,88 +955,237 @@ fun PlayerControlsVisualSummaryCard(
                 }
             }
         }
+        }
     }
+}
 
-    SettingsCard {
-        Text("Landscape Controls", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            landscapeSlots.forEach { (slotId, title, csv) ->
-                val isSelected = activeSlot == slotId
-                val tokens = PlayerControlCatalog.parseSlotCsv(csv)
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = if (isSelected) BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary) else null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { onSelectSlotToEdit(slotId) }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                tokens.forEach { tok ->
-                                    val lbl = PlayerControlCatalog.ALL_CONTROLS.find { it.id == tok }?.shortLabel ?: tok
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerLowest
-                                    ) {
-                                        Text(
-                                            text = lbl,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        IconButton(onClick = { onSelectSlotToEdit(slotId) }) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Edit $title", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
+private fun playerControlIconFor(token: String): ImageVector = when (PlayerControlCatalog.canonicalToken(token)) {
+    "DECODER" -> Icons.Rounded.DeveloperBoard
+    "AUDIO_TRACK" -> Icons.Rounded.MusicNote
+    "SUBTITLES" -> Icons.Rounded.Subtitles
+    "BOOKMARKS_CHAPTERS", "CURRENT_CHAPTER" -> Icons.Rounded.Bookmarks
+    "VIDEO_QUALITY" -> Icons.Rounded.HighQuality
+    "EQUALIZER" -> Icons.Rounded.GraphicEq
+    "TIME_NETWORK" -> Icons.Rounded.Schedule
+    "AMBIENT_MODE" -> Icons.Rounded.AutoAwesome
+    "BACKGROUND_PLAYBACK" -> Icons.Rounded.Headphones
+    "MORE_OPTIONS" -> Icons.Rounded.MoreVert
+    "LOCK_CONTROLS" -> Icons.Rounded.Lock
+    "SCREEN_ROTATION" -> Icons.Rounded.ScreenRotation
+    "PLAYBACK_SPEED" -> Icons.Rounded.Speed
+    "REPEAT_MODE" -> Icons.Rounded.Repeat
+    "SHUFFLE" -> Icons.Rounded.Shuffle
+    "CUSTOM_SKIP" -> Icons.Rounded.FastForward
+    "SLEEP_TIMER" -> Icons.Rounded.Bedtime
+    "MIRROR" -> Icons.Rounded.Flip
+    "VERTICAL_FLIP" -> Icons.Rounded.FlipCameraAndroid
+    "FRAME_NAVIGATION" -> Icons.Rounded.Screenshot
+    "ASPECT_RATIO" -> Icons.Rounded.AspectRatio
+    "VIDEO_ZOOM" -> Icons.Rounded.ZoomIn
+    "PICTURE_IN_PICTURE" -> Icons.Rounded.PictureInPictureAlt
+    "CAST" -> Icons.Rounded.Cast
+    "CLIP_TRIM" -> Icons.Rounded.ContentCut
+    else -> Icons.Rounded.SpaceBar
+}
+
+@Composable
+private fun AbLoopVennIcon(tint: Color) {
+    Box(
+        modifier = Modifier.size(width = 30.dp, height = 18.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .size(18.dp)
+                .border(1.2.dp, tint, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "A",
+                color = tint,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 8.sp,
+                modifier = Modifier.padding(end = 4.dp)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .size(18.dp)
+                .border(1.2.dp, tint, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "B",
+                color = tint,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 8.sp,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerControlIconTile(
+    token: String,
+    tileColor: Color,
+    iconTint: Color,
+    borderColor: Color? = null,
+    contentDescription: String? = null
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = tileColor,
+        border = borderColor?.let { BorderStroke(1.dp, it) },
+        modifier = Modifier.size(50.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (PlayerControlCatalog.canonicalToken(token) == "AB_LOOP") {
+                AbLoopVennIcon(tint = iconTint)
+            } else {
+                Icon(
+                    imageVector = playerControlIconFor(token),
+                    contentDescription = contentDescription,
+                    tint = iconTint,
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
     }
+}
 
-    SettingsCard {
-        val pSelected = activeSlot == PlayerControlCatalog.SLOT_PORTRAIT_BOTTOM
-        val pTokens = PlayerControlCatalog.parseSlotCsv(portraitCsv)
-        Text("Portrait Controls", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = if (pSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = if (pSelected) BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary) else null,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .clickable { onSelectSlotToEdit(PlayerControlCatalog.SLOT_PORTRAIT_BOTTOM) }
+@Composable
+private fun PlayerControlChapterPillTile(
+    tileColor: Color,
+    iconTint: Color,
+    borderColor: Color? = null
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = tileColor,
+        border = borderColor?.let { BorderStroke(1.dp, it) },
+        modifier = Modifier.height(50.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("Portrait Bottom Strip", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        pTokens.forEach { tok ->
-                            val lbl = PlayerControlCatalog.ALL_CONTROLS.find { it.id == tok }?.shortLabel ?: tok
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLowest
-                            ) {
-                                Text(lbl, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp))
-                            }
-                        }
-                    }
+            Icon(
+                imageVector = Icons.Rounded.Bookmarks,
+                contentDescription = "Current Chapter",
+                tint = iconTint,
+                modifier = Modifier.size(19.dp)
+            )
+            Text(
+                text = "1:06 • Chapter 1",
+                style = MaterialTheme.typography.bodyMedium,
+                color = iconTint,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlayerControlSlotIconSection(
+    title: String,
+    slotId: String,
+    tokens: List<String>,
+    isSelected: Boolean,
+    showLeadingCastTile: Boolean,
+    showTrimClipTileAfterScreenshot: Boolean,
+    onClick: () -> Unit
+) {
+    val tileColor = if (isSelected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.58f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
+    }
+    val iconTint = if (isSelected) {
+        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.90f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+    }
+    val tileBorder = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.50f) else null
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+            )
+            IconButton(onClick = onClick, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "Edit $title",
+                    tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            maxItemsInEachRow = if (slotId == PlayerControlCatalog.SLOT_TOP_RIGHT) 3 else 4,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            if (showLeadingCastTile) {
+                PlayerControlIconTile(
+                    token = "CAST",
+                    tileColor = tileColor,
+                    iconTint = iconTint,
+                    borderColor = tileBorder,
+                    contentDescription = "Cast"
+                )
+            }
+            var trimInserted = false
+            tokens.forEach { tok ->
+                val spec = PlayerControlCatalog.ALL_CONTROLS.find { it.id == tok }
+                if (slotId == PlayerControlCatalog.SLOT_TOP_RIGHT && tok == "CURRENT_CHAPTER") {
+                    PlayerControlChapterPillTile(
+                        tileColor = tileColor,
+                        iconTint = iconTint,
+                        borderColor = tileBorder
+                    )
+                } else {
+                    PlayerControlIconTile(
+                        token = tok,
+                        tileColor = tileColor,
+                        iconTint = iconTint,
+                        borderColor = tileBorder,
+                        contentDescription = spec?.label ?: tok
+                    )
                 }
-                IconButton(onClick = { onSelectSlotToEdit(PlayerControlCatalog.SLOT_PORTRAIT_BOTTOM) }) {
-                    Icon(Icons.Rounded.Edit, contentDescription = "Edit Portrait Controls", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                if (showTrimClipTileAfterScreenshot && !trimInserted && tok == "FRAME_NAVIGATION") {
+                    trimInserted = true
+                    PlayerControlIconTile(
+                        token = "CLIP_TRIM",
+                        tileColor = tileColor,
+                        iconTint = iconTint,
+                        borderColor = tileBorder,
+                        contentDescription = "Trim Clip"
+                    )
                 }
             }
         }
@@ -855,6 +1347,13 @@ fun ControlLayoutEditorCard(
                                     .draggableHandle()
                             )
                             Spacer(Modifier.width(4.dp))
+                            Icon(
+                                imageVector = playerControlIconFor(token),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
                             Text(
                                 text = spec?.shortLabel ?: token,
                                 style = MaterialTheme.typography.labelMedium,
@@ -902,8 +1401,13 @@ fun ControlLayoutEditorCard(
                         },
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = playerControlIconFor(spec.id),
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = if (otherSlotName != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = if (otherSlotName != null) "${spec.shortLabel} (in $otherSlotName)" else spec.shortLabel,
                             style = MaterialTheme.typography.labelSmall,

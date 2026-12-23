@@ -56,6 +56,8 @@ class MpvxTorrentProxy(
     val streamUrl: String
         get() = URI("http", null, "127.0.0.1", listeningPort, route, null, null).toASCIIString()
 
+    override fun useGzipWhenAccepted(r: Response?): Boolean = false
+
     override fun serve(session: IHTTPSession): Response {
         val headOnly = session.method == Method.HEAD
         if (session.uri != route) {
@@ -66,7 +68,7 @@ class MpvxTorrentProxy(
                 addHeader("Allow", "GET, HEAD")
             }
         }
-        if (!target.handle.isValid) {
+        if (!runCatching { target.handle.isValid }.getOrDefault(false)) {
             return plainText(Response.Status.SERVICE_UNAVAILABLE, "Torrent inactive", headOnly)
         }
 
@@ -113,14 +115,14 @@ class MpvxTorrentProxy(
         val last = (absEnd / target.pieceLength).toInt().coerceIn(first, target.lastPiece)
 
         synchronized(priorityLock) {
-            if (first == lastPriorityStart && last <= lastPriorityEnd) return
-            // Set urgent deadline (0ms) for the immediate target piece under read head
-            target.handle.piecePriority(first, Priority.TOP_PRIORITY)
-            target.handle.setPieceDeadline(first, 0)
-
-            for (piece in (first + 1)..last) {
-                target.handle.piecePriority(piece, Priority.TOP_PRIORITY)
-                target.handle.setPieceDeadline(piece, ((piece - first) * 50).coerceAtMost(5_000))
+            if (lastPriorityStart >= 0 && first in lastPriorityStart..(lastPriorityStart + 1) && last <= lastPriorityEnd) return
+            if (!runCatching { target.handle.isValid }.getOrDefault(false)) return
+            // Smooth deadline curve prevents overlapping head/tail MKV/MP4 probes from starving playback.
+            for (piece in first..last) {
+                runCatching {
+                    target.handle.piecePriority(piece, Priority.TOP_PRIORITY)
+                    target.handle.setPieceDeadline(piece, ((piece - first) * 100).coerceAtMost(10_000))
+                }
             }
             lastPriorityStart = first
             lastPriorityEnd = last
@@ -128,9 +130,9 @@ class MpvxTorrentProxy(
     }
 
     override fun close() {
-        runCatching { super.stop() }
         activeStreams.toList().forEach { runCatching { it.close() } }
         activeStreams.clear()
+        runCatching { super.stop() }
     }
 
     private fun rangeNotSatisfiable(headOnly: Boolean): Response =
@@ -178,7 +180,18 @@ class MpvxTorrentProxy(
             if (raf.filePointer != relativePos) {
                 raf.seek(relativePos)
             }
-            val bytesRead = raf.read(buffer, offset, requested)
+            var bytesRead = raf.read(buffer, offset, requested)
+            var retries = 0
+            while (bytesRead < 0 && retries < 20) {
+                if (closed || !runCatching { target.handle.isValid }.getOrDefault(false)) {
+                    throw IOException("Torrent stream closed")
+                }
+                LockSupport.parkNanos(POLL_WAIT_NANOS)
+                if (Thread.interrupted()) throw IOException("Torrent read interrupted")
+                raf.seek(relativePos)
+                bytesRead = raf.read(buffer, offset, requested)
+                retries++
+            }
             if (bytesRead < 0) throw IOException("Torrent piece unavailable on disk")
             position += bytesRead
             return bytesRead
@@ -187,7 +200,7 @@ class MpvxTorrentProxy(
         private fun openBackingFile(relativePos: Long): RandomAccessFile {
             val deadline = System.currentTimeMillis() + 8_000L
             while (!target.file.isFile && System.currentTimeMillis() < deadline) {
-                if (closed || !target.handle.isValid) throw IOException("Torrent stream closed")
+                if (closed || !runCatching { target.handle.isValid }.getOrDefault(false)) throw IOException("Torrent stream closed")
                 LockSupport.parkNanos(POLL_WAIT_NANOS)
                 if (Thread.interrupted()) throw IOException("Torrent read interrupted")
             }
@@ -203,8 +216,8 @@ class MpvxTorrentProxy(
             val deadline = System.currentTimeMillis() + PIECE_WAIT_TIMEOUT_MS
 
             for (piece in first..last) {
-                while (!target.handle.havePiece(piece)) {
-                    if (closed || !target.handle.isValid) throw IOException("Torrent stream closed")
+                while (!runCatching { target.handle.havePiece(piece) }.getOrDefault(false)) {
+                    if (closed || !runCatching { target.handle.isValid }.getOrDefault(false)) throw IOException("Torrent stream closed")
                     if (System.currentTimeMillis() >= deadline) throw IOException("Timed out buffering torrent data")
                     LockSupport.parkNanos(POLL_WAIT_NANOS)
                     if (Thread.interrupted()) throw IOException("Torrent stream interrupted")

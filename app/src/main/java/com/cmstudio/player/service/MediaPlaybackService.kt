@@ -3,6 +3,10 @@ package com.cmstudio.player.service
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
@@ -10,6 +14,9 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.cmstudio.player.engine.MpvEngineController
+import com.cmstudio.player.torrent.MpvxTorrentEngine
+import com.cmstudio.player.ui.AppSettings
 import com.cmstudio.player.ui.ModernHomeActivity
 import com.cmstudio.player.ui.music.AudioPlayerManager
 import com.cmstudio.player.ui.player.ModernPlayerActivity
@@ -35,6 +42,11 @@ class MediaPlaybackService : MediaSessionService() {
         when (intent?.action) {
             ACTION_ATTACH_VIDEO -> {
                 if (attachedVideoPlayer != null) {
+                    if (!ensureActiveForegroundFallback()) {
+                        stopForegroundQuietly()
+                        stopSelf()
+                        return START_NOT_STICKY
+                    }
                     ensureMediaSession(isVideoAttach = true)
                 } else {
                     ensurePlaceholderForegroundThenStop()
@@ -44,25 +56,104 @@ class MediaPlaybackService : MediaSessionService() {
             ACTION_DETACH_VIDEO -> {
                 if (mediaSession?.player === attachedVideoPlayer || attachedVideoPlayer == null) {
                     releaseSessionOnly()
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    ensurePlaceholderForegroundThenStop()
                 }
+                return START_NOT_STICKY
             }
             else -> {
                 if (attachedVideoPlayer != null || AudioPlayerManager.currentTrack.value != null) {
+                    if (!ensureActiveForegroundFallback()) {
+                        stopForegroundQuietly()
+                        stopSelf()
+                        return START_NOT_STICKY
+                    }
                     ensureMediaSession(isVideoAttach = attachedVideoPlayer != null)
-                } else if (intent == null) {
-                    stopSelf()
+                } else {
+                    // Never fall through to MediaSessionService.super.onStartCommand() when idle:
+                    // stopSelfSafely() calls startForeground() and crashes with ForegroundServiceStartNotAllowedException.
+                    ensurePlaceholderForegroundThenStop()
                     return START_NOT_STICKY
                 }
             }
         }
-        return super.onStartCommand(intent, flags, startId)
+        return try {
+            super.onStartCommand(intent, flags, startId)
+        } catch (t: Throwable) {
+            Log.w(TAG, "MediaSessionService.onStartCommand failed: ${t.message}")
+            releaseSessionOnly()
+            stopForegroundQuietly()
+            stopSelf()
+            START_NOT_STICKY
+        }
+    }
+
+    private fun ensureActiveForegroundFallback(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val nm = getSystemService(android.app.NotificationManager::class.java)
+                if (nm != null && nm.getNotificationChannel("mpvx_playback_bg") == null) {
+                    nm.createNotificationChannel(
+                        android.app.NotificationChannel(
+                            "mpvx_playback_bg",
+                            "Playback Service",
+                            android.app.NotificationManager.IMPORTANCE_LOW
+                        )
+                    )
+                }
+                val targetIntent = if (attachedVideoPlayer != null) {
+                    Intent(this, ModernPlayerActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    }
+                } else {
+                    Intent(this, ModernHomeActivity::class.java).apply {
+                        putExtra("open_tab", "MUSIC")
+                        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    }
+                }
+                val contentIntent = PendingIntent.getActivity(
+                    this,
+                    if (attachedVideoPlayer != null) 1002 else 1001,
+                    targetIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val notifTitle = attachedVideoPlayer?.mediaMetadata?.title?.toString()?.takeIf { it.isNotBlank() }
+                    ?: AudioPlayerManager.currentTrack.value?.title?.takeIf { it.isNotBlank() }
+                    ?: "MPVX Player"
+                val notifText = if (attachedVideoPlayer != null) {
+                    "Playing video in background • Tap to return"
+                } else {
+                    "Playing audio • Tap to open player"
+                }
+                val notif = android.app.Notification.Builder(this, "mpvx_playback_bg")
+                    .setContentTitle(notifTitle)
+                    .setContentText(notifText)
+                    .setSmallIcon(android.R.drawable.ic_media_play)
+                    .setContentIntent(contentIntent)
+                    .setOngoing(true)
+                    .build()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(9001, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                } else {
+                    startForeground(9001, notif)
+                }
+            }
+            true
+        } catch (t: Throwable) {
+            Log.w(TAG, "Foreground promotion skipped: ${t.message}")
+            false
+        }
+    }
+
+    private fun stopForegroundQuietly() {
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Throwable) {
+        }
     }
 
     private fun ensurePlaceholderForegroundThenStop() {
         try {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val nm = getSystemService(android.app.NotificationManager::class.java)
                 if (nm != null && nm.getNotificationChannel("mpvx_playback_bg") == null) {
                     nm.createNotificationChannel(
@@ -77,14 +168,15 @@ class MediaPlaybackService : MediaSessionService() {
                     .setContentTitle("MPVX Player")
                     .setSmallIcon(android.R.drawable.ic_media_play)
                     .build()
-                startForeground(9001, notif)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(9001, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                } else {
+                    startForeground(9001, notif)
+                }
             }
         } catch (_: Throwable) {
         }
-        try {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } catch (_: Throwable) {
-        }
+        stopForegroundQuietly()
         stopSelf()
     }
 
@@ -96,8 +188,33 @@ class MediaPlaybackService : MediaSessionService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        val sessionId = mediaSession?.id
+        val isVideoSession = attachedVideoPlayer != null || sessionId == "mpvx_video_session"
+        val bgEnabled = AppSettings.backgroundPlayback.value
+        val shouldStop = shouldStopPlaybackOnTaskRemoved(
+            isVideoSession = isVideoSession,
+            backgroundPlaybackEnabled = bgEnabled
+        )
+        if (shouldStop) {
+            if (isVideoSession) {
+                runCatching { attachedVideoPlayer?.pause() }
+                runCatching { MpvEngineController.muteForTeardown() }
+                runCatching { MpvEngineController.pause() }
+                runCatching { MpvxTorrentEngine.stopActiveStream() }
+                attachedVideoPlayer = null
+            } else {
+                runCatching { AudioPlayerManager.pausePlayback() }
+                runCatching { MpvEngineController.pause() }
+            }
+            releaseSessionOnly()
+            stopForegroundQuietly()
+            stopSelf()
+            return
+        }
         val player = mediaSession?.player
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
+            releaseSessionOnly()
+            stopForegroundQuietly()
             stopSelf()
         }
     }
@@ -181,6 +298,15 @@ class MediaPlaybackService : MediaSessionService() {
         var attachedVideoPlayer: Player? = null
             private set
 
+        /**
+         * Video sessions always stop cleanly when swiped out of Recents so ghost audio never keeps playing
+         * without a visible task; music sessions stop unless background playback is explicitly enabled.
+         */
+        fun shouldStopPlaybackOnTaskRemoved(
+            isVideoSession: Boolean,
+            backgroundPlaybackEnabled: Boolean
+        ): Boolean = isVideoSession || !backgroundPlaybackEnabled
+
         fun attachVideoPlayer(context: Context, player: Player) {
             attachedVideoPlayer = player
             val intent = Intent(context.applicationContext, MediaPlaybackService::class.java).apply {
@@ -195,32 +321,43 @@ class MediaPlaybackService : MediaSessionService() {
 
         fun detachVideoPlayer(context: Context, player: Player?) {
             if (player != null && attachedVideoPlayer !== player) return
+            val hasVideoSession = attachedVideoPlayer != null ||
+                activeInstance?.mediaSession?.id == "mpvx_video_session"
+            if (!hasVideoSession) return
             attachedVideoPlayer = null
-            activeInstance?.let { service ->
-                if (service.mediaSession?.id == "mpvx_video_session") {
-                    service.releaseSessionOnly()
-                    try {
-                        service.stopForeground(STOP_FOREGROUND_REMOVE)
-                    } catch (_: Throwable) {
+            val appCtx = context.applicationContext
+            val teardown = Runnable {
+                activeInstance?.let { service ->
+                    if (service.mediaSession?.id == "mpvx_video_session") {
+                        service.releaseSessionOnly()
+                        service.stopForegroundQuietly()
+                        service.stopSelf()
                     }
-                    service.stopSelf()
+                }
+                if (activeInstance?.mediaSession == null) {
+                    runCatching { appCtx.stopService(Intent(appCtx, MediaPlaybackService::class.java)) }
                 }
             }
-            val intent = Intent(context.applicationContext, MediaPlaybackService::class.java).apply {
-                action = ACTION_DETACH_VIDEO
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                teardown.run()
+            } else {
+                Handler(Looper.getMainLooper()).post(teardown)
             }
-            runCatching { context.applicationContext.stopService(intent) }
         }
 
         fun stopAndRelease() {
             attachedVideoPlayer = null
-            activeInstance?.let { service ->
-                service.releaseSessionOnly()
-                try {
-                    service.stopForeground(STOP_FOREGROUND_REMOVE)
-                } catch (_: Throwable) {
+            val teardown = Runnable {
+                activeInstance?.let { service ->
+                    service.releaseSessionOnly()
+                    service.stopForegroundQuietly()
+                    service.stopSelf()
                 }
-                service.stopSelf()
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                teardown.run()
+            } else {
+                Handler(Looper.getMainLooper()).post(teardown)
             }
         }
     }

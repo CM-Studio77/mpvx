@@ -21,17 +21,58 @@ public final class SamiParser implements SubtitleParser {
     // a cue with nothing after it; files normally close with an empty SYNC
     private static final long LAST_CUE_MS = 4_000;
 
-    private static final Pattern COMMENT = Pattern.compile("<!--.*?-->", Pattern.DOTALL);
+    private static final Pattern WS = Pattern.compile("\\s+");
+    private static final Pattern MULTI_SPACE = Pattern.compile(" {2,}");
     private static final Pattern SYNC = Pattern.compile(
-            "<sync\\b[^>]*?\\bstart\\s*=\\s*[\"']?(-?\\d+)[^>]*>", Pattern.CASE_INSENSITIVE);
+            "<sync\\b[^>]{0,256}?\\bstart\\s*=\\s*[\"']?(-?\\d{1,18})[^>]{0,256}>", Pattern.CASE_INSENSITIVE);
     private static final Pattern END = Pattern.compile("</body\\s*>|</sami\\s*>", Pattern.CASE_INSENSITIVE);
-    private static final Pattern P_TAG = Pattern.compile("<p\\b([^>]*)>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern P_TAG = Pattern.compile("<p\\b([^>]{0,256})>", Pattern.CASE_INSENSITIVE);
     private static final Pattern CLASS = Pattern.compile(
             "\\bclass\\s*=\\s*[\"']?([^\"'\\s>]+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern BR = Pattern.compile("<br\\s*/?>", Pattern.CASE_INSENSITIVE);
-    private static final Pattern TAG = Pattern.compile("<[^>]*>");
     // the semicolon is often missing (&nbsp); unknown names are left as written
     private static final Pattern ENTITY = Pattern.compile("&(#[xX][0-9a-fA-F]+|#\\d+|[a-zA-Z]+);?");
+
+    private static String stripCommentsLinear(String input) {
+        int start = input.indexOf("<!--");
+        if (start < 0) return input;
+        StringBuilder out = new StringBuilder(input.length());
+        int pos = 0;
+        while (start >= 0) {
+            out.append(input, pos, start);
+            int end = input.indexOf("-->", start + 4);
+            if (end < 0) {
+                pos = input.length();
+                break;
+            }
+            pos = end + 3;
+            start = input.indexOf("<!--", pos);
+        }
+        if (pos < input.length()) out.append(input, pos, input.length());
+        return out.toString();
+    }
+
+    private static String stripTagsLinear(String input) {
+        int lt = input.indexOf('<');
+        if (lt < 0) return input;
+        StringBuilder out = new StringBuilder(input.length());
+        int pos = 0;
+        while (lt >= 0) {
+            int gt = input.indexOf('>', lt + 1);
+            if (gt < 0) break;
+            out.append(input, pos, lt);
+            pos = gt + 1;
+            lt = input.indexOf('<', pos);
+        }
+        out.append(input, pos, input.length());
+        return out.toString();
+    }
+
+    private static long safeMsToUs(long ms) {
+        if (ms <= 0L) return 0L;
+        if (ms > Long.MAX_VALUE / 1000L) return Long.MAX_VALUE;
+        return ms * 1000L;
+    }
 
     @Override
     public void parse(@NonNull byte[] data, @NonNull OutputOptions outputOptions, @NonNull Consumer<CuesWithTiming> output) {
@@ -65,7 +106,7 @@ public final class SamiParser implements SubtitleParser {
 
     @NonNull
     static List<TextCues.Line> parse(@NonNull String source) {
-        final String text = COMMENT.matcher(source).replaceAll("");
+        final String text = stripCommentsLinear(source);
 
         final List<Long> starts = new ArrayList<>();
         final List<String> bodies = new ArrayList<>();
@@ -106,7 +147,7 @@ public final class SamiParser implements SubtitleParser {
         for (int i = 0; i < blocks.size(); i++) {
             final Block block = blocks.get(i);
             if (!block.ours || block.text.length() == 0) continue;
-            long endMs = block.startMs + LAST_CUE_MS;
+            long endMs = block.startMs > Long.MAX_VALUE - LAST_CUE_MS ? Long.MAX_VALUE : block.startMs + LAST_CUE_MS;
             for (int j = i + 1; j < blocks.size(); j++) {
                 final Block next = blocks.get(j);
                 if (next.ours && next.startMs > block.startMs) {
@@ -114,7 +155,7 @@ public final class SamiParser implements SubtitleParser {
                     break;
                 }
             }
-            lines.add(new TextCues.Line(block.startMs * 1000, endMs * 1000, block.text.toString()));
+            lines.add(new TextCues.Line(safeMsToUs(block.startMs), safeMsToUs(endMs), block.text.toString()));
         }
         return lines;
     }
@@ -157,13 +198,13 @@ public final class SamiParser implements SubtitleParser {
 
     // raw line breaks are only spacing in SAMI; <br> is the real one
     static String clean(String raw) {
-        String text = raw.replaceAll("\\s+", " ");
+        String text = WS.matcher(raw).replaceAll(" ");
         text = BR.matcher(text).replaceAll("\n");
-        text = TAG.matcher(text).replaceAll("");
+        text = stripTagsLinear(text);
         text = decodeEntities(text);
         final StringBuilder out = new StringBuilder();
         for (String line : text.split("\n")) {
-            final String tidy = line.replace('\u00A0', ' ').replaceAll(" {2,}", " ").trim();
+            final String tidy = MULTI_SPACE.matcher(line.replace('\u00A0', ' ')).replaceAll(" ").trim();
             if (tidy.isEmpty()) continue;
             if (out.length() > 0) out.append('\n');
             out.append(tidy);

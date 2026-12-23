@@ -79,8 +79,11 @@ public final class Library {
             projection.add(MediaStore.MediaColumns.BUCKET_DISPLAY_NAME);
         }
 
+        final Uri collectionUri = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                ? MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+                : MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
         try (Cursor cursor = context.getContentResolver().query(
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                collectionUri,
                 projection.toArray(new String[0]), null, null, null)) {
             if (cursor == null) {
                 return videos;

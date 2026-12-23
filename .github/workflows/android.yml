@@ -25,5 +25,11 @@ jobs:
       - name: Validate the Gradle wrapper
         uses: gradle/actions/wrapper-validation@v5
 
+      - name: Run unit tests
+        run: ./gradlew --no-daemon :app:testLatestUniversalDebugUnitTest
+
+      - name: Run release lint
+        run: ./gradlew --no-daemon :app:lintVitalLatestUniversalRelease
+
       - name: Build MPVX Release APK
         run: ./gradlew --no-daemon :app:assembleLatestUniversalRelease

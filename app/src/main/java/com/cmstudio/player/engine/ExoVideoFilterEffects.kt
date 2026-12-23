@@ -90,6 +90,9 @@ private class SharpenGlEffect(private val amount: Float) : GlEffect {
     }
 
     override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean = abs(amount) < 0.01f
+
+    override fun equals(other: Any?): Boolean = other is SharpenGlEffect && abs(other.amount - amount) < 0.001f
+    override fun hashCode(): Int = amount.hashCode()
 }
 
 @UnstableApi
@@ -99,6 +102,8 @@ private class SharpenShaderProgram(
 ) : BaseGlShaderProgram(useHdr, 1) {
 
     private val glProgram: GlProgram
+    private var texelStepX: Float = 1f / 1920f
+    private var texelStepY: Float = 1f / 1080f
 
     init {
         val vertexShader = """
@@ -110,9 +115,14 @@ private class SharpenShaderProgram(
                 vTexSamplingCoord = aFramePosition.xy * 0.5 + 0.5;
             }
         """.trimIndent()
+        val clampLine = if (useHdr) {
+            "vec3 sharpened = max(center.rgb + (center.rgb - blur) * uSharpness, vec3(0.0));"
+        } else {
+            "vec3 sharpened = clamp(center.rgb + (center.rgb - blur) * uSharpness, 0.0, 1.0);"
+        }
         val fragmentShader = """
             #version 100
-            precision mediump float;
+            precision highp float;
             uniform sampler2D uTexSampler;
             uniform vec2 uTexelStep;
             uniform float uSharpness;
@@ -125,7 +135,7 @@ private class SharpenShaderProgram(
                     texture2D(uTexSampler, vTexSamplingCoord + vec2(0.0, -uTexelStep.y)).rgb +
                     texture2D(uTexSampler, vTexSamplingCoord + vec2(0.0, uTexelStep.y)).rgb
                 ) * 0.25;
-                vec3 sharpened = clamp(center.rgb + (center.rgb - blur) * uSharpness, 0.0, 1.0);
+                $clampLine
                 gl_FragColor = vec4(sharpened, center.a);
             }
         """.trimIndent()
@@ -136,7 +146,9 @@ private class SharpenShaderProgram(
                 GlUtil.getNormalizedCoordinateBounds(),
                 GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE
             )
+            glProgram.use()
             glProgram.setFloatUniform("uSharpness", amount)
+            glProgram.setFloatsUniform("uTexelStep", floatArrayOf(texelStepX, texelStepY))
         } catch (e: GlUtil.GlException) {
             throw VideoFrameProcessingException(e)
         }
@@ -145,7 +157,13 @@ private class SharpenShaderProgram(
     override fun configure(inputWidth: Int, inputHeight: Int): Size {
         val w = inputWidth.coerceAtLeast(1)
         val h = inputHeight.coerceAtLeast(1)
-        glProgram.setFloatsUniform("uTexelStep", floatArrayOf(1f / w.toFloat(), 1f / h.toFloat()))
+        texelStepX = 1f / w.toFloat()
+        texelStepY = 1f / h.toFloat()
+        runCatching {
+            glProgram.use()
+            glProgram.setFloatsUniform("uTexelStep", floatArrayOf(texelStepX, texelStepY))
+            glProgram.setFloatUniform("uSharpness", amount)
+        }
         return Size(w, h)
     }
 
@@ -153,6 +171,8 @@ private class SharpenShaderProgram(
         try {
             glProgram.use()
             glProgram.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
+            glProgram.setFloatsUniform("uTexelStep", floatArrayOf(texelStepX, texelStepY))
+            glProgram.setFloatUniform("uSharpness", amount)
             glProgram.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         } catch (e: GlUtil.GlException) {
