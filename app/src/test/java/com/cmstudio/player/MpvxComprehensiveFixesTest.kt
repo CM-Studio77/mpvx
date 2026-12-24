@@ -985,4 +985,25 @@ class MpvxComprehensiveFixesTest {
         assertTrue(discoverSrc.contains("fetchCuratedCatalogItems("))
         assertTrue(discoverSrc.contains("Catalog loaded"))
     }
+
+    @Test
+    fun exoNativeHwPlusStartupMuteLeak_allUnmuteAndOffloadDspGuardsArePresent() {
+        val playerSrc = VerificationTestSupport.readJavaFile("ui/player/ModernPlayerActivity.kt")
+        // 1. Zero unconditional `volume = 1.0f` / `volume = 1f` resets anywhere in ModernPlayerActivity
+        assertFalse(
+            "Must never unconditionally reset ExoPlayer volume to 1.0f when muted",
+            Regex("""\.volume\s*=\s*1(\.0)?f""").containsMatchIn(playerSrc)
+        )
+        // 2. HW audio offload is disabled while muted (prevents Qualcomm c2.qti.* DSP burst)
+        assertTrue(playerSrc.contains("private fun syncExoAudioOffloadForMute(muted: Boolean)"))
+        assertTrue(playerSrc.contains("AppSettings.audioOffload.value && !initialMuted"))
+        assertTrue(playerSrc.contains("AppSettings.audioOffload.value && !muted"))
+        // 3. DSP effects (LoudnessEnhancer/EQ/DynamicsProcessing) stay disabled while muted
+        assertTrue(playerSrc.contains("if (shouldMute) {"))
+        assertTrue(playerSrc.contains("loudnessEnhancer?.setTargetGain(0)"))
+        assertTrue(playerSrc.contains("loudnessEnhancer?.enabled = false"))
+        // 4. Mute re-applied synchronously on audio session change, first frame, and playing state
+        assertTrue(playerSrc.contains("if (isPlaying && isSystemOrBoostMuted())"))
+        assertTrue(playerSrc.contains("val startMuted = isSystemOrBoostMuted()"))
+    }
 }

@@ -851,12 +851,13 @@ class ModernPlayerActivity : ComponentActivity() {
                         if (next == 0L) MpvEngineController.pause()
                     } else {
                         val player = exoPlayer
+                        val sysMuted = isSystemOrBoostMuted()
                         if (player != null && next in 1L..5000L) {
-                            player.volume = (next.toFloat() / 5000f).coerceIn(0.05f, 1f)
+                            player.volume = if (sysMuted) 0f else (next.toFloat() / 5000f).coerceIn(0.05f, 1f)
                         }
                         if (next == 0L) {
                             exoPlayer?.pause()
-                            exoPlayer?.volume = 1.0f
+                            exoPlayer?.volume = if (sysMuted) 0f else 1.0f
                         }
                     }
                 }
@@ -1648,7 +1649,7 @@ class ModernPlayerActivity : ComponentActivity() {
                         onSetSleepTimerMinutes = { mins ->
                             sleepTimerUntilEndState = false
                             sleepTimerRemainingMsState = (mins * 60_000L).coerceAtLeast(60_000L)
-                            exoPlayer?.volume = 1.0f
+                            exoPlayer?.volume = if (isSystemOrBoostMuted()) 0f else 1.0f
                         },
                         onSetSleepTimerEndOfVideo = {
                             sleepTimerRemainingMsState = 0L
@@ -1657,7 +1658,7 @@ class ModernPlayerActivity : ComponentActivity() {
                         onCancelSleepTimer = {
                             sleepTimerRemainingMsState = 0L
                             sleepTimerUntilEndState = false
-                            exoPlayer?.volume = 1.0f
+                            exoPlayer?.volume = if (isSystemOrBoostMuted()) 0f else 1.0f
                         },
                         onToggleBackgroundPlayback = {
                             val next = !AppSettings.backgroundPlayback.value
@@ -1683,7 +1684,7 @@ class ModernPlayerActivity : ComponentActivity() {
                                     pausedAfter = true
                                 } else {
                                     p?.let {
-                                        it.volume = 1.0f
+                                        it.volume = if (isSystemOrBoostMuted()) 0f else 1.0f
                                         if (it.playbackState == Player.STATE_ENDED) it.seekTo(0L)
                                         if (it.playbackState == Player.STATE_IDLE) it.prepare()
                                         it.play()
@@ -2166,7 +2167,7 @@ class ModernPlayerActivity : ComponentActivity() {
                     null
                 }
                 if (!probe?.icyLogo.isNullOrBlank()) {
-                    streamArtworkUrlState = probe!!.icyLogo
+                    streamArtworkUrlState = probe.icyLogo
                     com.cmstudio.player.net.StreamThumbnailStore.registerArtwork(appCtx, effectiveUri.toString(), probe.icyLogo)
                     com.cmstudio.player.net.StreamThumbnailStore.registerArtwork(appCtx, extractedUri.toString(), probe.icyLogo)
                 }
@@ -2546,11 +2547,11 @@ class ModernPlayerActivity : ComponentActivity() {
             if (AppSettings.subtitlesEnabled.value || hasSavedExternal) {
                 addedSubtitles.forEach { add(it.uri) }
                 if (hasSavedExternal) {
-                    val savedUri = runCatching { Uri.parse(savedSub!!.uriString) }.getOrNull()
+                    val savedUri = runCatching { Uri.parse(savedSub.uriString) }.getOrNull()
                     val exists = savedUri?.let { u ->
                         u.scheme != "file" || (u.path != null && File(u.path!!).isFile)
                     } == true
-                    if (exists && savedUri != null && none { it == savedUri }) {
+                    if (exists && none { it == savedUri }) {
                         add(savedUri)
                     }
                 }
@@ -2755,6 +2756,7 @@ class ModernPlayerActivity : ComponentActivity() {
         translatedCueTextState = ""
         subtitleTrackOptionsState = emptyList()
 
+        val initialMuted = isSystemOrBoostMuted()
         val selector = DefaultTrackSelector(appCtx).apply {
             setParameters(
                 buildUponParameters()
@@ -2764,7 +2766,8 @@ class ModernPlayerActivity : ComponentActivity() {
                     .setAudioOffloadPreferences(
                         androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.Builder()
                             .setAudioOffloadMode(
-                                if (AppSettings.audioOffload.value) {
+                                // Disable HW audio offload while muted so Qualcomm DSP cannot emit a brief unmuted startup burst.
+                                if (AppSettings.audioOffload.value && !initialMuted) {
                                     androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
                                 } else {
                                     androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
@@ -3078,6 +3081,10 @@ class ModernPlayerActivity : ComponentActivity() {
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 isPlayingState = isPlaying
+                if (isPlaying && isSystemOrBoostMuted()) {
+                    exoPlayer?.volume = 0f
+                    syncExoAudioOffloadForMute(true)
+                }
                 if (isPlaying && isSwitchingEngineState) {
                     isSwitchingEngineState = false
                 }
@@ -3085,6 +3092,9 @@ class ModernPlayerActivity : ComponentActivity() {
 
             override fun onRenderedFirstFrame() {
                 frameProcessingRetryCount = 0
+                if (isSystemOrBoostMuted()) {
+                    exoPlayer?.volume = 0f
+                }
                 if (isSwitchingEngineState) {
                     isSwitchingEngineState = false
                 }
@@ -3288,6 +3298,10 @@ class ModernPlayerActivity : ComponentActivity() {
             ) {
                 if (audioSessionId != C.AUDIO_SESSION_ID_UNSET && audioSessionId != 0) {
                     activeAudioSessionId = audioSessionId
+                    if (isSystemOrBoostMuted()) {
+                        exoPlayer?.volume = 0f
+                        syncExoAudioOffloadForMute(true)
+                    }
                     applyAudioEffects(audioSessionId)
                 }
             }
@@ -3400,12 +3414,17 @@ class ModernPlayerActivity : ComponentActivity() {
         } else {
             player.setMediaItem(mainItem)
         }
-        player.volume = if (isSystemOrBoostMuted()) 0f else 1f
+        val startMuted = isSystemOrBoostMuted()
+        player.volume = if (startMuted) 0f else 1f
+        if (startMuted) syncExoAudioOffloadForMute(true)
         player.prepare()
         if (resumePosMs > 0L) {
             player.seekTo(resumePosMs)
         }
         pendingResumePositionMs = -1L
+        if (isSystemOrBoostMuted()) {
+            player.volume = 0f
+        }
         player.playWhenReady = autoPlay
     }
 
@@ -4426,6 +4445,26 @@ class ModernPlayerActivity : ComponentActivity() {
         return AppSettings.audioBoost.value.coerceIn(0, maxCap)
     }
 
+    private fun syncExoAudioOffloadForMute(muted: Boolean) {
+        val selector = trackSelector ?: return
+        val desiredMode = if (AppSettings.audioOffload.value && !muted) {
+            androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+        } else {
+            androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+        }
+        val currentMode = selector.parameters.audioOffloadPreferences.audioOffloadMode
+        if (currentMode != desiredMode) {
+            selector.setParameters(
+                selector.buildUponParameters()
+                    .setAudioOffloadPreferences(
+                        androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                            .setAudioOffloadMode(desiredMode)
+                            .build()
+                    )
+            )
+        }
+    }
+
     private fun applyVolumeAndBoost(volPct: Float) {
         val maxCap = AppSettings.volumeBoostCapPct.value.coerceIn(100, 200).toFloat()
         val clamped = volPct.coerceIn(0f, maxCap)
@@ -4435,6 +4474,7 @@ class ModernPlayerActivity : ComponentActivity() {
         scheduleGesturePrefsFlush()
         if (activeEngineMode == PlaybackEngineMode.NATIVE) {
             exoPlayer?.volume = if (shouldMute) 0f else 1f
+            syncExoAudioOffloadForMute(shouldMute)
         } else {
             MpvEngineController.setMuted(shouldMute)
         }
@@ -4492,8 +4532,14 @@ class ModernPlayerActivity : ComponentActivity() {
             )
             return
         }
-        runOnUiThread {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
             exoPlayer?.volume = if (shouldMute) 0f else 1f
+            syncExoAudioOffloadForMute(shouldMute)
+        } else {
+            runOnUiThread {
+                exoPlayer?.volume = if (shouldMute) 0f else 1f
+                syncExoAudioOffloadForMute(shouldMute)
+            }
         }
         if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
         val boostPct = boostVal.coerceIn(0f, boostCap.toFloat())
@@ -4514,6 +4560,20 @@ class ModernPlayerActivity : ComponentActivity() {
                         runCatching { loudnessEnhancer?.release() }
                         loudnessEnhancer = null
                         boundVideoAudioSessionId = sessionId
+                    }
+
+                    // Never attach/enable positive DSP gain (LoudnessEnhancer/EQ/Limiter) while muted;
+                    // Qualcomm AudioFlinger/offload can otherwise leak a brief unmuted startup burst.
+                    if (shouldMute) {
+                        runCatching {
+                            loudnessEnhancer?.setTargetGain(0)
+                            loudnessEnhancer?.enabled = false
+                        }
+                        runCatching { equalizer?.enabled = false }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            runCatching { dynamicsProcessing?.enabled = false }
+                        }
+                        return@synchronized
                     }
 
                     try {
@@ -5280,6 +5340,8 @@ class ModernPlayerActivity : ComponentActivity() {
                     MpvEngineController.setMuted(muted)
                 } else {
                     exoPlayer?.volume = if (muted) 0f else 1f
+                    syncExoAudioOffloadForMute(muted)
+                    applyAudioEffects(activeAudioSessionId)
                 }
             }, 40L)
         }
