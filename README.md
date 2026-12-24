@@ -1,27 +1,39 @@
 <div align="center">
 
-<img src="docs/assets/icon.png" alt="MPVX Player Icon" width="112" />
+<img src="docs/assets/icon.png" alt="MPVX Player — Open-Source Android Video & Music Player Icon" width="112" />
 
 # MPVX Player
 
-### Dual-Engine 4K HDR Video & Hi-Res Music Studio for Android
+### Open-Source Dual-Engine 4K HDR Video & Hi-Res Music Player for Android
 
 Developed by **Creative Mind Studios** (`com.cmstudio.player`)
 
 [![Android](https://img.shields.io/badge/Android-7.1%2B%20(API%2025%E2%80%9336)-3DDC84?style=flat-square&logo=android&logoColor=white)](#requirements--tech-stack)
-[![Version](https://img.shields.io/badge/Version-1.1.0-0E7490?style=flat-square)](#build-from-source)
+[![Version](https://img.shields.io/badge/Version-1.1.1-0E7490?style=flat-square)](CHANGELOG.md)
+[![Build & Test](https://github.com/CM-Studio77/mpvx/actions/workflows/android.yml/badge.svg)](https://github.com/CM-Studio77/mpvx/actions/workflows/android.yml)
 [![Engines](https://img.shields.io/badge/Engines-libmpv%20%2B%20Media3%20ExoPlayer-00B4D8?style=flat-square)](#dual-playback-engines)
-[![Licence](https://img.shields.io/badge/License-GPL--3.0-8A8A8A?style=flat-square)](LICENSE)
+[![GitHub Stars](https://img.shields.io/github/stars/CM-Studio77/mpvx?style=flat-square&color=f59e0b)](https://github.com/CM-Studio77/mpvx/stargazers)
+[![License](https://img.shields.io/badge/License-GPL--3.0-8A8A8A?style=flat-square)](LICENSE)
 
-<br /><br />
+**MPVX Player** (also searched as **MPVX** / **mpv-x**) is a free, ad-free, open-source **Android video player** and **hi-res music player** built with Kotlin and Jetpack Compose Material 3. Powered by an automatic **dual-engine architecture** (**libmpv** + **AndroidX Media3 ExoPlayer**), it plays 4K HDR10/HLG MKV files, styled ASS/SSA (`libass`) subtitles, Anime4K GLSL shaders, synced `.lrc` lyrics, and network streams over **SMB, FTP, SFTP, WebDAV, Jellyfin, Navidrome, and Audiobookshelf**.
+
+<br />
 
 <a href="https://play.google.com/store/apps/details?id=com.cmstudio.player">
   <img src="docs/assets/google_play_badge.png" alt="Get MPVX Player on Google Play" width="320" />
 </a>
 
-<br /><br />
+<p>
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#detailed-features">Features</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="#build-from-source">Build</a> ·
+  <a href="#faq">FAQ</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="PRIVACY.md">Privacy</a>
+</p>
 
-<img src="docs/assets/banner.png" alt="MPVX Player Feature Banner" width="880" />
+<img src="docs/assets/banner.png" alt="MPVX Player Feature Banner — Dual-Engine 4K HDR Video & Music Studio" width="880" />
 
 </div>
 
@@ -121,7 +133,7 @@ Developed by **Creative Mind Studios** (`com.cmstudio.player`)
 - **43 Built-In Material 3 Themes**: Including `MPVX Cyan (Default)`, `MPVX Expressive`, `Dynamic (Material You)`, Light/Dark/System modes, true `#000000` AMOLED Pure Black, optional Liquid Glass surface blur, and a **Live Custom Theme Creator**.
 - **Search Across 135+ Settings**: Fast fuzzy settings index covering playback, HUD, subtitles, audio, library, network, and theme preferences.
 - **Validated `mpv.conf` & Encrypted Backups**: Apply safe verified `mpv.conf` overrides (unsafe scripts & shell hooks are blocked) and export/restore settings with AES-256-GCM passphrase `.mpvxbackup` files or WebDAV sync (`Privacy Vault PINs` and server tokens are always excluded).
-- **v1.1.0 Power Additions**: Subtitle tap-word dictionary & vocab flashcards, batch `.srt`/`.vtt` translation, Syncplay live chat/reactions/QR invites, smooth `0–8s` music crossfade & Drive Mode, Decoy Vault PIN, per-book Audiobookshelf speed/bookmarks, and per-folder auto-profiles.
+- **v1.1.0 & v1.1.1 Power Additions**: Subtitle tap-word dictionary & vocab flashcards, batch `.srt`/`.vtt` translation, Syncplay live chat/reactions/QR invites, smooth `0–8s` music crossfade & Drive Mode, Decoy Vault PIN, per-book Audiobookshelf speed/bookmarks, per-folder auto-profiles, directory-to-playlist import, playlist reordering, folder shuffle, improved Music Studio dock clearance, and hardened muted-startup handling on Native ExoPlayer HW+. See [`CHANGELOG.md`](CHANGELOG.md) for full release notes.
 
 ---
 
@@ -149,7 +161,7 @@ cd mpvx
 2. Build or verify using the Gradle wrapper:
 
 ```bash
-# Run unit tests (325 tests)
+# Run unit tests (376 tests)
 ./gradlew :app:testLatestUniversalDebugUnitTest
 
 # Build Debug APK
@@ -169,7 +181,34 @@ MPVX Player is offline-first and makes **no background telemetry or analytics co
 - **Optional SAF Storage Access**: Lets you grant explicit access to external USB/SD card directories.
 - **Network Requests**: Triggered only when you explicitly stream a network URL/LAN share or request an online subtitle search.
 
-See [`SECURITY.md`](SECURITY.md) for security reporting details.
+See [`PRIVACY.md`](PRIVACY.md) for the full privacy policy and [`SECURITY.md`](SECURITY.md) for security reporting details.
+
+---
+
+## FAQ
+
+**Is MPVX Player free and open source?**
+Yes. MPVX Player is free, ad-free, open-source software released under the **GPL-3.0** license with full source code on GitHub and published on Google Play.
+
+**What video, audio, and subtitle formats are supported?**
+MPVX supports MKV, MP4, AVI, WebM, MOV, TS, M2TS, FLAC, Opus, AAC, MP3, OGG, 10-bit HDR10/HLG video, and styled ASS/SSA (`libass`), SRT, WebVTT, TTML, SAMI, and PGS subtitles.
+
+**What is the difference between `libmpv` and Media3 ExoPlayer mode?**
+`libmpv` excels at complex MKV containers, styled ASS/SSA subtitles, HDR tone-mapping, and Anime4K GLSL shaders. Media3 ExoPlayer offers low-power hardware decoding with bundled FFmpeg, AV1 (`dav1d`), IAMF, and MPEG-H extensions. **Auto** mode chooses the best engine per stream automatically.
+
+**Does MPVX support Jellyfin, Navidrome, Audiobookshelf, SMB, and WebDAV?**
+Yes. You can browse and stream directly from SMB, FTP, SFTP, WebDAV, HTTP/M3U directories, Jellyfin, Navidrome (Subsonic), and Audiobookshelf servers with credentials protected by Android Keystore encryption.
+
+**Does MPVX Player collect telemetry or analytics?**
+No. Playback and indexing are offline-first. Network requests occur only when you explicitly stream a remote URL/server or trigger an online subtitle search.
+
+---
+
+## Contributing & Community
+
+- Contributions are welcome — read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) before opening a PR.
+- Found a bug or want a feature? Open an issue using our templates on [GitHub Issues](https://github.com/CM-Studio77/mpvx/issues).
+- If MPVX Player helps you, consider **starring the repository** on GitHub and leaving feedback on Google Play!
 
 ---
 
