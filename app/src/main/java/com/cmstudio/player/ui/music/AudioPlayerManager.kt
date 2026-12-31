@@ -178,6 +178,7 @@ object AudioPlayerManager {
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
+            .setReleaseTimeoutMs(1_500L)
             .build()
         created.shuffleModeEnabled = _isShuffle.value
         created.repeatMode = if (_isRepeat.value) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF

@@ -29,6 +29,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.text.Layout
@@ -206,6 +207,9 @@ class ModernPlayerActivity : ComponentActivity() {
         Thread(r, "mpvx-audio-fx").apply { isDaemon = true }
     }
     @Volatile private var lastAppliedScreenBrightness: Float = -1f
+    @Volatile private var lastBrightnessLayoutMs: Long = 0L
+    @Volatile private var cachedSysMuted: Boolean = false
+    @Volatile private var cachedSysMutedAtMs: Long = 0L
     @Volatile private var lastExoHadEffects: Boolean = false
     @Volatile private var lastExoEffectSignature: String = "0,0,0,0,0,0"
     @Volatile private var lastExoFilterFlushMs: Long = 0L
@@ -1841,8 +1845,14 @@ class ModernPlayerActivity : ComponentActivity() {
                             val clamped = brightness.coerceIn(0.01f, 2.0f)
                             val winBright = clamped.coerceIn(0.01f, 1.0f)
                             brightnessBoostAlphaState = if (clamped > 1.0f) ((clamped - 1.0f) * 0.20f).coerceIn(0f, 0.20f) else 0f
-                            if (abs(winBright - lastAppliedScreenBrightness) >= 0.004f) {
+                            val nowMs = SystemClock.uptimeMillis()
+                            val delta = abs(winBright - lastAppliedScreenBrightness)
+                            val shouldApplyWindow = lastAppliedScreenBrightness < 0f ||
+                                delta >= 0.04f ||
+                                (delta >= 0.015f && nowMs - lastBrightnessLayoutMs >= 33L)
+                            if (shouldApplyWindow) {
                                 lastAppliedScreenBrightness = winBright
+                                lastBrightnessLayoutMs = nowMs
                                 val params = window.attributes
                                 params.screenBrightness = winBright
                                 window.attributes = params
@@ -3263,6 +3273,8 @@ class ModernPlayerActivity : ComponentActivity() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setStuckBufferingDetectionTimeoutMs(120_000)
+            .setReleaseTimeoutMs(1_500L)
+            .setDetachSurfaceTimeoutMs(1_000L)
             .setSeekParameters(
                 if (AppSettings.fastSeekKeyframes.value) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT
             )
@@ -4075,6 +4087,13 @@ class ModernPlayerActivity : ComponentActivity() {
     private fun resolveLocalPath(uri: Uri): String? {
         if ("file".equals(uri.scheme, ignoreCase = true)) return uri.path
         if ("content".equals(uri.scheme, ignoreCase = true)) {
+            val authority = uri.authority.orEmpty()
+            // Avoid synchronous Binder IPC into slow cloud/SAF DocumentsProviders on main thread.
+            if (!authority.equals(MediaStore.AUTHORITY, ignoreCase = true) &&
+                !authority.startsWith("com.android.providers.media", ignoreCase = true)
+            ) {
+                return null
+            }
             try {
                 @Suppress("DEPRECATION")
                 contentResolver.query(uri, arrayOf(MediaStore.Video.Media.DATA), null, null, null)?.use { c ->
@@ -4778,10 +4797,21 @@ class ModernPlayerActivity : ComponentActivity() {
     private fun isSystemOrBoostMuted(overrideBoostPct: Float? = null): Boolean {
         val boostVal = overrideBoostPct ?: AppSettings.audioBoost.value.toFloat()
         if (boostVal <= 0.5f) return true
+        val nowMs = SystemClock.uptimeMillis()
+        if (nowMs - cachedSysMutedAtMs < 1_000L && cachedSysMutedAtMs > 0L) {
+            return cachedSysMuted
+        }
         val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
         val sysVol = runCatching { am.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrDefault(1)
         val sysMuted = runCatching { am.isStreamMute(AudioManager.STREAM_MUSIC) }.getOrDefault(false)
-        return sysVol <= 0 || sysMuted
+        val muted = sysVol <= 0 || sysMuted
+        cachedSysMuted = muted
+        cachedSysMutedAtMs = nowMs
+        return muted
+    }
+
+    private fun invalidateSystemMuteCache() {
+        cachedSysMutedAtMs = 0L
     }
 
     private fun resolveInitialMpvVolumePct(): Int {
@@ -4815,6 +4845,7 @@ class ModernPlayerActivity : ComponentActivity() {
         val shouldMute = clamped <= 0.5f
         val roundedInt = clamped.roundToInt()
         pendingBoostPrefValue = roundedInt
+        invalidateSystemMuteCache()
         scheduleGesturePrefsFlush()
         if (activeEngineMode == PlaybackEngineMode.NATIVE) {
             exoPlayer?.volume = if (shouldMute) 0f else 1f
@@ -5760,6 +5791,7 @@ class ModernPlayerActivity : ComponentActivity() {
         ) {
             ambientAuraHandler.postDelayed({
                 if (isDestroyed) return@postDelayed
+                invalidateSystemMuteCache()
                 val muted = isSystemOrBoostMuted()
                 if (activeEngineMode == PlaybackEngineMode.MPV) {
                     MpvEngineController.setMuted(muted)
