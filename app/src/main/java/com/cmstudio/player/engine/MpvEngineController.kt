@@ -217,6 +217,8 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
     @Volatile
     private var pendingInitialSubtitles: List<String> = emptyList()
     @Volatile
+    private var pendingSubtitlesEnabled: Boolean = true
+    @Volatile
     private var pendingInitialAudioUris: List<String> = emptyList()
     private val loadGeneration = java.util.concurrent.atomic.AtomicLong(0L)
     @Volatile
@@ -294,7 +296,8 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
         } else {
             config
         }
-        val (vo, gpuApi, gpuContext) = MpvBackendOptions.resolveVideoBackend(effectiveConfig)
+        val legacyAndroid10 = android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.Q
+        val (vo, gpuApi, gpuContext) = MpvBackendOptions.resolveVideoBackend(effectiveConfig, avoidGpuNext = legacyAndroid10)
         activeVoInUse = vo
 
         return try {
@@ -318,7 +321,7 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
             MPVLib.setOptionString("vo", "null")
             MPVLib.setOptionString("gpu-api", gpuApi)
             MPVLib.setOptionString("gpu-context", gpuContext)
-            MPVLib.setOptionString("hwdec", MpvBackendOptions.preferredHwdecMode(config.decoderPriority))
+            MPVLib.setOptionString("hwdec", MpvBackendOptions.preferredHwdecMode(config.decoderPriority, avoidZeroCopy = legacyAndroid10))
             if (config.useYuv420p) {
                 MPVLib.setOptionString("vf", "format=yuv420p")
             }
@@ -436,7 +439,7 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
             PlaybackDiagnosticsLog.info(
                 engine = "MPV",
                 category = "INIT",
-                message = "Initialized libmpv ($vo/$gpuApi, hwdec=${MpvBackendOptions.preferredHwdecMode(config.decoderPriority)})"
+                message = "Initialized libmpv ($vo/$gpuApi, hwdec=${MpvBackendOptions.preferredHwdecMode(config.decoderPriority, avoidZeroCopy = legacyAndroid10)})"
             )
             true
         } catch (t: Throwable) {
@@ -691,15 +694,16 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
                 return
             }
             if (isInitialized) {
-                // Suspend video track before destroying native window to prevent MediaCodec crash/black screen
+                // Detach VO/window/native Surface FIRST so Android never destroys ANativeWindow
+                // while libmpv/EGL still renders (prevents Android 10 eglSubDriverAndroid SIGSEGV).
+                runCatching { MPVLib.setPropertyString("vo", "null") }
+                runCatching { MPVLib.setPropertyString("force-window", "no") }
+                runCatching { MPVLib.detachSurface() }
                 val activeVid = runCatching { MPVLib.getPropertyString("vid")?.trim()?.toIntOrNull() }.getOrNull() ?: -1
                 if (activeVid > 0) {
                     suspendedVideoTrackId = activeVid
                     runCatching { MPVLib.setPropertyString("vid", "no") }
                 }
-                runCatching { MPVLib.setPropertyString("vo", "null") }
-                runCatching { MPVLib.setPropertyString("force-window", "no") }
-                runCatching { MPVLib.detachSurface() }
             }
             if (expectedSurface == null || attachedNativeSurface === expectedSurface) {
                 attachedNativeSurface = null
@@ -770,7 +774,8 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
         initialAudioUris: List<Uri> = emptyList(),
         autoPlay: Boolean = true,
         initialVolumePct: Int = 100,
-        initialMuted: Boolean = false
+        initialMuted: Boolean = false,
+        subtitlesEnabled: Boolean = true
     ) {
         val ctx = context.applicationContext
         cancelIdleCoreReap()
@@ -834,7 +839,32 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
                 MPVLib.setOptionString("http-header-fields", "")
             }
             val isRemoteLoad = isRemoteStreamUriString(playable)
+            val isBuiltInTorrent = com.cmstudio.player.torrent.MpvxTorrentEngine.isBuiltInStreamUrl(playable)
             currentMediaIsRemote = isRemoteLoad
+            val safeNetTimeout = com.cmstudio.player.torrent.MpvxTorrentRangeMath.calculateSafeNetworkTimeoutSec(
+                isBuiltInTorrent = isBuiltInTorrent,
+                userTimeoutSec = AppSettings.networkTimeoutSec.value
+            )
+            runCatching {
+                MPVLib.setOptionString("network-timeout", safeNetTimeout.toString())
+                MPVLib.setOptionString("cache-pause-wait", if (isBuiltInTorrent) "1.5" else "2.5")
+                MPVLib.setOptionString(
+                    "demuxer-lavf-o",
+                    if (isBuiltInTorrent) {
+                        "analyzeduration=10000000,probesize=10485760"
+                    } else {
+                        "analyzeduration=5000000,probesize=6291456"
+                    }
+                )
+                MPVLib.setOptionString(
+                    "stream-lavf-o",
+                    if (isBuiltInTorrent) {
+                        "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=3"
+                    } else {
+                        "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=5"
+                    }
+                )
+            }
             MPVLib.setPropertyBoolean("audio-pitch-correction", pitchCorrection)
             MPVLib.setPropertyDouble("speed", speed.toDouble().coerceIn(0.25, 4.0))
             val alang = MpvBackendOptions.mapPreferredLanguageToMpvCodes(AppSettings.audioLanguage.value)
@@ -844,12 +874,19 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
             MPVLib.setPropertyBoolean("mute", initialMuted || clampedInitVol <= 0)
             MPVLib.setOptionString("hr-seek", if (fastSeek) "no" else "yes")
             MPVLib.setOptionString("loop-file", if (repeatMode == "ONE") "inf" else "no")
+            if (subtitlesEnabled) {
+                MPVLib.setOptionString("sid", "auto")
+            } else {
+                MPVLib.setOptionString("sid", "no")
+                MPVLib.setOptionString("secondary-sid", "no")
+            }
 
             pendingAutoPlay = autoPlay
             pendingStartSeconds = if (startPositionMs > 0L) startPositionMs / 1000.0 else null
             pendingPlayableUri = playable
             pendingInitialSubtitles = resolvedSubs
             pendingInitialAudioUris = resolvedAudio
+            pendingSubtitlesEnabled = subtitlesEnabled
             loadGeneration.incrementAndGet()
 
             lastNativeLogError = null
@@ -906,12 +943,13 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
         initialAudioUris: List<Uri> = emptyList(),
         autoPlay: Boolean = true,
         initialVolumePct: Int = 100,
-        initialMuted: Boolean = false
+        initialMuted: Boolean = false,
+        subtitlesEnabled: Boolean = true
     ) = withContext(Dispatchers.IO) {
         loadMedia(
             context, uri, startPositionMs, headers, speed,
             pitchCorrection, fastSeek, repeatMode, initialSubUris, initialAudioUris, autoPlay,
-            initialVolumePct, initialMuted
+            initialVolumePct, initialMuted, subtitlesEnabled
         )
     }
 
@@ -1262,17 +1300,27 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
         val fg = String.format(Locale.US, "#FF%06X", (style.colorArgb.toInt() and 0x00FFFFFF))
         val clampedOpacity = style.bgOpacity.coerceIn(0f, 1f)
         val alphaHex = ((clampedOpacity * 255f).roundToInt() and 0xFF)
-        val bg = String.format(Locale.US, "#%02X%06X", alphaHex, (style.bgArgb.toInt() and 0x00FFFFFF))
+        val bgRgb = style.bgArgb.toInt() and 0x00FFFFFF
+        val bg = String.format(Locale.US, "#%02X%06X", alphaHex, bgRgb)
         MPVLib.setPropertyString("sub-color", fg)
         MPVLib.setPropertyString("sub-back-color", bg)
         if (clampedOpacity > 0.01f) {
-            // In mpv, sub-back-color only paints a real box when sub-border-style is background-box.
+            // In mpv/libass, SRT/VTT/ASS boxes use BorderStyle=3 with OutlineColour/BackColour
+            // encoded as ASS &HAABBGGRR& (inverted alpha: 00 = opaque, FF = transparent).
+            val assAlpha = (255 - alphaHex).coerceIn(0, 255)
+            val r = (bgRgb shr 16) and 0xFF
+            val g = (bgRgb shr 8) and 0xFF
+            val b = bgRgb and 0xFF
+            val assBoxColor = String.format(Locale.US, "&H%02X%02X%02X%02X&", assAlpha, b, g, r)
             MPVLib.setPropertyString("sub-border-style", "background-box")
             MPVLib.setPropertyDouble("sub-border-size", 4.0)
             MPVLib.setPropertyDouble("sub-shadow-offset", 0.0)
             MPVLib.setPropertyString("sub-shadow-color", "#00000000")
-            if (normalizedAss != "no") {
-                runCatching { MPVLib.setPropertyString("sub-ass-style-overrides", "BorderStyle=3") }
+            runCatching {
+                MPVLib.setPropertyString(
+                    "sub-ass-style-overrides",
+                    "BorderStyle=3,OutlineColour=$assBoxColor,BackColour=$assBoxColor,Shadow=0"
+                )
             }
         } else {
             runCatching { MPVLib.setPropertyString("sub-ass-style-overrides", "") }
@@ -1376,8 +1424,9 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
 
     fun needsReinitForRenderConfig(config: EngineRenderConfig): Boolean {
         if (!isInitialized) return false
-        return MpvBackendOptions.resolveVideoBackend(activeRenderConfig) !=
-            MpvBackendOptions.resolveVideoBackend(config) ||
+        val legacyAndroid10 = android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.Q
+        return MpvBackendOptions.resolveVideoBackend(activeRenderConfig, avoidGpuNext = legacyAndroid10) !=
+            MpvBackendOptions.resolveVideoBackend(config, avoidGpuNext = legacyAndroid10) ||
             activeRenderConfig.mpvProfile != config.mpvProfile
     }
 
@@ -1397,7 +1446,9 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
             statsPollingFuture = null
             releaseEngineLocked()
             val ok = initLocked(ctx, config, env)
-            if (ok && savedSurface != null && savedSurface.isValid) {
+            if (ok && savedSurface != null && savedSurface.isValid &&
+                (desiredSurface == null || desiredSurface === savedSurface)
+            ) {
                 attachSurfaceLocked(savedSurface, width, height, ctx)
             }
             ok
@@ -1417,8 +1468,9 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
     fun applyRenderAndShaderConfig(context: Context, config: EngineRenderConfig) {
         val appCtx = context.applicationContext
         runEngineLockedOrEnqueue {
-            val prevHwdec = MpvBackendOptions.preferredHwdecMode(activeRenderConfig.decoderPriority)
-            val nextHwdec = MpvBackendOptions.preferredHwdecMode(config.decoderPriority)
+            val legacyAndroid10 = android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.Q
+            val prevHwdec = MpvBackendOptions.preferredHwdecMode(activeRenderConfig.decoderPriority, avoidZeroCopy = legacyAndroid10)
+            val nextHwdec = MpvBackendOptions.preferredHwdecMode(config.decoderPriority, avoidZeroCopy = legacyAndroid10)
             activeRenderConfig = config
             if (!isInitialized) return@runEngineLockedOrEnqueue
             val shaderDir = File(appCtx.filesDir, "mpv/shaders/anime4k")
@@ -1526,7 +1578,10 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
         shaderDir: File,
         hwdecChanged: Boolean = false
     ) {
-        val targetHwdec = MpvBackendOptions.preferredHwdecMode(config.decoderPriority)
+        val targetHwdec = MpvBackendOptions.preferredHwdecMode(
+            config.decoderPriority,
+            avoidZeroCopy = android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.Q
+        )
         MPVLib.setPropertyString("hwdec", targetHwdec)
         if (hwdecChanged && _snapshot.value.isFileLoaded) {
             if (activeSurface?.isValid == true) {
@@ -2121,6 +2176,13 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
                         }
                         val subs = pendingInitialSubtitles
                         pendingInitialSubtitles = emptyList()
+                        val initSubsEnabled = pendingSubtitlesEnabled
+                        if (subs.isEmpty() && !initSubsEnabled) {
+                            runCatching {
+                                MPVLib.setPropertyString("sid", "no")
+                                MPVLib.setPropertyString("secondary-sid", "no")
+                            }
+                        }
                         subs.forEach { path ->
                             try {
                                 MPVLib.setPropertyString("sub-visibility", "yes")
@@ -2201,11 +2263,17 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
 
                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
                     if (w <= 0 || h <= 0 || !holder.surface.isValid) return
+                    cancelIdleCoreReap()
                     desiredSurface = holder.surface
                     activeSurface = holder.surface
                     runEngineLockedOrEnqueue {
                         if (!isInitialized || desiredSurface !== holder.surface || !holder.surface.isValid) return@runEngineLockedOrEnqueue
                         if (attachedNativeSurface !== holder.surface) {
+                            if (attachedNativeSurface != null) {
+                                runCatching { MPVLib.setPropertyString("vo", "null") }
+                                runCatching { MPVLib.detachSurface() }
+                                attachedNativeSurface = null
+                            }
                             MPVLib.attachSurface(holder.surface)
                             attachedNativeSurface = holder.surface
                             activeSurface = holder.surface

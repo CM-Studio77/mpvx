@@ -118,8 +118,15 @@ class MpvxOkHttpDataSource(
         transferInitializing(dataSpec)
 
         val request = buildRequest(dataSpec)
+        val activeCallFactory = if (
+            com.cmstudio.player.torrent.MpvxTorrentEngine.isBuiltInStreamUrl(dataSpec.uri.toString())
+        ) {
+            sharedTorrentClient
+        } else {
+            callFactory
+        }
         val executed: Response = try {
-            callFactory.newCall(request).execute()
+            activeCallFactory.newCall(request).execute()
         } catch (e: IOException) {
             throw HttpDataSource.HttpDataSourceException.createForIOException(
                 e,
@@ -368,8 +375,8 @@ class MpvxOkHttpDataSource(
             OkHttpClient.Builder()
                 .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
                 .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(25, TimeUnit.SECONDS)
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(35, TimeUnit.SECONDS)
                 .writeTimeout(15, TimeUnit.SECONDS)
                 .callTimeout(0, TimeUnit.SECONDS)
                 .followRedirects(true)
@@ -378,12 +385,25 @@ class MpvxOkHttpDataSource(
                 .build()
         }
 
+        // Dedicated long-timeout client for localhost built-in torrent loopback requests so even if
+        // ExoPlayer was created before the torrent URI was assigned, heavy 2–3 GB+ pieces never abort early.
+        val sharedTorrentClient: OkHttpClient by lazy {
+            sharedStreamingClient.newBuilder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(150, TimeUnit.SECONDS)
+                .writeTimeout(60, TimeUnit.SECONDS)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .retryOnConnectionFailure(true)
+                .build()
+        }
+
         fun clientForTimeout(timeoutSec: Int): OkHttpClient {
-            val safeSec = timeoutSec.coerceIn(15, 60).toLong()
+            val safeSec = timeoutSec.coerceIn(15, 150).toLong()
             return sharedStreamingClient.newBuilder()
-                .connectTimeout(safeSec, TimeUnit.SECONDS)
+                .connectTimeout(minOf(30L, safeSec), TimeUnit.SECONDS)
                 .readTimeout(maxOf(25L, safeSec), TimeUnit.SECONDS)
-                .writeTimeout(safeSec, TimeUnit.SECONDS)
+                .writeTimeout(minOf(60L, safeSec), TimeUnit.SECONDS)
                 .build()
         }
     }

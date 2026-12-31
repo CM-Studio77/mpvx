@@ -303,12 +303,12 @@ object MpvBackendOptions {
         }
     }
 
-    fun preferredHwdecMode(decoderPriority: String): String {
+    fun preferredHwdecMode(decoderPriority: String, avoidZeroCopy: Boolean = false): String {
         return when (normalizeDecoderPriority(decoderPriority)) {
-            "HW_ONLY" -> "mediacodec,mediacodec-copy"
+            "HW_ONLY" -> if (avoidZeroCopy) "mediacodec-copy,no" else "mediacodec,mediacodec-copy"
             "HW_COPY" -> "mediacodec-copy"
             "SW_PREFER" -> "no"
-            else -> "mediacodec-copy,mediacodec,no"
+            else -> if (avoidZeroCopy) "mediacodec-copy,no" else "mediacodec-copy,mediacodec,no"
         }
     }
 
@@ -411,9 +411,12 @@ object MpvBackendOptions {
         return if (fallbackOrd in targetLabels.indices) fallbackOrd else -1
     }
 
-    fun resolveVideoBackend(config: EngineRenderConfig): Triple<String, String, String> {
+    fun resolveVideoBackend(
+        config: EngineRenderConfig,
+        avoidGpuNext: Boolean = false
+    ): Triple<String, String, String> {
         val vulkanWanted = config.useVulkan && !config.forceOpenGlFallback
-        val vo = if (config.useGpuNext && !(config.anime4kEnabled && !vulkanWanted)) "gpu-next" else "gpu"
+        val vo = if (config.useGpuNext && !avoidGpuNext && !(config.anime4kEnabled && !vulkanWanted)) "gpu-next" else "gpu"
         val gpuApi = if (vulkanWanted) "vulkan" else "opengl"
         val gpuContext = if (vulkanWanted) "androidvk" else "android"
         return Triple(vo, gpuApi, gpuContext)
@@ -579,7 +582,7 @@ object PlayerGeometryMath {
     fun normalizeAspectMode(raw: String?): String {
         val trimmed = raw?.trim().orEmpty()
         return when (trimmed.lowercase(Locale.ROOT)) {
-            "", "fit", "default" -> "Fit"
+            "", "fit", "default", "auto" -> "Fit"
             "fill", "crop" -> "Fill"
             "zoom" -> "Zoom"
             "stretch" -> "Stretch"

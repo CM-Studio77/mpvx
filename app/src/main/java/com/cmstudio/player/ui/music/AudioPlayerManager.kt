@@ -94,10 +94,20 @@ object AudioPlayerManager {
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
+    private val _playbackSpeed = MutableStateFlow(1.0f)
+    val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
+
+    private fun notifyWidget() {
+        appContext?.let { ctx ->
+            runCatching { com.cmstudio.player.widget.AudioPlayerWidgetProvider.requestUpdate(ctx) }
+        }
+    }
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(playing: Boolean) {
             _isPlaying.value = playing
             AppSettings.setMiniPlayerPlaying(playing)
+            notifyWidget()
             if (playing) {
                 standbyReleaseJob?.cancel()
                 standbyReleaseJob = null
@@ -131,6 +141,7 @@ object AudioPlayerManager {
                 _durationMs.value = dur
                 _currentPositionMs.value = 0L
                 syncMiniPlayerUi(track, player.isPlaying)
+                notifyWidget()
             }
         }
 
@@ -170,6 +181,7 @@ object AudioPlayerManager {
             .build()
         created.shuffleModeEnabled = _isShuffle.value
         created.repeatMode = if (_isRepeat.value) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+        created.skipSilenceEnabled = AppSettings.musicSkipSilence.value
         created.addListener(playerListener)
         exoPlayer = created
         return created
@@ -304,6 +316,9 @@ object AudioPlayerManager {
         val sid = activeSessionId.takeIf { it != C.AUDIO_SESSION_ID_UNSET && it != 0 }
             ?: exoPlayer?.audioSessionId?.takeIf { it != C.AUDIO_SESSION_ID_UNSET && it != 0 }
             ?: return
+        if (activeSessionId == C.AUDIO_SESSION_ID_UNSET || activeSessionId == 0) {
+            activeSessionId = sid
+        }
         val targetBands = EqualizerPresetsCatalog.bandsForPreset(
             AppSettings.eqPreset.value,
             AppSettings.eqCustomBandsDb.value
@@ -364,8 +379,14 @@ object AudioPlayerManager {
 
     fun setPlaybackSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 3.0f)
+        _playbackSpeed.value = clamped
         val pitch = if (AppSettings.audioPitchCorrection.value) 1.0f else clamped
         exoPlayer?.playbackParameters = PlaybackParameters(clamped, pitch)
+    }
+
+    fun applySkipSilence(enabled: Boolean = AppSettings.musicSkipSilence.value) {
+        AppSettings.setMusicSkipSilence(enabled)
+        exoPlayer?.skipSilenceEnabled = enabled
     }
 
     fun setSleepTimerMinutes(minutes: Int) {
@@ -412,10 +433,18 @@ object AudioPlayerManager {
 
         val player = getOrCreatePlayer(ctx)
         val mediaItems = queue.map(::toMediaItem)
-        player.setMediaItems(mediaItems, safeIndex, startPositionMs.coerceAtLeast(0L))
-        player.prepare()
-        player.playWhenReady = true
-        player.play()
+        try {
+            player.setMediaItems(mediaItems, safeIndex, startPositionMs.coerceAtLeast(0L))
+            player.prepare()
+            player.playWhenReady = true
+            player.play()
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to start audio queue", t)
+            _lastError.value = t.localizedMessage ?: "Unable to play this audio file"
+            _isPlaying.value = false
+            AppSettings.setMiniPlayerPlaying(false)
+            return
+        }
 
         _isPlaying.value = true
         syncMiniPlayerUi(activeTrack, true)
@@ -423,18 +452,37 @@ object AudioPlayerManager {
         ensureServiceStarted()
     }
 
+    fun clearError() {
+        _lastError.value = null
+    }
+
     fun playTrack(track: RealAudioTrack) {
         val currentQueue = _playlist.value
         val existingIdx = currentQueue.indexOfFirst { it.id == track.id }
-        if (existingIdx >= 0 && exoPlayer != null && exoPlayer?.mediaItemCount == currentQueue.size) {
+        val player = exoPlayer
+        if (existingIdx >= 0 && player != null && player.mediaItemCount == currentQueue.size) {
+            _lastError.value = null
             _currentIndex.value = existingIdx
             _currentTrack.value = track
             _durationMs.value = track.durationMs
             _currentPositionMs.value = 0L
-            exoPlayer?.seekToDefaultPosition(existingIdx)
-            exoPlayer?.playWhenReady = true
-            exoPlayer?.play()
+            try {
+                player.seekToDefaultPosition(existingIdx)
+                if (player.playbackState == Player.STATE_IDLE) {
+                    player.prepare()
+                }
+                player.playWhenReady = true
+                player.play()
+            } catch (t: Throwable) {
+                Log.e(TAG, "Failed to play selected track", t)
+                _lastError.value = t.localizedMessage ?: "Unable to play this audio file"
+                _isPlaying.value = false
+                AppSettings.setMiniPlayerPlaying(false)
+                return
+            }
+            _isPlaying.value = true
             syncMiniPlayerUi(track, true)
+            startPositionPolling()
             ensureServiceStarted()
         } else {
             playQueue(listOf(track), 0)
@@ -526,7 +574,11 @@ object AudioPlayerManager {
         if (index !in list.indices) return
         list.removeAt(index)
         _playlist.value = list
-        exoPlayer?.removeMediaItem(index)
+        exoPlayer?.let { player ->
+            if (index < player.mediaItemCount) {
+                runCatching { player.removeMediaItem(index) }
+            }
+        }
         if (list.isEmpty()) {
             release()
             return
@@ -567,9 +619,9 @@ object AudioPlayerManager {
         mediaControllerFuture = null
         MediaPlaybackService.stopAndRelease()
         exoPlayer?.let { player ->
-            player.removeListener(playerListener)
-            player.stop()
-            player.release()
+            runCatching { player.removeListener(playerListener) }
+            runCatching { player.stop() }
+            runCatching { player.release() }
         }
         exoPlayer = null
         _isPlaying.value = false

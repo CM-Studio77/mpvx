@@ -1,0 +1,29 @@
+MPVX：4K 视频与媒体播放器将 Media3 ExoPlayer 与原生 libmpv 融为一体，是一款适用于 Android 手机、平板与 Android TV 的超流畅、无广告 HDR 视频播放器、MKV 播放器、网络流媒体播放器与高解析度音乐工作室。
+
+双引擎 4K UHD 与 HDR 播放
+- 双视频核心：在 AndroidX Media3 ExoPlayer（硬件 HDR10、HDR10+、Dolby Vision SurfaceFlinger 直通、AV1 dav1d、HEVC H.265、VP9 与缓存 HTTP 流媒体）与原生 libmpv（gpu-next、Vulkan、OpenGL ES、10-bit 色调映射、Anime4K 着色器及校验后的 mpv.conf）之间自动路由并实时切换。
+- 全格式支持：流畅播放 MKV、MP4、MOV、AVI、WebM、FLV、TS、M2TS、FLAC、ALAC、Opus 与高解析度音频。
+- 精准操控：可自由拖拽定制的 Glass 与 Classic HUD、9 种进度条样式、亮度/音量/进度手势、画中画（PiP）、A-B 区间循环、逐帧步进、0.25x-4.0x 倍速、缩放平移、章节切换及 Cast/TV 投屏接力。
+
+AI 字幕、查词与批量翻译
+- 完整字幕栈：清晰渲染 ASS/SSA（libass）、SRT、WebVTT、TTML、SAMI、内嵌 PGS 位图字幕，支持双字幕同步显示、延迟调节与在线字幕检索。
+- 字幕词典与单词卡：观影时点击字幕中的任意单词即可查看释义，并沉淀为个人生词卡片。
+- 实时与批量字幕翻译：实时翻译字幕台词，或将整份 SRT 与 VTT 字幕文件批量翻译为所需语言。
+
+TORRENT 流媒体、NAS、JELLYFIN 与一起看
+- Magnet 与 Torrent 视频播放：直接从用户提供的 magnet 链接和 .torrent 文件顺序串流视频，无需等待全部下载完成。
+- 网络与自建媒体服务器：通过 Android Keystore 加密凭据，安全浏览并播放 SMB v2/v3、FTP、SFTP、WebDAV、HTTP 目录、Jellyfin、Emby、Navidrome（Subsonic）、Audiobookshelf 及 M3U/IPTV 播放列表。
+- Syncplay Watch Party：与好友同步观影，内置房间实时聊天、悬浮聊天提示、快捷互动表情、可扫描二维码以及 mpvx://syncplay 邀请链接。
+
+音乐工作室、交叉淡入淡出、驾驶模式与有声书
+- Hi-Res 音频播放器：按歌曲、专辑、艺人、播放列表与文件夹浏览，支持 0-8 秒平滑交叉淡入淡出、10 段均衡器、低音增强、响度增强、音调调节、可视化效果、LRC 同步歌词与渐弱睡眠定时。
+- 驾驶模式：高对比度超大播放按钮，让车内操控更加安心省力。
+- Audiobookshelf 增强：为每本书单独记忆倍速（0.75x-3.0x）并保存带时间戳的书签。
+
+隐私保险库、伪装 PIN 与加密云备份
+- 隐蔽安全防护：通过 PIN/生物识别隐私保险库保护私人视频，并可选配伪装 PIN（Decoy Vault PIN）进一步提升隐私保护。
+- 文件夹播放配置与统计：按文件夹自动应用倍速、解码器优先级、HDR 预设与自动翻译，并查看 Watch Insights 与 Library Health。
+- 加密备份与 WebDAV 同步：使用 AES-256-GCM 口令加密导出/恢复 .mpvxbackup 设置文件，或直接通过 WebDAV 同步。
+- 疾速舒适体验：43 款 Material 3 主题（Dynamic Material You 与 AMOLED 纯黑）、支持检索 135+ 项设置、内置 18 种语言，零广告、零追踪。
+
+重要提示：MPVX Player 仅是一款离线与网络媒体播放器工具，用于播放您自己的本地媒体文件、用户自行配置的服务器以及用户自行提供的链接。本应用不托管、不提供、也不内置任何第三方视频或音频内容。

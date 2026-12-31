@@ -56,8 +56,11 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
     private val _watchStreakGoal = MutableStateFlow(WatchStreakGoal(currentStreakDays = 0, dailyGoalMinutes = 45, watchedTodayMinutes = 0))
     val watchStreakGoal: StateFlow<WatchStreakGoal> = _watchStreakGoal.asStateFlow()
 
-    private val _isLoading = MutableStateFlow(false)
+    private val _isLoading = MutableStateFlow(true)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    private val _hasCompletedInitialLoad = MutableStateFlow(false)
+    val hasCompletedInitialLoad: StateFlow<Boolean> = _hasCompletedInitialLoad.asStateFlow()
 
     private var loadJob: Job? = null
 
@@ -361,6 +364,7 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
             _folders.value = result.folders
             _historyEntries.value = result.history
             _watchStreakGoal.value = result.streakGoal
+            _hasCompletedInitialLoad.value = true
             _isLoading.value = false
         }
     }
@@ -566,15 +570,17 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
             val children = runCatching { dir.listFiles() }.getOrNull() ?: return
             for (child in children) {
                 if (collected.size >= maxTotal) break
-                val name = child.name ?: continue
+                val name = runCatching { child.name }.getOrNull() ?: continue
                 if (!includeHidden && name.startsWith(".")) continue
-                if (child.isDirectory) {
+                val isDir = runCatching { child.isDirectory }.getOrDefault(false)
+                val isFile = if (isDir) false else runCatching { child.isFile }.getOrDefault(false)
+                if (isDir) {
                     walkDir(child, "$relPath/$name", rootId, rootName, depth + 1)
-                } else if (child.isFile) {
-                    val mime = child.type.orEmpty().lowercase(Locale.ROOT)
+                } else if (isFile) {
+                    val mime = runCatching { child.type }.getOrNull().orEmpty().lowercase(Locale.ROOT)
                     val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
                     if (!mime.startsWith("video/") && ext !in videoExts) continue
-                    val fileUri = child.uri
+                    val fileUri = runCatching { child.uri }.getOrNull() ?: continue
                     val uriStr = fileUri.toString()
                     val nameKey = PlaybackHistoryBridge.extractFileName(name)
                     val matched = historyByUri[uriStr]
@@ -582,8 +588,8 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
                     val durMs = matched?.durationMs ?: 0L
                     val posMs = matched?.positionMs ?: 0L
                     val prog = if (durMs > 0L && posMs > 0L) (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f) else 0f
-                    val modMs = child.lastModified().takeIf { it > 0L } ?: System.currentTimeMillis()
-                    val sizeBytes = child.length().coerceAtLeast(0L)
+                    val modMs = runCatching { child.lastModified() }.getOrDefault(0L).takeIf { it > 0L } ?: System.currentTimeMillis()
+                    val sizeBytes = runCatching { child.length() }.getOrDefault(0L).coerceAtLeast(0L)
                     collected += MediaVideoItem(
                         id = uriStr,
                         title = name.substringBeforeLast('.', name),
@@ -613,8 +619,9 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
         treeUris.forEach { rawUri ->
             val parsed = runCatching { Uri.parse(rawUri) }.getOrNull() ?: return@forEach
             val root = runCatching { DocumentFile.fromTreeUri(app, parsed) }.getOrNull() ?: return@forEach
-            if (!root.exists() || !root.isDirectory) return@forEach
-            val rootName = root.name ?: parsed.lastPathSegment ?: "SAF Folder"
+            val rootValid = runCatching { root.exists() && root.isDirectory }.getOrDefault(false)
+            if (!rootValid) return@forEach
+            val rootName = runCatching { root.name }.getOrNull() ?: parsed.lastPathSegment ?: "SAF Folder"
             walkDir(root, "SAF/$rootName", "saf:$rawUri", rootName, 0)
         }
         return collected

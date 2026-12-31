@@ -296,7 +296,7 @@ fun VaultScreen(
             modifier = modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                .background(MaterialTheme.colorScheme.background)
+                .background(if (com.cmstudio.player.ui.theme.LocalHasCustomWallpaper.current) Color.Transparent else MaterialTheme.colorScheme.background)
         ) {
             Row(
                 modifier = Modifier

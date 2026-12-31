@@ -21,6 +21,7 @@ public final class App extends Application implements ImageLoaderFactory {
     public void onCreate() {
         super.onCreate();
         com.cmstudio.player.ui.AppSettings.init(this);
+        com.cmstudio.player.diagnostics.MpvxTelemetry.init(this);
         AppLanguage.start(this);
         Showcase.start(this);
         AppTheme.start(this);
@@ -45,6 +46,13 @@ public final class App extends Application implements ImageLoaderFactory {
                         appContext,
                         thread != null ? thread.getName() : "unknown",
                         error
+                );
+            } catch (Throwable ignored) {
+            }
+            try {
+                com.cmstudio.player.diagnostics.MpvxTelemetry.recordCrashBreadcrumb(
+                        "uncaught_thread=" + (thread != null ? thread.getName() : "unknown") +
+                                " err=" + (error != null ? error.getClass().getSimpleName() : "null")
                 );
             } catch (Throwable ignored) {
             }

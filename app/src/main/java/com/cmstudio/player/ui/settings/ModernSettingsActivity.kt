@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.core.view.WindowCompat
 import com.cmstudio.player.ui.AppSettings
 import com.cmstudio.player.ui.theme.MpvxTheme
 
@@ -25,6 +26,15 @@ class ModernSettingsActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val systemDarkInitial = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val initialBarStyle = SystemBarStyle.auto(
+            lightScrim = android.graphics.Color.TRANSPARENT,
+            darkScrim = android.graphics.Color.TRANSPARENT,
+        ) { systemDarkInitial }
+        enableEdgeToEdge(
+            statusBarStyle = initialBarStyle,
+            navigationBarStyle = initialBarStyle,
+        )
         super.onCreate(savedInstanceState)
         AppSettings.init(this)
         applyEdgeToEdgeMode()
@@ -60,7 +70,11 @@ class ModernSettingsActivity : ComponentActivity() {
             ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
+                    color = if (com.cmstudio.player.ui.theme.LocalHasCustomWallpaper.current) {
+                        androidx.compose.ui.graphics.Color.Transparent
+                    } else {
+                        MaterialTheme.colorScheme.background
+                    }
                 ) {
                     SettingsScreen(
                         onBackClick = { finish() },
@@ -77,14 +91,9 @@ class ModernSettingsActivity : ComponentActivity() {
             "LIGHT" -> false
             else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         }
-        val synchronizedBarStyle = SystemBarStyle.auto(
-            lightScrim = android.graphics.Color.TRANSPARENT,
-            darkScrim = android.graphics.Color.TRANSPARENT,
-        ) { dark }
-        enableEdgeToEdge(
-            statusBarStyle = synchronizedBarStyle,
-            navigationBarStyle = synchronizedBarStyle,
-        )
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !dark
+        controller.isAppearanceLightNavigationBars = !dark
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }

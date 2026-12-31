@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -118,7 +119,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -151,6 +152,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -259,6 +261,9 @@ fun MainScreen(
     folders: List<MediaFolderItem>,
     historyEntries: List<PlaybackHistoryEntry> = emptyList(),
     watchStreakGoal: WatchStreakGoal,
+    isLibraryLoading: Boolean = false,
+    hasCompletedInitialLoad: Boolean = true,
+    onRequestMediaPermission: (() -> Unit)? = null,
     requestedDestinationId: String? = null,
     onConsumeRequestedDestination: () -> Unit = {},
     onVideoClick: (MediaVideoItem) -> Unit,
@@ -372,6 +377,9 @@ fun MainScreen(
             showStealthVaultOverlay = true
             return
         }
+        if (tabName == "MUSIC" && parts.getOrNull(1).equals("NOW_PLAYING", ignoreCase = true)) {
+            isExpandedMusicPlayerOpen = true
+        }
         val directMatch = destinations.firstOrNull { it.name == tabName }
             ?: if (tabName == "LIBRARY") destinations.firstOrNull { it == MainNavDestination.HOME } else null
         if (directMatch != null) {
@@ -473,9 +481,11 @@ fun MainScreen(
         label = "nav_label_visibility"
     )
 
+    val hasWallpaper = com.cmstudio.player.ui.theme.LocalHasCustomWallpaper.current
+    val surfaceBg = if (hasWallpaper) Color.Transparent else MaterialTheme.colorScheme.background
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = surfaceBg,
         contentColor = MaterialTheme.colorScheme.onBackground,
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { innerPadding ->
@@ -483,7 +493,7 @@ fun MainScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .background(MaterialTheme.colorScheme.background)
+                .background(surfaceBg)
         ) {
             HorizontalPager(
                 state = pagerState,
@@ -557,7 +567,9 @@ fun MainScreen(
                             onFolderOpenChanged = { open -> isHomeFolderOpen = open },
                             onOpenSystemPickerFile = onOpenSystemPickerFile,
                             requestedQuickFilter = requestedLibraryQuickFilter,
-                            requestedQuickFilterSeq = requestedLibraryQuickFilterSeq
+                            requestedQuickFilterSeq = requestedLibraryQuickFilterSeq,
+                            isLoading = isLibraryLoading || !hasCompletedInitialLoad,
+                            onRequestMediaPermission = onRequestMediaPermission
                         )
                     }
 
@@ -565,6 +577,9 @@ fun MainScreen(
                         MusicScreen(
                             onTrackPlay = { title, artist ->
                                 AppSettings.updateMiniPlayer(title, artist, true)
+                            },
+                            onOpenNowPlaying = {
+                                isExpandedMusicPlayerOpen = true
                             }
                         )
                     }
@@ -696,10 +711,32 @@ fun MainScreen(
             }
 
             // Floating Bottom Dock (Mini-player & Pill Navigation Bar)
+            val isBottomDockVisible = (isMiniPlayerActive && !isHomeSelectionMode && !showStealthVaultOverlay) ||
+                (destinations.size > 1 && !isHomeSelectionMode && !showStealthVaultOverlay && !isInsideSubView)
+            val bottomDockScrimAlpha by animateFloatAsState(
+                targetValue = if (isBottomDockVisible) 1f else 0f,
+                animationSpec = tween(durationMillis = 200),
+                label = "bottom_dock_scrim_alpha"
+            )
+            val bottomDockScrimColor = MaterialTheme.colorScheme.background
+            val bottomDockScrimBrush = remember(bottomDockScrimColor) {
+                Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.35f to bottomDockScrimColor.copy(alpha = 0.58f),
+                    0.68f to bottomDockScrimColor.copy(alpha = 0.86f),
+                    1.0f to bottomDockScrimColor.copy(alpha = 0.94f)
+                )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
+                    .drawBehind {
+                        if (bottomDockScrimAlpha > 0.01f) {
+                            drawRect(brush = bottomDockScrimBrush, alpha = bottomDockScrimAlpha)
+                        }
+                    }
+                    .padding(top = 28.dp)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                     .padding(bottom = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -750,50 +787,60 @@ fun MainScreen(
         }
     }
 
-    // Expanded Music Player Sheet
-    if (isExpandedMusicPlayerOpen) {
-        val currentTrack by AudioPlayerManager.currentTrack.collectAsState()
-        val sleepRemainingMs by AudioPlayerManager.sleepTimerRemainingMs.collectAsState()
-        val sheetState = rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
-        )
-        ModalBottomSheet(
-            onDismissRequest = { isExpandedMusicPlayerOpen = false },
-            sheetState = sheetState,
-            dragHandle = null,
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            if (currentTrack != null) {
-                val isMusicPlaying by AudioPlayerManager.isPlaying.collectAsState()
-                val currentPosMs by AudioPlayerManager.currentPositionMs.collectAsState()
-                val durationMs by AudioPlayerManager.durationMs.collectAsState()
-                val isShuffle by AudioPlayerManager.isShuffle.collectAsState()
-                val isRepeat by AudioPlayerManager.isRepeat.collectAsState()
+    // Expanded Music Player in-window overlay (avoids Material3 ModalBottomSheet Dialog drag flicker)
+    val expandedTrack by AudioPlayerManager.currentTrack.collectAsState()
+    val expandedSleepRemainingMs by AudioPlayerManager.sleepTimerRemainingMs.collectAsState()
+    com.cmstudio.player.ui.music.NowPlayingOverlaySheet(
+        visible = isExpandedMusicPlayerOpen && expandedTrack != null,
+        onDismiss = { isExpandedMusicPlayerOpen = false }
+    ) {
+        val activeTrack = expandedTrack
+        if (activeTrack != null) {
+            val isMusicPlaying by AudioPlayerManager.isPlaying.collectAsState()
+            val currentPosMs by AudioPlayerManager.currentPositionMs.collectAsState()
+            val durationMs by AudioPlayerManager.durationMs.collectAsState()
+            val isShuffle by AudioPlayerManager.isShuffle.collectAsState()
+            val isRepeat by AudioPlayerManager.isRepeat.collectAsState()
 
-                FullNowPlayingContent(
-                    track = currentTrack!!,
-                    isPlaying = isMusicPlaying,
-                    currentPosMs = currentPosMs,
-                    durationMs = durationMs,
-                    isShuffle = isShuffle,
-                    isRepeat = isRepeat,
-                    sleepRemainingMs = sleepRemainingMs,
-                    onPlayPauseClick = { AudioPlayerManager.togglePlayPause() },
-                    onSeekMs = { AudioPlayerManager.seekTo(it) },
-                    onNextClick = { AudioPlayerManager.playNext() },
-                    onPrevClick = { AudioPlayerManager.playPrevious() },
-                    onShuffleClick = { AudioPlayerManager.toggleShuffle() },
-                    onRepeatClick = { AudioPlayerManager.toggleRepeat() },
-                    onOpenEqualizer = { showMiniEqSheet = true },
-                    onOpenSleepTimer = { showMiniSleepSheet = true },
-                    onMinimizeClick = { isExpandedMusicPlayerOpen = false }
-                )
-            } else {
-                LaunchedEffect(Unit) {
+            FullNowPlayingContent(
+                track = activeTrack,
+                isPlaying = isMusicPlaying,
+                currentPosMs = currentPosMs,
+                durationMs = durationMs,
+                isShuffle = isShuffle,
+                isRepeat = isRepeat,
+                sleepRemainingMs = expandedSleepRemainingMs,
+                onPlayPauseClick = { AudioPlayerManager.togglePlayPause() },
+                onSeekMs = { AudioPlayerManager.seekTo(it) },
+                onNextClick = { AudioPlayerManager.playNext() },
+                onPrevClick = { AudioPlayerManager.playPrevious() },
+                onShuffleClick = { AudioPlayerManager.toggleShuffle() },
+                onRepeatClick = { AudioPlayerManager.toggleRepeat() },
+                onOpenEqualizer = { showMiniEqSheet = true },
+                onOpenSleepTimer = { showMiniSleepSheet = true },
+                onOpenInVideoPlayer = { trackToOpen ->
                     isExpandedMusicPlayerOpen = false
-                }
-            }
+                    val openUri = if (trackToOpen.isRadio && trackToOpen.streamUrl.isNotBlank()) {
+                        runCatching { Uri.parse(trackToOpen.streamUrl) }.getOrDefault(trackToOpen.uri)
+                    } else {
+                        trackToOpen.uri
+                    }
+                    val videoIntent = android.content.Intent(
+                        mainContext,
+                        com.cmstudio.player.ui.player.ModernPlayerActivity::class.java
+                    ).apply {
+                        action = android.content.Intent.ACTION_VIEW
+                        setDataAndType(openUri, "audio/*")
+                        putExtra("video_uri", openUri.toString())
+                        putExtra("video_title", trackToOpen.title)
+                        putExtra("from_home", true)
+                        putExtra(com.cmstudio.player.ui.music.AudioIntentHelper.EXTRA_FORCE_VIDEO_PLAYER, true)
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    runCatching { mainContext.startActivity(videoIntent) }
+                },
+                onMinimizeClick = { isExpandedMusicPlayerOpen = false }
+            )
         }
     }
 
@@ -2024,7 +2071,7 @@ fun PlaylistsModule(
                         }
                     }
                 } else {
-                items(playlists, key = { it.id }) { playlist ->
+                itemsIndexed(playlists, key = { _, it -> it.id }) { pIndex, playlist ->
                     val mosaicModels = remember(playlist, videoMap) {
                         playlist.itemUris.mapNotNull { key ->
                             videoMap[key]?.thumbnailUri ?: runCatching { Uri.parse(key) }.getOrNull()
@@ -2057,6 +2104,20 @@ fun PlaylistsModule(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                            IconButton(
+                                onClick = { AppSettings.movePlaylist(playlist.id, -1) },
+                                enabled = pIndex > 0,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move playlist up", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton(
+                                onClick = { AppSettings.movePlaylist(playlist.id, +1) },
+                                enabled = pIndex < playlists.lastIndex,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move playlist down", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             IconButton(onClick = { AppSettings.deletePlaylist(playlist.id) }) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete Playlist", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2193,6 +2254,7 @@ fun PlaylistsModule(
 
     if (showAddItemsDialog && selectedPlaylist != null) {
         var addTab by remember { mutableStateOf("VIDEOS") }
+        val selectedUriSet = remember(selectedPlaylist.itemUris) { selectedPlaylist.itemUris.toHashSet() }
         val videoFolderGroups = remember(allVideos) {
             allVideos.groupBy { video ->
                 video.folderId.ifBlank {
@@ -2225,9 +2287,9 @@ fun PlaylistsModule(
                             )
                         }
                         if (addTab == "VIDEOS") {
-                            LazyColumn(modifier = Modifier.height(260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LazyColumn(modifier = Modifier.heightIn(min = 240.dp, max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(allVideos, key = { it.id }) { video ->
-                                    val included = video.id in selectedPlaylist.itemUris
+                                    val included = video.id in selectedUriSet
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -2248,20 +2310,22 @@ fun PlaylistsModule(
                                 }
                             }
                         } else {
-                            LazyColumn(modifier = Modifier.height(260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LazyColumn(modifier = Modifier.heightIn(min = 240.dp, max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(videoFolderGroups, key = { it.key }) { (folderPath, folderVideos) ->
                                     val folderName = folderVideos.firstOrNull()?.folderName?.ifBlank { folderPath.substringAfterLast('/') } ?: folderPath.substringAfterLast('/')
                                     val ids = folderVideos.map { it.id }
-                                    val allIncluded = ids.isNotEmpty() && ids.all { it in selectedPlaylist.itemUris }
+                                    val allIncluded = ids.isNotEmpty() && ids.all { it in selectedUriSet }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(if (allIncluded) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
                                             .clickable {
-                                                val added = AppSettings.addVideosToPlaylist(selectedPlaylist.id, ids)
-                                                if (added > 0) {
-                                                    Toast.makeText(context, "Added $added videos from $folderName", Toast.LENGTH_SHORT).show()
+                                                scope.launch {
+                                                    val added = AppSettings.addVideosToPlaylistAsync(selectedPlaylist.id, ids)
+                                                    if (added > 0) {
+                                                        Toast.makeText(context, "Added $added videos from $folderName", Toast.LENGTH_SHORT).show()
+                                                    }
                                                 }
                                             }
                                             .padding(10.dp),
@@ -3070,6 +3134,7 @@ fun NetworkHubModule(
                         NetworkSharesModule(
                             onPlayStream = onPlayStream,
                             embeddedInHub = true,
+                            isMiniPlayerActive = isMiniPlayerActive,
                             externalAddTrigger = addShareTrigger,
                             onBrowsingStateChanged = { isBrowsingActiveShare = it },
                             onOpenTorrentLink = { link -> pendingTorrentLink = link },
@@ -3113,7 +3178,7 @@ fun NetworkHubModule(
         }
 
         if (selectedSubTab == 0 && !isBrowsingActiveShare) {
-            FloatingActionButton(
+            SmallFloatingActionButton(
                 onClick = { addShareTrigger++ },
                 shape = CircleShape,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -3121,9 +3186,13 @@ fun NetworkHubModule(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
-                    .padding(end = 20.dp, bottom = if (isMiniPlayerActive) 156.dp else 94.dp)
+                    .padding(end = 16.dp, bottom = if (isMiniPlayerActive) 168.dp else 104.dp)
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Add Network Server")
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "Add Network Server",
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
     }
@@ -3159,6 +3228,7 @@ fun NetworkSharesModule(
     onPlayStream: (String) -> Unit,
     modifier: Modifier = Modifier,
     embeddedInHub: Boolean = false,
+    isMiniPlayerActive: Boolean = false,
     externalAddTrigger: Int = 0,
     onBrowsingStateChanged: (Boolean) -> Unit = {},
     onOpenTorrentLink: (String) -> Unit = {}
@@ -3607,7 +3677,19 @@ fun NetworkSharesModule(
                         }
                     )
                 }
-                item { Spacer(modifier = Modifier.height(80.dp)) }
+                item {
+                    Spacer(
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .height(
+                                if (embeddedInHub) {
+                                    if (isMiniPlayerActive) 128.dp else 68.dp
+                                } else {
+                                    80.dp
+                                }
+                            )
+                    )
+                }
             }
         }
     }

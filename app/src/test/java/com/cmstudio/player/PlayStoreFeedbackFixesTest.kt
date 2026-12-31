@@ -302,8 +302,17 @@ class PlayStoreFeedbackFixesTest {
         assertTrue(proguard.readText().contains("androidx.media3.effect.**"))
 
         val manifestText = java.io.File(VerificationTestSupport.resolveAppDir(), "src/main/AndroidManifest.xml").readText()
-        assertFalse("Manifest must not register unverified http web links", manifestText.contains("""android:scheme="http""""))
-        assertFalse("Manifest must not register unverified https web links", manifestText.contains("""android:scheme="https""""))
+        val manifestNoComments = Regex("""<!--[\s\S]*?-->""").replace(manifestText, "")
+        val httpFilters = manifestNoComments.split("<intent-filter>")
+            .drop(1)
+            .map { it.substringBefore("</intent-filter>") }
+            .filter { it.contains("""android:scheme="http"""") || it.contains("""android:scheme="https"""") }
+        assertTrue("Expected at least one http/https streaming intent-filter", httpFilters.isNotEmpty())
+        httpFilters.forEach { block ->
+            assertFalse("http/https streaming filter must not declare android:host (App Link warning)", block.contains("android:host="))
+            assertFalse("http/https streaming filter must not declare pathPattern (App Link warning)", block.contains("android:pathPattern="))
+            assertTrue("http/https streaming filter must restrict by mimeType", block.contains("android:mimeType="))
+        }
     }
 
     @Test
@@ -466,10 +475,19 @@ class PlayStoreFeedbackFixesTest {
         assertEquals("https://image.tmdb.org/t/p/w1280/b.jpg", wyzieMatches[0].backdropUrl)
 
         val manifestText = java.io.File(VerificationTestSupport.resolveAppDir(), "src/main/AndroidManifest.xml").readText()
-        assertTrue(manifestText.contains("""android:scheme="magnet""""))
-        assertTrue(manifestText.contains("""android:scheme="torrent""""))
-        assertFalse(manifestText.contains("""android:scheme="http""""))
-        assertFalse(manifestText.contains("""android:scheme="https""""))
+        val manifestNoComments = Regex("""<!--[\s\S]*?-->""").replace(manifestText, "")
+        assertTrue(manifestNoComments.contains("""android:scheme="magnet""""))
+        assertTrue(manifestNoComments.contains("""android:scheme="torrent""""))
+        val httpFilters = manifestNoComments.split("<intent-filter>")
+            .drop(1)
+            .map { it.substringBefore("</intent-filter>") }
+            .filter { it.contains("""android:scheme="http"""") || it.contains("""android:scheme="https"""") }
+        assertTrue(httpFilters.isNotEmpty())
+        httpFilters.forEach { block ->
+            assertFalse(block.contains("android:host="))
+            assertFalse(block.contains("android:pathPattern="))
+            assertTrue(block.contains("android:mimeType="))
+        }
     }
 
     @Test

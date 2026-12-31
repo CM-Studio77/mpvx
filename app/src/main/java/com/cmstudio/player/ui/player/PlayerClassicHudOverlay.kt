@@ -146,10 +146,15 @@ internal fun VideoPlayerClassicHud(
     showLoopOverlay: Boolean,
     showPipOverlay: Boolean,
     showScreenshotOverlay: Boolean,
+    showBackgroundPlayOverlay: Boolean = true,
+    showPlayerClock: Boolean = true,
+    showRemainingTimeDefault: Boolean = true,
+    clockFormat: String = "SYSTEM",
     showHudTelemetry: Boolean,
     showSeekTimeInHud: Boolean,
     showBufferedRangeOnSeekbar: Boolean,
     showChaptersOnSeekbar: Boolean,
+    seekOnRelease: Boolean = false,
     showProviderStatusOverlay: Boolean,
     introOutroEnabled: Boolean,
     autoSkipIntro: Boolean,
@@ -235,7 +240,20 @@ internal fun VideoPlayerClassicHud(
     onNextTrack: () -> Unit,
     onSeek: (Long) -> Unit
 ) {
-    var showRemainingTime by remember { mutableStateOf(true) }
+    var showRemainingTime by remember(showRemainingTimeDefault) { mutableStateOf(showRemainingTimeDefault) }
+    val clockContext = androidx.compose.ui.platform.LocalContext.current
+    var classicClockText by remember(clockFormat) {
+        mutableStateOf(
+            com.cmstudio.player.ui.player.glass.formatLivePlayerClock(clockContext, clockFormat)
+        )
+    }
+    LaunchedEffect(controlsVisible, showPlayerClock, clockFormat) {
+        if (!controlsVisible || !showPlayerClock) return@LaunchedEffect
+        while (true) {
+            classicClockText = com.cmstudio.player.ui.player.glass.formatLivePlayerClock(clockContext, clockFormat)
+            kotlinx.coroutines.delay(15_000L)
+        }
+    }
     var playButtonScaleTarget by remember { mutableFloatStateOf(1.0f) }
     val playButtonScale by animateFloatAsState(
         targetValue = playButtonScaleTarget,
@@ -278,6 +296,7 @@ internal fun VideoPlayerClassicHud(
                     "ASPECT_RATIO" -> showAspectOverlay
                     "PLAYBACK_SPEED" -> showSpeedOverlay
                     "DECODER" -> showDecoderOverlay
+                    "BACKGROUND_PLAYBACK" -> showBackgroundPlayOverlay
                     "SHUFFLE" -> showShuffleOverlay
                     "REPEAT_MODE" -> showLoopOverlay
                     "PICTURE_IN_PICTURE" -> showPipOverlay
@@ -804,6 +823,7 @@ internal fun VideoPlayerClassicHud(
                     var scrubFraction by remember { mutableStateOf<Float?>(null) }
                     var lastScrubDispatchMs by remember { mutableLongStateOf(0L) }
                     val latestDurForSeekbar by rememberUpdatedState(durationMs)
+                    val latestSeekOnRelease by rememberUpdatedState(seekOnRelease)
                     val activeFraction = scrubFraction ?: progressFraction
                     val activeDisplayMs = if (scrubFraction != null && durationMs > 0L) {
                         (scrubFraction!! * durationMs).toLong().coerceIn(0L, durationMs)
@@ -844,14 +864,28 @@ internal fun VideoPlayerClassicHud(
                     val remainingMs = (durationMs - activeDisplayMs).coerceAtLeast(0L)
                     val leftTimeLabel: @Composable () -> Unit = {
                         if (showSeekTimeInHud) {
-                            Text(
-                                text = formatDuration(activeDisplayMs),
-                                style = MaterialTheme.typography.labelMedium.copy(shadow = timeShadow),
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = formatDuration(activeDisplayMs),
+                                    style = MaterialTheme.typography.labelMedium.copy(shadow = timeShadow),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                                if (showPlayerClock && classicClockText.isNotBlank()) {
+                                    Text(
+                                        text = classicClockText,
+                                        style = MaterialTheme.typography.labelSmall.copy(shadow = timeShadow),
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                     }
                     val rightTimeLabel: @Composable () -> Unit = {
@@ -906,10 +940,12 @@ internal fun VideoPlayerClassicHud(
                                         if (dur > 0L) {
                                             val frac = (change.position.x / seekBarWidthPx).coerceIn(0f, 1f)
                                             scrubFraction = frac
-                                            val now = SystemClock.uptimeMillis()
-                                            if (now - lastScrubDispatchMs >= 180L) {
-                                                lastScrubDispatchMs = now
-                                                onSeek((frac * dur).toLong())
+                                            if (!latestSeekOnRelease) {
+                                                val now = SystemClock.uptimeMillis()
+                                                if (now - lastScrubDispatchMs >= 180L) {
+                                                    lastScrubDispatchMs = now
+                                                    onSeek((frac * dur).toLong())
+                                                }
                                             }
                                         }
                                     }

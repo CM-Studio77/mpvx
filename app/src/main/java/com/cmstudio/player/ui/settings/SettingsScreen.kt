@@ -226,7 +226,7 @@ fun SettingsScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(if (com.cmstudio.player.ui.theme.LocalHasCustomWallpaper.current) Color.Transparent else MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
             .navigationBarsPadding()
     ) {
@@ -381,7 +381,7 @@ private fun SettingsDashboardScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(if (com.cmstudio.player.ui.theme.LocalHasCustomWallpaper.current) Color.Transparent else MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1331,6 +1331,7 @@ private fun PlaybackDetailScreen(
     val pitchCorrection by AppSettings.audioPitchCorrection.collectAsState()
     val seekInterval by AppSettings.seekIntervalSeconds.collectAsState()
     val fastSeek by AppSettings.fastSeekKeyframes.collectAsState()
+    val seekOnRelease by AppSettings.seekOnRelease.collectAsState()
     val autoNext by AppSettings.autoPlayNext.collectAsState()
     val rememberAspect by AppSettings.rememberAspectPerVideo.collectAsState()
     val closeAfterEnd by AppSettings.closeAfterEndOfPlayback.collectAsState()
@@ -1382,6 +1383,14 @@ private fun PlaybackDetailScreen(
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 SwitchPreferenceRow("Fast Seek (Nearest Keyframe)", "Seek faster along keyframes (OFF = frame-exact seek)", fastSeek) {
                     AppSettings.setFastSeekKeyframes(it)
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                SwitchPreferenceRow("Seek on Release (Smooth Scrub)", "Preview timestamp while dragging and seek on lift (smoother for 4K & torrents)", seekOnRelease) {
+                    AppSettings.setSeekOnRelease(it)
+                    com.cmstudio.player.diagnostics.MpvxTelemetry.logEvent(
+                        "pref_seek_on_release",
+                        mapOf("enabled" to it)
+                    )
                 }
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 SwitchPreferenceRow("Auto-Play Next Video", "Play next item automatically when current file finishes", autoNext) {
@@ -1993,6 +2002,8 @@ private fun AudioDetailScreen(onBack: () -> Unit) {
     val boost by AppSettings.audioBoost.collectAsState()
     val offload by AppSettings.audioOffload.collectAsState()
     val nightMode by AppSettings.nightModeCompressor.collectAsState()
+    val skipSilence by AppSettings.musicSkipSilence.collectAsState()
+    val widgetUpdates by AppSettings.enableAudioWidgetUpdates.collectAsState()
     val eqPreset by AppSettings.eqPreset.collectAsState()
     val delayMs by AppSettings.audioDelayMs.collectAsState()
     val standbySec by AppSettings.audioStandbyDelaySec.collectAsState()
@@ -2021,6 +2032,14 @@ private fun AudioDetailScreen(onBack: () -> Unit) {
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 SwitchPreferenceRow("Night Mode Limiter", "Compress sudden loud peaks (Android 9+ DynamicsProcessing)", nightMode) {
                     AppSettings.setNightModeCompressor(it)
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                SwitchPreferenceRow("Music Skip Silence", "Automatically skip silent gaps in podcasts, lectures & tracks", skipSilence) {
+                    com.cmstudio.player.ui.music.AudioPlayerManager.applySkipSilence(it)
+                }
+                HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
+                SwitchPreferenceRow("Audio Home Screen Widget", "Keep MPVX Audio Player home-screen widget synced with playback", widgetUpdates) {
+                    AppSettings.setEnableAudioWidgetUpdates(it)
                 }
                 HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
                 Text("Equalizer Preset", fontWeight = FontWeight.SemiBold)

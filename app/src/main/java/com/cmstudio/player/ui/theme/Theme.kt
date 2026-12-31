@@ -377,6 +377,7 @@ fun MpvxTheme(
 ) {
     val context = LocalContext.current
     val wallpaperUri by AppSettings.customThemeWallpaperUri.collectAsState()
+    val wallpaperEnabled by AppSettings.customWallpaperEnabled.collectAsState()
     val wallpaperIsVideo by AppSettings.customThemeWallpaperIsVideo.collectAsState()
     val wallpaperBlur by AppSettings.customThemeWallpaperBlur.collectAsState()
     val wallpaperBrightness by AppSettings.customThemeWallpaperBrightness.collectAsState()
@@ -390,9 +391,10 @@ fun MpvxTheme(
     val hasWallpaperFile by produceState(
         initialValue = !wallpaperUri.startsWith("/"),
         wallpaperUri,
+        wallpaperEnabled,
         showCustomThemeBackdrop
     ) {
-        value = if (!showCustomThemeBackdrop || wallpaperUri.isBlank()) {
+        value = if (!showCustomThemeBackdrop || !wallpaperEnabled || wallpaperUri.isBlank()) {
             false
         } else if (wallpaperUri.startsWith("/")) {
             withContext(Dispatchers.IO) { runCatching { File(wallpaperUri).exists() }.getOrDefault(false) }
@@ -400,7 +402,7 @@ fun MpvxTheme(
             true
         }
     }
-    val hasWallpaper = showCustomThemeBackdrop && wallpaperUri.isNotBlank() && hasWallpaperFile
+    val hasWallpaper = showCustomThemeBackdrop && wallpaperEnabled && wallpaperUri.isNotBlank() && hasWallpaperFile
 
     // Trigger circular reveal whenever AppSettings registers a theme tap coordinate
     DisposableEffect(pendingOrigin) {
@@ -492,10 +494,13 @@ fun MpvxTheme(
         LocalExtendedColors provides extendedColors,
         LocalThemeTransitionState provides transitionState,
         LocalEmphasizedTypography provides AppEmphasizedTypography,
-        LocalSpacing provides Spacing()
+        LocalSpacing provides Spacing(),
+        LocalHasCustomWallpaper provides hasWallpaper,
+        LocalCustomSurfaceOpacity provides customSurfaceOpacity.coerceIn(0.2f, 1.0f)
     ) {
+        val overlayBg = if (hasWallpaper) Color.Transparent else colorScheme.background
         val themedBody: @Composable () -> Unit = {
-            ThemeTransitionOverlay(state = transitionState, backgroundColor = colorScheme.background) {
+            ThemeTransitionOverlay(state = transitionState, backgroundColor = overlayBg) {
                 MaterialExpressiveTheme(
                     colorScheme = colorScheme,
                     motionScheme = MotionScheme.expressive(),
@@ -522,6 +527,9 @@ fun MpvxTheme(
         }
     }
 }
+
+val LocalHasCustomWallpaper = staticCompositionLocalOf { false }
+val LocalCustomSurfaceOpacity = staticCompositionLocalOf { 0.85f }
 
 @Composable
 private fun ThemeTransitionOverlay(

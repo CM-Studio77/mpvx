@@ -564,7 +564,13 @@ fun TorrentMagnetPane(
                 }
             )
         }
-        item { Spacer(modifier = Modifier.height(84.dp)) }
+        item {
+            Spacer(
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .height(164.dp)
+            )
+        }
     }
 }
 
@@ -603,6 +609,30 @@ fun TorrentFilesSheet(
     val isLocalTorrentUri = normalizedTarget.startsWith("content://", ignoreCase = true) ||
         normalizedTarget.startsWith("file://", ignoreCase = true)
     val useBuiltIn = engineMode == "BUILTIN" || isLocalTorrentUri
+
+    // Built-in P2P torrents jump straight into ModernPlayerActivity so peers, seeds, speed,
+    // buffering, and file picking all happen directly inside the Player screen.
+    LaunchedEffect(normalizedTarget, effectivePreselectedIndex, useBuiltIn) {
+        if (useBuiltIn) {
+            val launchUri = MpvxTorrentRangeMath.buildDirectTorrentLaunchUri(normalizedTarget, effectivePreselectedIndex)
+            val parsedTitle = TorrentMagnetParser.parse(normalizedTarget).displayName?.takeIf { it.isNotBlank() }
+                ?: "Torrent Stream"
+            val intent = android.content.Intent(context, com.cmstudio.player.ui.player.ModernPlayerActivity::class.java).apply {
+                action = android.content.Intent.ACTION_VIEW
+                data = android.net.Uri.parse(launchUri)
+                putExtra(com.cmstudio.player.ui.player.ModernPlayerActivity.EXTRA_TORRENT_SOURCE, normalizedTarget)
+                putExtra(
+                    com.cmstudio.player.ui.player.ModernPlayerActivity.EXTRA_TORRENT_FILE_INDEX,
+                    effectivePreselectedIndex ?: -1
+                )
+                putExtra("video_title", parsedTitle)
+                putExtra("from_home", true)
+            }
+            context.startActivity(intent)
+            onDismiss()
+        }
+    }
+    if (useBuiltIn) return
 
     var isLoading by remember(normalizedTarget, useBuiltIn, torrUrl) { mutableStateOf(true) }
     var startingFileIndex by remember(normalizedTarget, useBuiltIn) { mutableStateOf<Int?>(null) }
@@ -1553,7 +1583,7 @@ private fun TorrentGroupFileRow(
             imageVector = Icons.Rounded.PlayArrow,
             contentDescription = "Play torrent file",
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(end = 8.dp)
+            modifier = Modifier.padding(end = 10.dp)
         )
     }
 }

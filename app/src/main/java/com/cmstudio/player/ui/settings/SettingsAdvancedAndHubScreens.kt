@@ -679,10 +679,16 @@ internal fun GenuineExtraHubCards() {
                             .clip(RoundedCornerShape(10.dp))
                             .clickable {
                                 val intent = Intent(context, ModernPlayerActivity::class.java).apply {
+                                    action = Intent.ACTION_VIEW
                                     setData(vid.uri)
                                     putExtra("video_title", vid.title)
+                                    putExtra("from_home", true)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
-                                context.startActivity(intent)
+                                runCatching { context.startActivity(intent) }
+                                    .onFailure {
+                                        android.widget.Toast.makeText(context, "Unable to open video", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
                             }
                             .padding(vertical = 6.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically

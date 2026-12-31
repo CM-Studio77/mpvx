@@ -1,0 +1,29 @@
+MPVX: Player video 4K e media unisce Media3 ExoPlayer e libmpv nativo in un lettore video HDR fluido e senza pubblicità, player MKV, streamer di rete e studio musicale hi-res per smartphone Android, tablet e Android TV.
+
+RIPRODUZIONE 4K UHD E HDR A DOPPIO MOTORE
+- Doppio core video: Routing automatico e passaggio in tempo reale tra AndroidX Media3 ExoPlayer (HDR10 hardware, HDR10+, passthrough Dolby Vision via SurfaceFlinger, AV1 dav1d, HEVC H.265, VP9 e streaming HTTP con cache) e libmpv nativo (gpu-next, Vulkan, OpenGL ES, tone mapping a 10 bit, shader Anime4K e file mpv.conf validato).
+- Supporto formati universale: Riproduci facilmente MKV, MP4, MOV, AVI, WebM, FLV, TS, M2TS, FLAC, ALAC, Opus e audio ad alta risoluzione.
+- Controlli di precisione: HUD Glass e Classic personalizzabili con drag-and-drop, 9 stili di seekbar, gesture per luminosità/volume/avanzamento, Picture-in-Picture (PiP), ripetizione loop A-B, avanzamento fotogramma per fotogramma, velocità 0.25x-4.0x, zoom/pan, capitoli e invio a Cast/TV.
+
+SOTTOTITOLI AI, DIZIONARIO E TRADUZIONE BATCH
+- Stack completo per sottotitoli: Supporto nitido per ASS/SSA (libass), SRT, WebVTT, TTML, SAMI, bitmap PGS integrate, doppi sottotitoli simultanei, sincronizzazione ritardo e ricerca sottotitoli online.
+- Dizionario dei sottotitoli e flashcard: Tocca qualsiasi parola nei sottotitoli mentre guardi per consultarne il significato e creare flashcard di vocabolario personali.
+- Traduzione sottotitoli live e batch: Traduci le battute in tempo reale oppure traduci interi file SRT e VTT nella tua lingua preferita.
+
+STREAMING TORRENT, NAS, JELLYFIN E WATCH PARTY
+- Riproduzione video magnet e torrent: Riproduci in streaming sequenziale video direttamente da link magnet e file .torrent forniti dall'utente senza attendere il download completo.
+- Server di rete e self-hosted: Sfoglia e riproduci in sicurezza da SMB v2/v3, FTP, SFTP, WebDAV, directory HTTP, Jellyfin, Emby, Navidrome (Subsonic), Audiobookshelf e playlist M3U/IPTV con credenziali cifrate tramite Android Keystore.
+- Syncplay Watch Party: Guarda video in sincrono con gli amici grazie a chat di stanza in tempo reale, notifiche toast mobili, reazioni rapide, codici QR scansionabili e link di invito mpvx://syncplay.
+
+STUDIO MUSICALE, CROSSFADE, MODALITÀ GUIDA E AUDIOLIBRI
+- Lettore audio Hi-Res: Sfoglia brani, album, artisti, playlist e cartelle con dissolvenza incrociata fluida 0-8 s, equalizzatore a 10 bande, bass boost, loudness enhancer, cambio intonazione, visualizzatore, testi LRC sincronizzati e timer di spegnimento con dissolvenza.
+- Modalità Guida senza distrazioni: Pulsanti grandi ad alto contrasto per un controllo sicuro e semplice in auto.
+- Funzioni Audiobookshelf: Memorizza la velocità di riproduzione per singolo libro (0.75x-3.0x) e salva segnalibri con timestamp.
+
+PRIVATE VAULT, PIN ESCA E BACKUP CLOUD CIFRATO
+- Sicurezza discreta: Proteggi i video personali con un Private Vault tramite PIN/biometria e un PIN esca opzionale (Decoy Vault PIN) per maggiore riservatezza.
+- Profili per cartella e analisi: Applica automaticamente velocità, priorità decoder, preset HDR e traduzione automatica per cartella, e consulta Watch Insights e Library Health.
+- Backup cifrato e sync WebDAV: Esporta e ripristina le impostazioni in sicurezza con file .mpvxbackup protetti da AES-256-GCM oppure sincronizza direttamente tramite WebDAV.
+- Pensato per velocità e comfort: 43 temi Material 3 (Dynamic Material You e AMOLED Black), ricerca tra oltre 135 impostazioni e 18 lingue, senza pubblicità e senza tracciamento.
+
+NOTA IMPORTANTE: MPVX Player è esclusivamente uno strumento di riproduzione multimediale offline e di rete per riprodurre i tuoi file locali, i server configurati dall'utente e i link forniti dall'utente. Non ospita, non fornisce né include alcun contenuto video o audio di terze parti.

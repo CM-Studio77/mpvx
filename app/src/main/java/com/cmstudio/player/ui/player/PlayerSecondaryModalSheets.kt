@@ -653,6 +653,8 @@ internal fun VideoPlayerUtilitySheets(
     onDismissCodecInspector: () -> Unit,
     // Cast Dialog
     showCastDialog: Boolean,
+    castMediaTitle: String = "",
+    castMediaUrl: String = "",
     onDismissCast: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1256,6 +1258,8 @@ internal fun VideoPlayerUtilitySheets(
         }
     }
 
+    var showDlnaSheet by remember { mutableStateOf(false) }
+
     if (showCastDialog) {
         androidx.compose.ui.window.Dialog(onDismissRequest = onDismissCast) {
             Surface(
@@ -1291,13 +1295,13 @@ internal fun VideoPlayerUtilitySheets(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Cast & Wireless Display",
+                                text = "Cast & Smart TV",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                             Text(
-                                text = "Use Android's system Cast / Wireless Display picker",
+                                text = "Stream to Google TV / DLNA TVs or open System Cast",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.68f)
                             )
@@ -1305,21 +1309,31 @@ internal fun VideoPlayerUtilitySheets(
                     }
 
                     Text(
-                        text = "Ensure your TV or wireless display receiver is on the same Wi-Fi network, then open System Cast to mirror or cast playback.",
+                        text = "Keep your phone and TV (Google TV, Chromecast, Android TV, Samsung, LG, Sony, Roku, Kodi) on the same Wi-Fi network.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.78f)
                     )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = onDismissCast) {
-                            Text("Close", color = Color.White.copy(alpha = 0.75f))
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
                         Button(
+                            onClick = {
+                                onDismissCast()
+                                showDlnaSheet = true
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = playerSheetAccent(),
+                                contentColor = playerOnAccentColor(playerSheetAccent())
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Google TV / Smart TV", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                        androidx.compose.material3.OutlinedButton(
                             onClick = {
                                 onDismissCast()
                                 try {
@@ -1332,20 +1346,32 @@ internal fun VideoPlayerUtilitySheets(
                                     }
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = playerSheetAccent(),
-                                contentColor = playerOnAccentColor(playerSheetAccent())
-                            ),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(Icons.Rounded.Cast, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Cast, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("System Cast", fontWeight = FontWeight.SemiBold)
+                            Text("System", color = Color.White, maxLines = 1)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = onDismissCast) {
+                            Text("Close", color = Color.White.copy(alpha = 0.75f))
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showDlnaSheet) {
+        DlnaCastSheet(
+            title = castMediaTitle,
+            streamUrl = castMediaUrl,
+            onDismiss = { showDlnaSheet = false }
+        )
     }
 }
 

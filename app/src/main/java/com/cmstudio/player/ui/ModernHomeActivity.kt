@@ -3,6 +3,7 @@ package com.cmstudio.player.ui
 import android.Manifest
 import android.app.Activity
 import android.app.RecoverableSecurityException
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -29,6 +30,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
+import com.cmstudio.player.lyrics.LyricsRepository
+import com.cmstudio.player.ui.music.AudioIntentHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.cmstudio.player.ui.model.MediaVideoItem
 import com.cmstudio.player.ui.network.NetworkPlaybackHeaders
 import com.cmstudio.player.ui.player.ModernPlayerActivity
@@ -40,6 +48,7 @@ class ModernHomeActivity : ComponentActivity() {
     private var requestedNavTab by mutableStateOf<String?>(null)
     private var openDownloadsRequested by mutableStateOf(false)
     private var incomingTorrentLink by mutableStateOf<String?>(null)
+    private var showOnboardingWizard by mutableStateOf(false)
     private var lastResumeRefreshMs: Long = 0L
 
     private val requestPermissionLauncher = registerForActivityResult(
@@ -63,17 +72,36 @@ class ModernHomeActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val systemDarkInitial = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val initialBarStyle = if (systemDarkInitial) {
+            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(
+            statusBarStyle = initialBarStyle,
+            navigationBarStyle = initialBarStyle,
+        )
         super.onCreate(savedInstanceState)
         lastResumeRefreshMs = android.os.SystemClock.elapsedRealtime()
         AppSettings.init(this)
-        val initialDark = when (AppSettings.darkMode.value.uppercase()) {
-            "DARK" -> true
-            "LIGHT" -> false
-            else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        }
-        applyEdgeToEdgeMode(initialDark)
         com.cmstudio.player.ui.music.AudioPlayerManager.init(this)
-        checkAndRequestPermissions()
+        com.cmstudio.player.review.ReviewPromptManager.recordLaunch(this)
+        lifecycleScope.launch(Dispatchers.IO) {
+            LyricsRepository.init(applicationContext)
+        }
+        val isExternalMediaLaunch = intent?.action == Intent.ACTION_VIEW ||
+            intent?.action == Intent.ACTION_SEND ||
+            intent?.hasExtra("video_uri") == true
+        showOnboardingWizard = com.cmstudio.player.ui.onboarding.OnboardingPermissionsManager.shouldShowOnboarding(
+            completedVersion = if (com.cmstudio.player.ui.onboarding.OnboardingPermissionsManager.isOnboardingCompleted(this)) {
+                com.cmstudio.player.ui.onboarding.OnboardingPermissionsManager.CURRENT_ONBOARDING_VERSION
+            } else 0,
+            isExternalMediaLaunch = isExternalMediaLaunch
+        )
+        if (!showOnboardingWizard) {
+            checkAndRequestPermissions()
+        }
         handleIncomingIntent(intent)
 
         setContent {
@@ -111,7 +139,11 @@ class ModernHomeActivity : ComponentActivity() {
             ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
+                    color = if (com.cmstudio.player.ui.theme.LocalHasCustomWallpaper.current) {
+                        androidx.compose.ui.graphics.Color.Transparent
+                    } else {
+                        MaterialTheme.colorScheme.background
+                    }
                 ) {
                     val continueWatching by viewModel.continueWatching.collectAsState()
                     val recentlyAdded by viewModel.recentlyAdded.collectAsState()
@@ -120,8 +152,19 @@ class ModernHomeActivity : ComponentActivity() {
                     val folders by viewModel.folders.collectAsState()
                     val historyEntries by viewModel.historyEntries.collectAsState()
                     val watchStreakGoal by viewModel.watchStreakGoal.collectAsState()
+                    val isLibraryLoading by viewModel.isLoading.collectAsState()
+                    val hasCompletedInitialLoad by viewModel.hasCompletedInitialLoad.collectAsState()
 
-                    MainScreen(
+                    if (showOnboardingWizard) {
+                        com.cmstudio.player.ui.onboarding.OnboardingWizardScreen(
+                            onFinished = {
+                                com.cmstudio.player.ui.onboarding.OnboardingPermissionsManager.markOnboardingCompleted(this@ModernHomeActivity)
+                                showOnboardingWizard = false
+                                lastResumeRefreshMs = android.os.SystemClock.elapsedRealtime()
+                                viewModel.loadMedia()
+                            }
+                        )
+                    } else MainScreen(
                         continueWatchingVideos = continueWatching,
                         recentlyAddedVideos = recentlyAdded,
                         allVideos = allVideos,
@@ -129,6 +172,9 @@ class ModernHomeActivity : ComponentActivity() {
                         folders = folders,
                         historyEntries = historyEntries,
                         watchStreakGoal = watchStreakGoal,
+                        isLibraryLoading = isLibraryLoading,
+                        hasCompletedInitialLoad = hasCompletedInitialLoad,
+                        onRequestMediaPermission = { checkAndRequestPermissions() },
                         requestedDestinationId = requestedNavTab,
                         onConsumeRequestedDestination = { requestedNavTab = null },
                         onVideoClick = { video ->
@@ -211,7 +257,12 @@ class ModernHomeActivity : ComponentActivity() {
                             viewModel.toggleFolderWatched(folderId)
                         },
                         onOpenSystemPickerFile = { uri ->
-                            playVideo(uri, uri.lastPathSegment, queue = emptyList())
+                            val pickedMime = runCatching { contentResolver.getType(uri) }.getOrNull()
+                            if (AudioIntentHelper.shouldRouteToMusicPlayer(uri.toString(), uri.scheme, pickedMime)) {
+                                playExternalAudio(uri, uri.lastPathSegment, null)
+                            } else {
+                                playVideo(uri, uri.lastPathSegment, queue = emptyList())
+                            }
                         }
                     )
                     if (openDownloadsRequested) {
@@ -307,7 +358,33 @@ class ModernHomeActivity : ComponentActivity() {
         val uriString = incomingUri?.toString()
         val mimeType = intent?.type
         if (!uriString.isNullOrBlank() && com.cmstudio.player.ui.servers.TorrentMagnetParser.isTorrentOrMagnet(uriString, mimeType)) {
-            incomingTorrentLink = com.cmstudio.player.ui.servers.TorrentMagnetParser.normalizeSource(uriString) ?: uriString
+            val normalized = com.cmstudio.player.ui.servers.TorrentMagnetParser.normalizeSource(uriString) ?: uriString
+            val isLocalTorrent = normalized.startsWith("content://", ignoreCase = true) ||
+                normalized.startsWith("file://", ignoreCase = true)
+            if (AppSettings.torrentEngineMode.value == "BUILTIN" || isLocalTorrent) {
+                val parsed = com.cmstudio.player.ui.servers.TorrentMagnetParser.parse(normalized)
+                val playerIntent = Intent(this, ModernPlayerActivity::class.java).apply {
+                    action = Intent.ACTION_VIEW
+                    data = Uri.parse(
+                        com.cmstudio.player.torrent.MpvxTorrentRangeMath.buildDirectTorrentLaunchUri(
+                            normalized,
+                            com.cmstudio.player.torrent.MpvxTorrentRangeMath.parseDirectTorrentFileIndex(uriString)
+                                ?: parsed.fileIndex
+                        )
+                    )
+                    putExtra(ModernPlayerActivity.EXTRA_TORRENT_SOURCE, normalized)
+                    putExtra(
+                        ModernPlayerActivity.EXTRA_TORRENT_FILE_INDEX,
+                        (com.cmstudio.player.torrent.MpvxTorrentRangeMath.parseDirectTorrentFileIndex(uriString)
+                            ?: parsed.fileIndex) ?: -1
+                    )
+                    putExtra("video_title", parsed.displayName?.takeIf { it.isNotBlank() } ?: "Torrent Stream")
+                    putExtra("from_home", true)
+                }
+                startActivity(playerIntent)
+            } else {
+                incomingTorrentLink = normalized
+            }
             return
         }
         if (incomingUri != null && (intent?.action == Intent.ACTION_VIEW || intent?.action == Intent.ACTION_SEND || intent?.hasExtra("video_uri") == true)) {
@@ -317,7 +394,32 @@ class ModernHomeActivity : ComponentActivity() {
                 ?: intent.getStringExtra("filename")?.takeIf { it.isNotBlank() }
                 ?: intent.getStringExtra(Intent.EXTRA_TITLE)?.takeIf { it.isNotBlank() }
                 ?: intent.getStringExtra(Intent.EXTRA_SUBJECT)?.takeIf { it.isNotBlank() }
-            playVideo(incomingUri, resolvedTitle)
+            val resolvedArtist = intent.getStringExtra("artist")?.takeIf { it.isNotBlank() }
+            val effectiveMime = mimeType ?: runCatching { contentResolver.getType(incomingUri) }.getOrNull()
+            val forceVideo = intent.getBooleanExtra(AudioIntentHelper.EXTRA_FORCE_VIDEO_PLAYER, false)
+            if (AudioIntentHelper.shouldRouteToMusicPlayer(
+                    uriString = incomingUri.toString(),
+                    scheme = incomingUri.scheme,
+                    mimeType = effectiveMime,
+                    forceVideoPlayer = forceVideo
+                )
+            ) {
+                playExternalAudio(incomingUri, resolvedTitle, resolvedArtist)
+            } else {
+                playVideo(incomingUri, resolvedTitle)
+            }
+        }
+    }
+
+    private fun playExternalAudio(uri: Uri, explicitTitle: String?, explicitArtist: String?) {
+        val appCtx = applicationContext
+        lifecycleScope.launch {
+            val track = withContext(Dispatchers.IO) {
+                AudioIntentHelper.resolveExternalAudioTrack(appCtx, uri, explicitTitle, explicitArtist)
+            }
+            com.cmstudio.player.ui.music.AudioPlayerManager.init(appCtx)
+            com.cmstudio.player.ui.music.AudioPlayerManager.playTrack(track)
+            requestedNavTab = "MUSIC:NOW_PLAYING"
         }
     }
 
@@ -405,42 +507,67 @@ class ModernHomeActivity : ComponentActivity() {
                     val pendingIntent = MediaStore.createDeleteRequest(contentResolver, mediaStoreUris)
                     deleteMediaLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
                 }
-                var nonMsDeleted = 0
-                safUris.forEach { u ->
-                    val ok = runCatching {
-                        android.provider.DocumentsContract.deleteDocument(contentResolver, u)
-                    }.getOrDefault(false)
-                    if (ok) nonMsDeleted++
-                }
-                if (fileUris.isNotEmpty()) {
-                    fileUris.forEach { u ->
-                        val f = java.io.File(u.path!!)
-                        if (runCatching { f.delete() }.getOrDefault(false)) nonMsDeleted++
+                if (safUris.isNotEmpty() || fileUris.isNotEmpty()) {
+                    val resolver = contentResolver
+                    lifecycleScope.launch {
+                        val nonMsDeleted = withContext(Dispatchers.IO) {
+                            var count = 0
+                            safUris.forEach { u ->
+                                val ok = runCatching {
+                                    android.provider.DocumentsContract.deleteDocument(resolver, u)
+                                }.getOrDefault(false)
+                                if (ok) count++
+                            }
+                            fileUris.forEach { u ->
+                                val p = u.path ?: return@forEach
+                                if (runCatching { java.io.File(p).delete() }.getOrDefault(false)) count++
+                            }
+                            count
+                        }
+                        if (nonMsDeleted > 0) {
+                            Toast.makeText(this@ModernHomeActivity, "Deleted $nonMsDeleted $noun", Toast.LENGTH_SHORT).show()
+                            viewModel.loadMedia()
+                        } else if (mediaStoreUris.isEmpty() && fileUris.isNotEmpty()) {
+                            Toast.makeText(this@ModernHomeActivity, "Delete restricted for direct file paths on Android 11+", Toast.LENGTH_SHORT).show()
+                        } else if (mediaStoreUris.isEmpty() && safUris.isNotEmpty()) {
+                            Toast.makeText(this@ModernHomeActivity, "Could not delete selected document(s)", Toast.LENGTH_SHORT).show()
+                        }
                     }
-                }
-                if (nonMsDeleted > 0) {
-                    Toast.makeText(this, "Deleted $nonMsDeleted $noun", Toast.LENGTH_SHORT).show()
-                    viewModel.loadMedia()
-                } else if (mediaStoreUris.isEmpty() && fileUris.isNotEmpty()) {
-                    Toast.makeText(this, "Delete restricted for direct file paths on Android 11+", Toast.LENGTH_SHORT).show()
-                } else if (mediaStoreUris.isEmpty() && safUris.isNotEmpty()) {
-                    Toast.makeText(this, "Could not delete selected document(s)", Toast.LENGTH_SHORT).show()
                 }
                 return
             }
-            var deletedCount = 0
-            uris.forEach { uri ->
-                if (uri.scheme == "content") {
-                    deletedCount += contentResolver.delete(uri, null, null)
-                } else if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
-                    if (java.io.File(uri.path!!).delete()) deletedCount++
+            val resolver = contentResolver
+            lifecycleScope.launch {
+                val (deletedCount, recoverable) = withContext(Dispatchers.IO) {
+                    var count = 0
+                    var recover: RecoverableSecurityException? = null
+                    for (uri in uris) {
+                        try {
+                            if (uri.scheme == "content") {
+                                count += resolver.delete(uri, null, null)
+                            } else if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                                val p = uri.path ?: continue
+                                if (java.io.File(p).delete()) count++
+                            }
+                        } catch (sec: SecurityException) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && sec is RecoverableSecurityException) {
+                                recover = sec
+                                break
+                            }
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    count to recover
                 }
-            }
-            if (deletedCount > 0) {
-                Toast.makeText(this, "Deleted $deletedCount $noun", Toast.LENGTH_SHORT).show()
-                viewModel.loadMedia()
-            } else {
-                Toast.makeText(this, "Could not delete selected files", Toast.LENGTH_SHORT).show()
+                if (recoverable != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val intentSender = recoverable.userAction.actionIntent.intentSender
+                    deleteMediaLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                } else if (deletedCount > 0) {
+                    Toast.makeText(this@ModernHomeActivity, "Deleted $deletedCount $noun", Toast.LENGTH_SHORT).show()
+                    viewModel.loadMedia()
+                } else {
+                    Toast.makeText(this@ModernHomeActivity, "Could not delete selected files", Toast.LENGTH_SHORT).show()
+                }
             }
         } catch (securityException: SecurityException) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && securityException is RecoverableSecurityException) {
@@ -489,15 +616,9 @@ class ModernHomeActivity : ComponentActivity() {
             "LIGHT" -> false
             else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         }
-        val statusBarStyle = if (dark) {
-            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-        } else {
-            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
-        }
-        enableEdgeToEdge(
-            statusBarStyle = statusBarStyle,
-            navigationBarStyle = statusBarStyle,
-        )
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !dark
+        controller.isAppearanceLightNavigationBars = !dark
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }

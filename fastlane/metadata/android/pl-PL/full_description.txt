@@ -1,0 +1,29 @@
+MPVX: Odtwarzacz wideo 4K łączy silniki Media3 ExoPlayer i natywny libmpv w płynny, pozbawiony reklam odtwarzacz wideo HDR, odtwarzacz MKV, streamer sieciowy i studio muzyczne hi-res dla telefonów, tabletów oraz telewizorów z Android TV.
+
+DWUSILNIKOWE ODTWARZANIE 4K UHD I HDR
+- Podwójny rdzeń wideo: Automatyczne kierowanie i przełączanie na żywo między AndroidX Media3 ExoPlayer (sprzętowe HDR10, HDR10+, Dolby Vision z przekazywaniem SurfaceFlinger, AV1 dav1d, HEVC H.265, VP9 i buforowany streaming HTTP) a natywnym libmpv (gpu-next, Vulkan, OpenGL ES, mapowanie tonów 10-bit, shadery Anime4K oraz zweryfikowany plik mpv.conf).
+- Uniwersalna obsługa formatów: Bezproblemowe odtwarzanie MKV, MP4, MOV, AVI, WebM, FLV, TS, M2TS, FLAC, ALAC, Opus i dźwięku hi-res.
+- Precyzyjne sterowanie: Konfigurowalny interfejs Glass i Classic HUD (przeciągnij i upuść), 9 stylów paska postępu, gesty jasności/głośności/przewijania, obraz w obrazie (PiP), pętla A-B, przewijanie klatka po klatce, prędkość 0.25x-4.0x, zoom/pan, rozdziały oraz przekazywanie do Cast/TV.
+
+NAPISY AI, SŁOWNIK SŁÓW I TŁUMACZENIE ZBIORCZE
+- Pełny stos napisów: Ostre napisy ASS/SSA (libass), SRT, WebVTT, TTML, SAMI, wbudowane bitmapy PGS, podwójne napisy jednocześnie, synchronizacja opóźnienia oraz wyszukiwanie napisów online.
+- Słownik napisów i fiszki: Dotknij dowolnego słowa w napisach podczas oglądania, aby sprawdzić jego znaczenie i budować własne fiszki do nauki słownictwa.
+- Tłumaczenie na żywo i zbiorcze: Tłumacz kwestie w czasie rzeczywistym lub zbiorczo tłumacz pełne pliki napisów SRT i VTT na preferowany język.
+
+STREAMING TORRENT, NAS, JELLYFIN I WATCH PARTY
+- Odtwarzanie z magnet i torrent: Strumieniuj sekwencyjnie wideo bezpośrednio z dostarczonych przez użytkownika linków magnet i plików .torrent bez czekania na pełne pobranie.
+- Serwery sieciowe i własne serwery multimedialne: Bezpiecznie przeglądaj i strumieniuj z SMB v2/v3, FTP, SFTP, WebDAV, katalogów HTTP, Jellyfin, Emby, Navidrome (Subsonic), Audiobookshelf oraz list M3U/IPTV z poświadczeniami szyfrowanymi przez Android Keystore.
+- Syncplay Watch Party: Oglądaj filmy synchronicznie ze znajomymi dzięki czatowi na żywo w pokoju, pływającym powiadomieniom czatu, szybkim reakcjom, kodom QR i linkom zaproszeń mpvx://syncplay.
+
+STUDIO MUZYCZNE, CROSSFADE, TRYB JAZDY I AUDIOBOOKI
+- Odtwarzacz audio Hi-Res: Przeglądaj utwory, albumy, wykonawców, playlisty i foldery z płynnym przejściem crossfade 0-8 s, 10-pasmowym korektorem, wzmocnieniem basów, wzmacniaczem głośności, zmianą tonacji, wizualizatorem, zsynchronizowanymi tekstami LRC oraz wyłącznikiem czasowym z wyciszeniem.
+- Tryb jazdy bez rozpraszania uwagi: Kontrastowe, duże przyciski sterowania zapewniają wygodną i bezpieczną obsługę w samochodzie.
+- Dodatki dla Audiobookshelf: Zapamiętywanie prędkości odtwarzania dla każdej książki (0.75x-3.0x) oraz zakładki ze znacznikami czasu.
+
+PRYWATNY SEJF, PIN PRZYNĘTY I SZYFROWANA KOPIA W CHMURZE
+- Dyskretne bezpieczeństwo: Chroń prywatne filmy w Prywatnym Sejfie z PIN-em/biometrią oraz opcjonalnym kodem PIN przynęty (Decoy Vault PIN) dla większej prywatności.
+- Profile dla folderów i analityka: Automatycznie stosuj prędkość, priorytet dekodera, profil HDR i autotłumaczenie dla każdego folderu oraz przeglądaj Watch Insights i Library Health.
+- Szyfrowana synchronizacja i kopia WebDAV: Bezpiecznie eksportuj i przywracaj ustawienia w plikach .mpvxbackup chronionych hasłem AES-256-GCM lub synchronizuj przez WebDAV.
+- Szybkość i wygoda: 43 motywy Material 3 (Dynamic Material You i AMOLED Black), wyszukiwanie w ponad 135 ustawieniach oraz 18 języków — bez reklam i bez śledzenia.
+
+WAŻNA UWAGA: MPVX Player jest wyłącznie narzędziem do odtwarzania multimediów offline i sieciowych, które odtwarza Twoje lokalne pliki, serwery skonfigurowane przez użytkownika i udostępnione przez niego linki. Nie hostuje, nie udostępnia ani nie zawiera żadnych treści wideo ani audio stron trzecich.

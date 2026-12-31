@@ -442,52 +442,51 @@ fun GlowingCircularBufferIndicator(
         label = "buffer_rotation"
     )
 
-    Surface(
-        shape = CircleShape,
-        color = Color(0x880B0E14),
-        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.14f)),
-        modifier = modifier
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.padding(horizontal = 6.dp, vertical = 4.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(22.dp)
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(22.dp)
+            Canvas(
+                modifier = Modifier
+                    .size(20.dp)
+                    .rotate(rotationAngle)
             ) {
-                Canvas(
-                    modifier = Modifier
-                        .size(20.dp)
-                        .rotate(rotationAngle)
-                ) {
-                    val strokeWidth = 2.4.dp.toPx()
-                    val sweepGradient = Brush.sweepGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.92f),
-                            accentColor.copy(alpha = 0.72f),
-                            Color.Transparent
-                        )
+                val strokeWidth = 2.4.dp.toPx()
+                val sweepGradient = Brush.sweepGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.94f),
+                        accentColor.copy(alpha = 0.78f),
+                        Color.Transparent
                     )
-                    drawArc(
-                        brush = sweepGradient,
-                        startAngle = 0f,
-                        sweepAngle = 270f,
-                        useCenter = false,
-                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                    )
-                }
-            }
-            if (text.isNotBlank()) {
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = Color.White.copy(alpha = 0.92f),
-                    maxLines = 1
+                )
+                drawArc(
+                    brush = sweepGradient,
+                    startAngle = 0f,
+                    sweepAngle = 270f,
+                    useCenter = false,
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
                 )
             }
+        }
+        if (text.isNotBlank()) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    shadow = androidx.compose.ui.graphics.Shadow(
+                        color = Color.Black.copy(alpha = 0.85f),
+                        offset = androidx.compose.ui.geometry.Offset(0f, 1.5f),
+                        blurRadius = 6f
+                    )
+                ),
+                fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.94f),
+                maxLines = 1
+            )
         }
     }
 }

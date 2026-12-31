@@ -666,6 +666,7 @@ fun CustomThemeWallpaperSection(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val wallpaperUri by AppSettings.customThemeWallpaperUri.collectAsState()
+    val wallpaperEnabled by AppSettings.customWallpaperEnabled.collectAsState()
     val wallpaperIsVideo by AppSettings.customThemeWallpaperIsVideo.collectAsState()
     val blurDp by AppSettings.customThemeWallpaperBlur.collectAsState()
     val brightness by AppSettings.customThemeWallpaperBrightness.collectAsState()
@@ -680,11 +681,20 @@ fun CustomThemeWallpaperSection(
     val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
-            val mime = context.contentResolver.getType(uri).orEmpty()
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val mime = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
+            }
             val isVid = mime.startsWith("video/")
             val copiedPath = CustomThemeMediaHelper.copyMediaToAppStorage(context, uri, isVid)
             val target = copiedPath ?: uri.toString()
             AppSettings.setCustomThemeWallpaper(target, isVid)
+            AppSettings.setCustomWallpaperEnabled(true)
             CustomThemeMediaHelper.samplePrimaryColorArgb(target, isVid)?.let { sampled ->
                 AppSettings.setCustomPrimaryColor(sampled)
             }
@@ -907,6 +917,20 @@ fun CustomThemeWallpaperSection(
         }
 
         if (wallpaperUri.isNotBlank()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Enable Custom Wallpaper", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Toggle backdrop on or off without removing it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.material3.Switch(
+                    checked = wallpaperEnabled,
+                    onCheckedChange = { AppSettings.setCustomWallpaperEnabled(it) }
+                )
+            }
             WallpaperSliderRow("Wallpaper Blur", "${blurDp.roundToInt()} dp", blurDp, 0f..32f) {
                 AppSettings.setCustomThemeWallpaperBlur(it)
             }

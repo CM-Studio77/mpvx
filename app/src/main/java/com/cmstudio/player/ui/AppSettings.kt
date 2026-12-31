@@ -214,6 +214,12 @@ object AppSettings {
     private const val KEY_SHOW_LOOP_OVERLAY = "pref_show_loop_overlay"
     private const val KEY_SHOW_PIP_OVERLAY = "pref_show_pip_overlay"
     private const val KEY_SHOW_SCREENSHOT_OVERLAY = "pref_show_screenshot_overlay"
+    private const val KEY_SHOW_BG_PLAY_OVERLAY = "pref_show_bg_play_overlay"
+    private const val KEY_SHOW_PLAYER_CLOCK = "pref_show_player_clock"
+    private const val KEY_SHOW_REMAINING_TIME_DEFAULT = "pref_show_remaining_time_default"
+    private const val KEY_AUDIO_WIDGET_UPDATES = "pref_enable_audio_widget_updates"
+    private const val KEY_MUSIC_SKIP_SILENCE = "pref_music_skip_silence"
+    private const val KEY_CUSTOM_WALLPAPER_ENABLED = "pref_custom_wallpaper_enabled"
     private const val KEY_SCREENSHOT_FORMAT = "pref_screenshot_format"
     private const val KEY_SCREENSHOT_QUALITY = "pref_screenshot_quality"
     private const val KEY_SCREENSHOT_FOLDER = "pref_screenshot_folder"
@@ -231,6 +237,7 @@ object AppSettings {
     private const val KEY_PLAYER_REPEAT_MODE = "pref_player_repeat_mode"
     private const val KEY_PINCH_ZOOM_ENABLED = "pref_pinch_zoom_enabled"
     private const val KEY_FAST_SEEK_KEYFRAMES = "pref_fast_seek_keyframes"
+    private const val KEY_SEEK_ON_RELEASE = "pref_seek_on_release"
     private const val KEY_SUBTITLE_EDGE_TYPE = "pref_sub_edge_type"
     private const val KEY_SUBTITLE_BG_OPACITY = "pref_sub_bg_opacity"
     private const val KEY_SUBTITLE_BOTTOM_PADDING = "pref_sub_bottom_padding_dp"
@@ -391,6 +398,9 @@ object AppSettings {
 
     private val _fastSeekKeyframes = MutableStateFlow(true)
     val fastSeekKeyframes: StateFlow<Boolean> = _fastSeekKeyframes.asStateFlow()
+
+    private val _seekOnRelease = MutableStateFlow(false)
+    val seekOnRelease: StateFlow<Boolean> = _seekOnRelease.asStateFlow()
 
     private val _subtitleEdgeType = MutableStateFlow("DROP_SHADOW")
     val subtitleEdgeType: StateFlow<String> = _subtitleEdgeType.asStateFlow()
@@ -1497,6 +1507,24 @@ object AppSettings {
     private val _showScreenshotOverlay = MutableStateFlow(true)
     val showScreenshotOverlay: StateFlow<Boolean> = _showScreenshotOverlay.asStateFlow()
 
+    private val _showBackgroundPlayOverlay = MutableStateFlow(true)
+    val showBackgroundPlayOverlay: StateFlow<Boolean> = _showBackgroundPlayOverlay.asStateFlow()
+
+    private val _showPlayerClock = MutableStateFlow(true)
+    val showPlayerClock: StateFlow<Boolean> = _showPlayerClock.asStateFlow()
+
+    private val _showRemainingTimeByDefault = MutableStateFlow(true)
+    val showRemainingTimeByDefault: StateFlow<Boolean> = _showRemainingTimeByDefault.asStateFlow()
+
+    private val _enableAudioWidgetUpdates = MutableStateFlow(true)
+    val enableAudioWidgetUpdates: StateFlow<Boolean> = _enableAudioWidgetUpdates.asStateFlow()
+
+    private val _musicSkipSilence = MutableStateFlow(false)
+    val musicSkipSilence: StateFlow<Boolean> = _musicSkipSilence.asStateFlow()
+
+    private val _customWallpaperEnabled = MutableStateFlow(true)
+    val customWallpaperEnabled: StateFlow<Boolean> = _customWallpaperEnabled.asStateFlow()
+
     private val _screenshotFormat = MutableStateFlow("PNG")
     val screenshotFormat: StateFlow<String> = _screenshotFormat.asStateFlow()
 
@@ -1768,6 +1796,12 @@ object AppSettings {
         _showLoopOverlay.value = prefs.getBoolean(KEY_SHOW_LOOP_OVERLAY, true)
         _showPipOverlay.value = prefs.getBoolean(KEY_SHOW_PIP_OVERLAY, true)
         _showScreenshotOverlay.value = prefs.getBoolean(KEY_SHOW_SCREENSHOT_OVERLAY, true)
+        _showBackgroundPlayOverlay.value = prefs.getBoolean(KEY_SHOW_BG_PLAY_OVERLAY, true)
+        _showPlayerClock.value = prefs.getBoolean(KEY_SHOW_PLAYER_CLOCK, true)
+        _showRemainingTimeByDefault.value = prefs.getBoolean(KEY_SHOW_REMAINING_TIME_DEFAULT, true)
+        _enableAudioWidgetUpdates.value = prefs.getBoolean(KEY_AUDIO_WIDGET_UPDATES, true)
+        _musicSkipSilence.value = prefs.getBoolean(KEY_MUSIC_SKIP_SILENCE, false)
+        _customWallpaperEnabled.value = prefs.getBoolean(KEY_CUSTOM_WALLPAPER_ENABLED, true)
         _screenshotFormat.value = prefs.getString(KEY_SCREENSHOT_FORMAT, "PNG") ?: "PNG"
         _screenshotQuality.value = prefs.getInt(KEY_SCREENSHOT_QUALITY, 95).coerceIn(60, 100)
         _screenshotFolder.value = prefs.getString(KEY_SCREENSHOT_FOLDER, "MPVX Screenshots") ?: "MPVX Screenshots"
@@ -1860,6 +1894,7 @@ object AppSettings {
         _customPlayerButtonsJson.value = prefs.getString(KEY_CUSTOM_PLAYER_BUTTONS_JSON, "") ?: ""
         _mpvConfPausedGroups.value = prefs.getStringSet(KEY_MPV_CONF_PAUSED_GROUPS, emptySet())?.toSet() ?: emptySet()
         _fastSeekKeyframes.value = prefs.getBoolean(KEY_FAST_SEEK_KEYFRAMES, true)
+        _seekOnRelease.value = prefs.getBoolean(KEY_SEEK_ON_RELEASE, false)
         _subtitleEdgeType.value = prefs.getString(KEY_SUBTITLE_EDGE_TYPE, "DROP_SHADOW") ?: "DROP_SHADOW"
         _subtitleBgOpacity.value = prefs.getFloat(KEY_SUBTITLE_BG_OPACITY, 0.5f).coerceIn(0f, 1f)
         _subtitleBottomPaddingDp.value = prefs.getInt(KEY_SUBTITLE_BOTTOM_PADDING, 24).coerceIn(0, 120)
@@ -2477,6 +2512,11 @@ object AppSettings {
         if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_FAST_SEEK_KEYFRAMES, enabled).apply()
     }
 
+    fun setSeekOnRelease(enabled: Boolean) {
+        _seekOnRelease.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_SEEK_ON_RELEASE, enabled).apply()
+    }
+
     fun setSubtitleEdgeType(edgeType: String) {
         _subtitleEdgeType.value = edgeType
         if (::prefs.isInitialized) prefs.edit().putString(KEY_SUBTITLE_EDGE_TYPE, edgeType).apply()
@@ -2501,7 +2541,7 @@ object AppSettings {
 
     fun setPlayerControlsTheme(theme: String) {
         val normalized = when (theme.trim().uppercase()) {
-            "CLASSIC", "GLASS", "GLOSSY" -> theme.trim().uppercase()
+            "CLASSIC", "GLASS", "GLOSSY", "DOCK" -> theme.trim().uppercase()
             else -> "GLASS"
         }
         _playerControlsTheme.value = normalized
@@ -2875,6 +2915,21 @@ object AppSettings {
                     }
                 }
             }.also { _userPlaylists.value = it }
+        }
+        schedulePersistUserPlaylists(updated)
+    }
+
+    fun movePlaylist(playlistId: String, direction: Int) {
+        val updated = synchronized(playlistLock) {
+            val current = _userPlaylists.value
+            val index = current.indexOfFirst { it.id == playlistId }
+            if (index !in current.indices) return
+            val target = (index + direction).coerceIn(0, current.lastIndex)
+            if (target == index) return
+            val reordered = current.toMutableList()
+            val moved = reordered.removeAt(index)
+            reordered.add(target, moved)
+            reordered.also { _userPlaylists.value = it }
         }
         schedulePersistUserPlaylists(updated)
     }
@@ -3386,6 +3441,7 @@ object AppSettings {
         setDecoderPriority("AUTO")
         setVideoSurfaceType("SURFACE_VIEW")
         setFastSeekKeyframes(true)
+        setSeekOnRelease(false)
         setMpvProfile("fast")
         setUseGpuNext(false)
         setUseVulkan(false)
@@ -4485,6 +4541,36 @@ object AppSettings {
     fun setShowScreenshotOverlay(show: Boolean) {
         _showScreenshotOverlay.value = show
         if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_SHOW_SCREENSHOT_OVERLAY, show).apply()
+    }
+
+    fun setShowBackgroundPlayOverlay(show: Boolean) {
+        _showBackgroundPlayOverlay.value = show
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_SHOW_BG_PLAY_OVERLAY, show).apply()
+    }
+
+    fun setShowPlayerClock(show: Boolean) {
+        _showPlayerClock.value = show
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_SHOW_PLAYER_CLOCK, show).apply()
+    }
+
+    fun setShowRemainingTimeByDefault(show: Boolean) {
+        _showRemainingTimeByDefault.value = show
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_SHOW_REMAINING_TIME_DEFAULT, show).apply()
+    }
+
+    fun setEnableAudioWidgetUpdates(enabled: Boolean) {
+        _enableAudioWidgetUpdates.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_AUDIO_WIDGET_UPDATES, enabled).apply()
+    }
+
+    fun setMusicSkipSilence(enabled: Boolean) {
+        _musicSkipSilence.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_MUSIC_SKIP_SILENCE, enabled).apply()
+    }
+
+    fun setCustomWallpaperEnabled(enabled: Boolean) {
+        _customWallpaperEnabled.value = enabled
+        if (::prefs.isInitialized) prefs.edit().putBoolean(KEY_CUSTOM_WALLPAPER_ENABLED, enabled).apply()
     }
 
     fun setScreenshotFormat(format: String) {

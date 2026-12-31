@@ -55,6 +55,8 @@ import com.cmstudio.player.ui.AppSettings
 import com.cmstudio.player.ui.player.glass.CinematicGlassHud
 import com.cmstudio.player.ui.theme.CinematicGlassColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.util.Locale
 
 data class PlayerTrackOption(
@@ -190,6 +192,8 @@ fun VideoPlayerScreen(
     onSwitchToSoftwareAndRetry: () -> Unit = {},
     autoCropActive: Boolean = false,
     onAutoCropClick: () -> Unit = {},
+    isBuiltInTorrentPlayback: Boolean = false,
+    onOpenTorrentSettings: () -> Unit = {},
     onRunCustomButton: (CustomPlayerButton) -> Unit = {},
     onControlsVisibilityChanged: (Boolean) -> Unit = {},
     onPipClick: () -> Unit,
@@ -275,6 +279,7 @@ fun VideoPlayerScreen(
     val showSeekTimeInHud by AppSettings.showSeekTimeInHud.collectAsState()
     val showBufferedRangeOnSeekbar by AppSettings.showBufferedRangeOnSeekbar.collectAsState()
     val showChaptersOnSeekbar by AppSettings.showChaptersOnSeekbar.collectAsState()
+    val seekOnRelease by AppSettings.seekOnRelease.collectAsState()
     val doubleTapLeftAction by AppSettings.doubleTapLeftAction.collectAsState()
     val doubleTapCenterAction by AppSettings.doubleTapCenterAction.collectAsState()
     val doubleTapRightAction by AppSettings.doubleTapRightAction.collectAsState()
@@ -299,6 +304,10 @@ fun VideoPlayerScreen(
     val customIntroCsv by AppSettings.customIntroKeywords.collectAsState()
     val customOutroCsv by AppSettings.customOutroKeywords.collectAsState()
     val showProviderStatusOverlay by AppSettings.showProviderStatusOverlay.collectAsState()
+    val showBackgroundPlayOverlay by AppSettings.showBackgroundPlayOverlay.collectAsState()
+    val showPlayerClock by AppSettings.showPlayerClock.collectAsState()
+    val showRemainingTimeByDefault by AppSettings.showRemainingTimeByDefault.collectAsState()
+    val playerClockFormat by AppSettings.playerClockFormat.collectAsState()
     val statsOverlayPage by AppSettings.statsOverlayPage.collectAsState()
     val syncplayState by SyncplayManager.state.collectAsState()
 
@@ -715,7 +724,7 @@ fun VideoPlayerScreen(
             ui.actionFeedbackPillText = "Aspect Ratio: $nextMode"
         }
 
-        if (hudTheme == "GLASS" || hudTheme == "CINEMATIC") {
+        if (hudTheme == "GLASS" || hudTheme == "CINEMATIC" || hudTheme == "DOCK") {
             val hudAccentToken by AppSettings.hudAccentColor.collectAsState()
             val segCount by AppSettings.segmentedSeekbarCount.collectAsState()
             val segGap by AppSettings.segmentedSeekbarGap.collectAsState()
@@ -769,8 +778,14 @@ fun VideoPlayerScreen(
                 showScreenshotBtn = showScreenshotOverlay,
                 showShadersBtn = true,
                 showAbLoopBtn = showLoopOverlay,
+                showRepeatBtn = showLoopOverlay,
+                showShuffleBtn = showShuffleOverlay,
                 showLockBtn = true,
-                showBgAudioBtn = true,
+                showBgAudioBtn = showBackgroundPlayOverlay,
+                showClock = showPlayerClock,
+                showRemainingByDefault = showRemainingTimeByDefault,
+                clockFormat = playerClockFormat,
+                dockMode = hudTheme == "DOCK",
                 showVolumeHud = ui.showVolumeHud && !ui.showSeekPreviewHud,
                 isVolumeDragging = ui.isVolumeDragging,
                 volumeLevel = ui.currentVolume,
@@ -882,10 +897,15 @@ fun VideoPlayerScreen(
                 showLoopOverlay = showLoopOverlay,
                 showPipOverlay = showPipOverlay,
                 showScreenshotOverlay = showScreenshotOverlay,
+                showBackgroundPlayOverlay = showBackgroundPlayOverlay,
+                showPlayerClock = showPlayerClock,
+                showRemainingTimeDefault = showRemainingTimeByDefault,
+                clockFormat = playerClockFormat,
                 showHudTelemetry = showHudTelemetry,
                 showSeekTimeInHud = showSeekTimeInHud,
                 showBufferedRangeOnSeekbar = showBufferedRangeOnSeekbar,
                 showChaptersOnSeekbar = showChaptersOnSeekbar,
+                seekOnRelease = seekOnRelease,
                 showProviderStatusOverlay = showProviderStatusOverlay,
                 introOutroEnabled = introOutroEnabled,
                 autoSkipIntro = autoSkipIntro,
@@ -1120,29 +1140,70 @@ fun VideoPlayerScreen(
         onPipClick = onPipClick,
         autoCropActive = autoCropActive,
         onAutoCropClick = onAutoCropClick,
+        isBuiltInTorrentPlayback = isBuiltInTorrentPlayback,
+        onOpenTorrentSettings = onOpenTorrentSettings,
         onRunCustomButton = onRunCustomButton
     )
 
     // ── Media Info Screen overlay ──────────────────────────────────────────
     if (ui.showMediaInfoScreen && mediaUri != null) {
-        val liveMpvSnap by com.cmstudio.player.engine.MpvEngineController.snapshot.collectAsState()
+        val staticMpvSnapFlow = remember {
+            com.cmstudio.player.engine.MpvEngineController.snapshot
+                .map { snap ->
+                    com.cmstudio.player.engine.MpvRuntimeSnapshot(
+                        initialized = snap.initialized,
+                        isFileLoaded = snap.isFileLoaded,
+                        durationMs = (snap.durationMs / 1000L) * 1000L,
+                        videoWidth = snap.videoWidth,
+                        videoHeight = snap.videoHeight,
+                        detectedFps = snap.detectedFps,
+                        bitrateBps = snap.bitrateBps,
+                        codecName = snap.codecName,
+                        hdrLabel = snap.hdrLabel,
+                        channelLayout = snap.channelLayout,
+                        chapters = snap.chapters,
+                        videoTracks = snap.videoTracks,
+                        audioTracks = snap.audioTracks,
+                        subtitleTracks = snap.subtitleTracks,
+                        mediaTitle = snap.mediaTitle,
+                        audioTrackDetails = snap.audioTrackDetails
+                    )
+                }
+                .distinctUntilChanged()
+        }
+        val liveMpvSnap by staticMpvSnapFlow.collectAsState(
+            initial = com.cmstudio.player.engine.MpvEngineController.snapshot.value
+        )
         val parsedRes = remember(resolutionText) {
             val m = Regex("""(\d{3,4})\s*[x×]\s*(\d{3,4})""", RegexOption.IGNORE_CASE).find(resolutionText)
             (m?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0) to (m?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0)
         }
-        val effectiveLiveSnap = if (activeEngine.equals("MPV", ignoreCase = true)) {
-            liveMpvSnap
-        } else {
-            com.cmstudio.player.engine.MpvRuntimeSnapshot(
-                durationMs = durationMs,
-                videoWidth = parsedRes.first,
-                videoHeight = parsedRes.second,
-                codecName = codecName,
-                detectedFps = detectedFps,
-                hdrLabel = hdrFormatText,
-                channelLayout = channelLayoutText,
-                chapters = chapters
-            )
+        val isMpvEngine = activeEngine.equals("MPV", ignoreCase = true)
+        val effectiveLiveSnap = remember(
+            isMpvEngine,
+            liveMpvSnap,
+            durationMs / 1000L,
+            parsedRes,
+            codecName,
+            detectedFps,
+            hdrFormatText,
+            channelLayoutText,
+            chapters
+        ) {
+            if (isMpvEngine) {
+                liveMpvSnap
+            } else {
+                com.cmstudio.player.engine.MpvRuntimeSnapshot(
+                    durationMs = (durationMs / 1000L) * 1000L,
+                    videoWidth = parsedRes.first,
+                    videoHeight = parsedRes.second,
+                    codecName = codecName,
+                    detectedFps = detectedFps,
+                    hdrLabel = hdrFormatText,
+                    channelLayout = channelLayoutText,
+                    chapters = chapters
+                )
+            }
         }
         com.cmstudio.player.ui.mediainfo.MediaInfoScreen(
             uri = mediaUri,

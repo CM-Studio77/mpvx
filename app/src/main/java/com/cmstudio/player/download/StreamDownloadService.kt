@@ -27,6 +27,8 @@ class StreamDownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var drainJob: Job? = null
     private var lastNotificationMs = 0L
+    @Volatile
+    private var latestStartId: Int = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -36,14 +38,7 @@ class StreamDownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_CANCEL_ACTIVE -> {
-                StreamDownloadManager.cancelActive(this)
-                stopForegroundCompat()
-                stopSelfResult(startId)
-                return START_NOT_STICKY
-            }
-        }
+        latestStartId = startId
         val initial = buildProgressNotification(null)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -57,6 +52,13 @@ class StreamDownloadService : Service() {
             }
         } catch (t: Throwable) {
             android.util.Log.w("StreamDownloadService", "startForeground failed: ${t.message}")
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
+
+        if (intent?.action == ACTION_CANCEL_ACTIVE) {
+            StreamDownloadManager.cancelActive(this)
+            stopForegroundCompat()
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
@@ -76,8 +78,11 @@ class StreamDownloadService : Service() {
                         if (!StreamDownloadManager.hasPendingDownloads()) break
                     }
                 } finally {
-                    stopForegroundCompat()
-                    stopSelfResult(startId)
+                    val finishedStartId = latestStartId
+                    if (!StreamDownloadManager.hasPendingDownloads()) {
+                        stopForegroundCompat()
+                        stopSelfResult(finishedStartId)
+                    }
                 }
             }
         }

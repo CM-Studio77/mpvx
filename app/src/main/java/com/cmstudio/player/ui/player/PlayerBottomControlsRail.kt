@@ -68,6 +68,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -76,6 +77,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import com.cmstudio.player.ui.AppSettings
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -271,6 +273,7 @@ fun PlayerBottomControlsRail(
         }
 
         // 2. High-Performance Seekbar & Time Labels
+        val seekOnRelease by AppSettings.seekOnRelease.collectAsState()
         IsolatedSeekbarSection(
             progressState = progressState,
             durationMs = progressState.durationMs,
@@ -280,6 +283,7 @@ fun PlayerBottomControlsRail(
             showChapters = showChaptersOnSeekbar,
             showSeekbarOuter = showSeekbarOuter,
             showSeekTimeInHud = showSeekTimeInHud,
+            seekOnRelease = seekOnRelease,
             accentColor = accentColor,
             hudGlassFill = hudGlassFill,
             chapters = chapters,
@@ -480,6 +484,7 @@ private fun IsolatedSeekbarSection(
     showChapters: Boolean,
     showSeekbarOuter: Boolean,
     showSeekTimeInHud: Boolean,
+    seekOnRelease: Boolean = false,
     accentColor: Color,
     hudGlassFill: Color,
     chapters: List<VideoChapterItem>,
@@ -497,6 +502,7 @@ private fun IsolatedSeekbarSection(
     var isScrubbingSeekbar by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableStateOf<Float?>(null) }
     var lastScrubDispatchMs by remember { mutableLongStateOf(0L) }
+    val latestSeekOnRelease by rememberUpdatedState(seekOnRelease)
     var showRemainingTime by remember { mutableStateOf(false) }
 
     val activeFraction = scrubFraction ?: progressFraction
@@ -611,10 +617,12 @@ private fun IsolatedSeekbarSection(
                         if (durationMs > 0L) {
                             val frac = (change.position.x / seekBarWidthPx).coerceIn(0f, 1f)
                             scrubFraction = frac
-                            val now = SystemClock.uptimeMillis()
-                            if (now - lastScrubDispatchMs >= 180L) {
-                                lastScrubDispatchMs = now
-                                onSeek((frac * durationMs).toLong())
+                            if (!latestSeekOnRelease) {
+                                val now = SystemClock.uptimeMillis()
+                                if (now - lastScrubDispatchMs >= 180L) {
+                                    lastScrubDispatchMs = now
+                                    onSeek((frac * durationMs).toLong())
+                                }
                             }
                         }
                     }

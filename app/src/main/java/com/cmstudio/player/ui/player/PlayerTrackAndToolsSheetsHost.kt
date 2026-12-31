@@ -143,6 +143,8 @@ internal fun VideoPlayerAllSheetsHost(
     onPipClick: () -> Unit,
     autoCropActive: Boolean = false,
     onAutoCropClick: () -> Unit = {},
+    isBuiltInTorrentPlayback: Boolean = false,
+    onOpenTorrentSettings: () -> Unit = {},
     onRunCustomButton: (CustomPlayerButton) -> Unit = {}
 ) {
     val bgPlaybackEnabled by AppSettings.backgroundPlayback.collectAsState()
@@ -285,6 +287,8 @@ internal fun VideoPlayerAllSheetsHost(
         droppedFrames = droppedFrames,
         onDismissCodecInspector = { ui.showCodecInspectorSheet = false },
         showCastDialog = ui.showCastDialog,
+        castMediaTitle = videoTitle,
+        castMediaUrl = mediaUri?.toString().orEmpty(),
         onDismissCast = { ui.showCastDialog = false }
     )
 
@@ -490,6 +494,8 @@ internal fun VideoPlayerAllSheetsHost(
             onOpenSyncplay = { ui.showSyncplaySheet = true },
             onOpenCast = { ui.showCastDialog = true },
             onDownloadStream = onDownloadStream,
+            showTorrentSettings = isBuiltInTorrentPlayback,
+            onOpenTorrentSettings = onOpenTorrentSettings,
             decoderBadgeLabel = moreDecoderBadge,
             onDismiss = { ui.showToolsSheet = false }
         )

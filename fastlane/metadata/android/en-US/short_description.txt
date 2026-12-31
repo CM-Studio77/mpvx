@@ -1,1 +1,1 @@
-4K HDR MKV player with libmpv & Media3: AI subtitles, NAS, Torrent, Vault & TV
+4K HDR MKV & MPV video player: Dual Subs, Music/MP3, Cast TV, NAS & Torrent

@@ -1091,7 +1091,7 @@ private fun HudCustomizationSettingsTab() {
         Column {
             Text("HUD Style Preset: $hudTheme", color = Color.White, fontSize = 13.sp)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("GLASS" to "Cinematic Glass", "GLOSSY" to "Glossy Tint", "CLASSIC" to "Classic Opaque").forEach { (thm, lbl) ->
+                listOf("GLASS" to "Cinematic Glass", "GLOSSY" to "Glossy Tint", "CLASSIC" to "Classic Opaque", "DOCK" to "Unified Dock").forEach { (thm, lbl) ->
                     FilterChip(
                         selected = hudTheme == thm,
                         onClick = { AppSettings.setPlayerControlsTheme(thm) },

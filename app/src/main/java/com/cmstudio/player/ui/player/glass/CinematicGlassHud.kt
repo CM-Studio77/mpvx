@@ -177,8 +177,14 @@ fun CinematicGlassHud(
     showScreenshotBtn: Boolean = true,
     showShadersBtn: Boolean = false,
     showAbLoopBtn: Boolean = true,
+    showRepeatBtn: Boolean = true,
+    showShuffleBtn: Boolean = true,
     showLockBtn: Boolean = true,
     showBgAudioBtn: Boolean = true,
+    showClock: Boolean = true,
+    showRemainingByDefault: Boolean = true,
+    clockFormat: String = "SYSTEM",
+    dockMode: Boolean = false,
     // Gesture feedback overlays
     showVolumeHud: Boolean = false,
     isVolumeDragging: Boolean = false,
@@ -254,8 +260,34 @@ fun CinematicGlassHud(
 ) {
     val configuration = LocalConfiguration.current
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-    var showRemainingTime by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var showRemainingTime by remember(showRemainingByDefault) { mutableStateOf(showRemainingByDefault) }
     var liveScrubPreviewMs by remember { mutableStateOf<Long?>(null) }
+    var currentClockText by remember(clockFormat) {
+        mutableStateOf(formatLivePlayerClock(context, clockFormat))
+    }
+    LaunchedEffect(visible, showClock, clockFormat) {
+        if (!visible || !showClock) return@LaunchedEffect
+        while (true) {
+            currentClockText = formatLivePlayerClock(context, clockFormat)
+            kotlinx.coroutines.delay(15_000L)
+        }
+    }
+    val isGlassTokenEnabled: (String) -> Boolean = { raw ->
+        when (PlayerControlCatalog.canonicalToken(raw)) {
+            "BACKGROUND_PLAYBACK" -> showBgAudioBtn
+            "SHUFFLE" -> showShuffleBtn
+            "REPEAT_MODE" -> showRepeatBtn
+            "AB_LOOP" -> showAbLoopBtn
+            "SCREEN_ROTATION" -> showRotationBtn
+            "ASPECT_RATIO" -> showAspectBtn
+            "PLAYBACK_SPEED" -> showSpeedBtn
+            "PICTURE_IN_PICTURE" -> showPipBtn
+            "FRAME_NAVIGATION" -> showScreenshotBtn
+            "LOCK_CONTROLS" -> showLockBtn
+            else -> true
+        }
+    }
 
     val darkInk = Color.White
     val activeFrostedTint = CinematicGlassColors.FrostedAccentPurple
@@ -373,9 +405,14 @@ fun CinematicGlassHud(
                     // -------------------------------------------------------------
                     val topButtonSize = if (isPortrait) 38.dp else 40.dp
                     val topGap = if (isPortrait) 6.dp else 8.dp
-                    val topRightExtraTokens = remember(topRightControlsCsv) {
+                    val topRightExtraTokens = remember(
+                        topRightControlsCsv,
+                        showBgAudioBtn, showShuffleBtn, showRepeatBtn, showAbLoopBtn,
+                        showRotationBtn, showAspectBtn, showSpeedBtn, showPipBtn, showScreenshotBtn, showLockBtn
+                    ) {
                         PlayerControlCatalog.parseSlotCsv(topRightControlsCsv)
                             .filterNot { it in setOf("DECODER", "AUDIO_TRACK", "SUBTITLES", "MORE_OPTIONS", "NONE") }
+                            .filter(isGlassTokenEnabled)
                     }
                     if (isPortrait) {
                         Column(
@@ -906,13 +943,7 @@ fun CinematicGlassHud(
                     // -------------------------------------------------------------
                     // 3. BOTTOM CLUSTERS + CONTINUOUS NORMAL SEEKBAR
                     // -------------------------------------------------------------
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                            .align(Alignment.BottomCenter),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                    val bottomContent: @Composable () -> Unit = {
                         // Live Scrubbing Thumbnail Preview Bubble
                         var lastScrubMs by remember { mutableLongStateOf(0L) }
                         LaunchedEffect(liveScrubPreviewMs) {
@@ -929,7 +960,17 @@ fun CinematicGlassHud(
                         )
 
                         val btnSize = if (isPortrait) minOf(baseControlBtnSize, 38.dp) else baseControlBtnSize
-                        val bottomLeftExtraTokens = remember(bottomLeftControlsCsv, portraitBottomControlsCsv, isPortrait) {
+                        val activeBottomLeftCsvSet = remember(bottomLeftControlsCsv, portraitBottomControlsCsv, isPortrait) {
+                            val srcCsv = if (isPortrait) portraitBottomControlsCsv else bottomLeftControlsCsv
+                            PlayerControlCatalog.parseSlotCsv(srcCsv)
+                                .map { PlayerControlCatalog.canonicalToken(it) }
+                                .toSet()
+                        }
+                        val bottomLeftExtraTokens = remember(
+                            bottomLeftControlsCsv, portraitBottomControlsCsv, isPortrait,
+                            showBgAudioBtn, showShuffleBtn, showRepeatBtn, showAbLoopBtn,
+                            showRotationBtn, showAspectBtn, showSpeedBtn, showPipBtn, showScreenshotBtn, showLockBtn
+                        ) {
                             val srcCsv = if (isPortrait) portraitBottomControlsCsv else bottomLeftControlsCsv
                             PlayerControlCatalog.parseSlotCsv(srcCsv)
                                 .filterNot {
@@ -939,8 +980,13 @@ fun CinematicGlassHud(
                                         "AUDIO_TRACK", "SUBTITLES", "DECODER", "MORE_OPTIONS", "NONE"
                                     )
                                 }
+                                .filter(isGlassTokenEnabled)
                         }
-                        val bottomRightExtraTokens = remember(bottomRightControlsCsv, isPortrait) {
+                        val bottomRightExtraTokens = remember(
+                            bottomRightControlsCsv, isPortrait,
+                            showBgAudioBtn, showShuffleBtn, showRepeatBtn, showAbLoopBtn,
+                            showRotationBtn, showAspectBtn, showSpeedBtn, showPipBtn, showScreenshotBtn, showLockBtn
+                        ) {
                             if (isPortrait) emptyList() else PlayerControlCatalog.parseSlotCsv(bottomRightControlsCsv)
                                 .filterNot {
                                     it in setOf(
@@ -948,7 +994,14 @@ fun CinematicGlassHud(
                                         "ASPECT_RATIO", "AUDIO_TRACK", "SUBTITLES", "NONE"
                                     )
                                 }
+                                .filter(isGlassTokenEnabled)
                         }
+                        val effShowBgAudio = showBgAudioBtn && ("BACKGROUND_PLAYBACK" in activeBottomLeftCsvSet)
+                        val effShowLock = showLockBtn && ("LOCK_CONTROLS" in activeBottomLeftCsvSet)
+                        val effShowRotation = showRotationBtn && ("SCREEN_ROTATION" in activeBottomLeftCsvSet)
+                        val effShowSpeed = showSpeedBtn && ("PLAYBACK_SPEED" in activeBottomLeftCsvSet)
+                        val effShowRepeat = showRepeatBtn && ("REPEAT_MODE" in activeBottomLeftCsvSet)
+                        val effShowAbLoop = showAbLoopBtn && ("AB_LOOP" in activeBottomLeftCsvSet)
 
                         if (isPortrait) {
                             // Portrait Row 1: Bottom Left Cluster (centered cleanly)
@@ -969,11 +1022,12 @@ fun CinematicGlassHud(
                                     isAbLoopActive = isAbLoopActive,
                                     isBackgroundAudioActive = isBackgroundAudioActive,
                                     isLocked = isLocked,
-                                    showBgAudioBtn = showBgAudioBtn,
-                                    showLockBtn = showLockBtn,
-                                    showRotationBtn = showRotationBtn,
-                                    showSpeedBtn = showSpeedBtn,
-                                    showAbLoopBtn = showAbLoopBtn,
+                                    showBgAudioBtn = effShowBgAudio,
+                                    showLockBtn = effShowLock,
+                                    showRotationBtn = effShowRotation,
+                                    showSpeedBtn = effShowSpeed,
+                                    showRepeatBtn = effShowRepeat,
+                                    showAbLoopBtn = effShowAbLoop,
                                     onUserInteraction = onUserInteraction,
                                     onToggleBackgroundAudio = onToggleBackgroundAudio,
                                     onToggleLock = onToggleLock,
@@ -1061,11 +1115,12 @@ fun CinematicGlassHud(
                                         isAbLoopActive = isAbLoopActive,
                                         isBackgroundAudioActive = isBackgroundAudioActive,
                                         isLocked = isLocked,
-                                        showBgAudioBtn = showBgAudioBtn,
-                                        showLockBtn = showLockBtn,
-                                        showRotationBtn = showRotationBtn,
-                                        showSpeedBtn = showSpeedBtn,
-                                        showAbLoopBtn = showAbLoopBtn,
+                                        showBgAudioBtn = effShowBgAudio,
+                                        showLockBtn = effShowLock,
+                                        showRotationBtn = effShowRotation,
+                                        showSpeedBtn = effShowSpeed,
+                                        showRepeatBtn = effShowRepeat,
+                                        showAbLoopBtn = effShowAbLoop,
                                         onUserInteraction = onUserInteraction,
                                         onToggleBackgroundAudio = onToggleBackgroundAudio,
                                         onToggleLock = onToggleLock,
@@ -1171,6 +1226,15 @@ fun CinematicGlassHud(
                                     fontWeight = FontWeight.SemiBold,
                                     fontFamily = FontFamily.Monospace
                                 )
+                                if (showClock && currentClockText.isNotBlank()) {
+                                    Text(
+                                        text = currentClockText,
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
 
                                 SegmentedSeekBar(
                                     progressState = progressState,
@@ -1213,7 +1277,7 @@ fun CinematicGlassHud(
                                 )
                             }
                         }
-                        if (showSeekbarOuterContainer) {
+                        if (showSeekbarOuterContainer && !dockMode) {
                             GlassCapsule(
                                 paddingValues = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                 modifier = Modifier.fillMaxWidth()
@@ -1222,6 +1286,36 @@ fun CinematicGlassHud(
                             }
                         } else {
                             seekRowContent()
+                        }
+                    }
+                    if (dockMode) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .align(Alignment.BottomCenter),
+                            shape = RoundedCornerShape(22.dp),
+                            color = Color(0xD90E1117),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                bottomContent()
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .align(Alignment.BottomCenter),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            bottomContent()
                         }
                     }
                 }
@@ -1440,6 +1534,7 @@ private fun BottomLeftClusterButtons(
     showLockBtn: Boolean,
     showRotationBtn: Boolean,
     showSpeedBtn: Boolean,
+    showRepeatBtn: Boolean,
     showAbLoopBtn: Boolean,
     onUserInteraction: () -> Unit,
     onToggleBackgroundAudio: () -> Unit,
@@ -1531,23 +1626,25 @@ private fun BottomLeftClusterButtons(
             }
         }
     }
-    val repeatIcon = when (repeatModeLabel.trim().uppercase()) {
-        "ONE" -> Icons.Rounded.RepeatOne
-        "ALL" -> Icons.Rounded.RepeatOn
-        else -> Icons.Rounded.Repeat
-    }
-    GlassCircleButton(
-        onClick = { onUserInteraction(); onToggleRepeat() },
-        isActive = isRepeatActive,
-        size = btnSize,
-        contentDescription = "Repeat"
-    ) {
-        Icon(
-            repeatIcon,
-            contentDescription = "Repeat",
-            tint = if (isRepeatActive) activeInk else darkInk,
-            modifier = Modifier.size(19.dp)
-        )
+    if (showRepeatBtn) {
+        val repeatIcon = when (repeatModeLabel.trim().uppercase()) {
+            "ONE" -> Icons.Rounded.RepeatOne
+            "ALL" -> Icons.Rounded.RepeatOn
+            else -> Icons.Rounded.Repeat
+        }
+        GlassCircleButton(
+            onClick = { onUserInteraction(); onToggleRepeat() },
+            isActive = isRepeatActive,
+            size = btnSize,
+            contentDescription = "Repeat"
+        ) {
+            Icon(
+                repeatIcon,
+                contentDescription = "Repeat",
+                tint = if (isRepeatActive) activeInk else darkInk,
+                modifier = Modifier.size(19.dp)
+            )
+        }
     }
     if (showAbLoopBtn) {
         GlassCircleButton(
@@ -1836,4 +1933,15 @@ private fun formatTimestamp(ms: Long): String {
     } else {
         String.format(Locale.ROOT, "%02d:%02d", m, s)
     }
+}
+
+internal fun formatLivePlayerClock(context: android.content.Context, clockFormat: String): String {
+    return runCatching {
+        val now = java.util.Date()
+        when (clockFormat.trim().uppercase(Locale.ROOT)) {
+            "24H" -> java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(now)
+            "12H" -> java.text.SimpleDateFormat("h:mm a", Locale.getDefault()).format(now)
+            else -> android.text.format.DateFormat.getTimeFormat(context).format(now)
+        }
+    }.getOrDefault("")
 }

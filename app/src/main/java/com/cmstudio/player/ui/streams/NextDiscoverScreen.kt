@@ -233,7 +233,7 @@ fun NextDiscoverScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(if (com.cmstudio.player.ui.theme.LocalHasCustomWallpaper.current) Color.Transparent else MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
     ) {
         // Clean Discover Top Bar
@@ -612,6 +612,7 @@ fun NextDiscoverScreen(
             resolvers = resolverSources,
             autoBestStream = autoBestStream,
             onOpenManifestSetup = { showManifestSheet = true },
+            onOpenDirectMagnet = { showMagnetSheet = true },
             onSelectStream = { opt ->
                 selectedDetailItem = null
                 if (!opt.isDirectHttp || TorrentMagnetParser.isTorrentOrMagnet(opt.url)) {
@@ -927,6 +928,7 @@ private fun DiscoverMediaDetailsSheet(
     resolvers: List<ManifestCatalogSource>,
     autoBestStream: Boolean,
     onOpenManifestSetup: () -> Unit,
+    onOpenDirectMagnet: () -> Unit = {},
     onSelectStream: (ManifestStreamOption) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1158,20 +1160,36 @@ private fun DiscoverMediaDetailsSheet(
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("No Manifest Stream Resolver Configured", fontWeight = FontWeight.Bold)
                             Text(
-                                "Catalog loaded — add a manifest.json addon that provides 'stream' links (direct HTTP/HLS or P2P), or paste a direct/magnet link to play.",
+                                "Catalog posters load automatically. Paste a manifest.json URL for addon streams, or open a magnet / .torrent / direct video URL below.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Button(
-                                onClick = {
-                                    onDismiss()
-                                    onOpenManifestSetup()
-                                },
-                                shape = CircleShape
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.horizontalScroll(rememberScrollState())
                             ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Paste Manifest URL")
+                                Button(
+                                    onClick = {
+                                        onDismiss()
+                                        onOpenManifestSetup()
+                                    },
+                                    shape = CircleShape
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Paste Manifest URL")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        onDismiss()
+                                        onOpenDirectMagnet()
+                                    },
+                                    shape = CircleShape
+                                ) {
+                                    Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Magnet / Video URL")
+                                }
                             }
                         }
                     }

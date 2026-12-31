@@ -1,0 +1,29 @@
+MPVX: Trình phát video 4K kết hợp Media3 ExoPlayer và libmpv gốc thành một trình phát video HDR siêu mượt, không quảng cáo, trình phát MKV, phát trực tuyến qua mạng và phòng nhạc hi-res cho điện thoại, máy tính bảng Android và Android TV.
+
+PHÁT 4K UHD & HDR HAI ĐỘNG CƠ
+- Lõi video kép: Tự động định tuyến và chuyển đổi trực tiếp giữa AndroidX Media3 ExoPlayer (phần cứng HDR10, HDR10+, Dolby Vision passthrough qua SurfaceFlinger, AV1 dav1d, HEVC H.265, VP9 và phát HTTP có bộ nhớ đệm) và libmpv gốc (gpu-next, Vulkan, OpenGL ES, tone mapping 10-bit, shader Anime4K và mpv.conf đã kiểm tra).
+- Hỗ trợ định dạng toàn diện: Phát mượt MKV, MP4, MOV, AVI, WebM, FLV, TS, M2TS, FLAC, ALAC, Opus và âm thanh hi-res.
+- Điều khiển chính xác: HUD Glass & Classic tùy biến kéo-thả, 9 kiểu thanh tua, cử chỉ độ sáng/âm lượng/tua, Picture-in-Picture (PiP), lặp đoạn A-B, tiến từng khung hình, tốc độ 0.25x-4.0x, thu phóng/di chuyển, chương và chuyển sang Cast/TV.
+
+PHỤ ĐỀ AI, TRA TỪ & DỊCH HÀNG LOẠT
+- Đầy đủ định dạng phụ đề: ASS/SSA (libass) sắc nét, SRT, WebVTT, TTML, SAMI, phụ đề ảnh PGS nhúng, hiển thị song song hai phụ đề, đồng bộ độ trễ và tìm phụ đề trực tuyến.
+- Từ điển phụ đề & Flashcard: Chạm vào bất kỳ từ nào trong phụ đề khi đang xem để tra nghĩa và tạo thẻ ghi nhớ từ vựng cá nhân.
+- Dịch phụ đề trực tiếp & hàng loạt: Dịch câu thoại theo thời gian thực hoặc dịch hàng loạt toàn bộ tệp SRT và VTT sang ngôn ngữ bạn muốn.
+
+PHÁT TORRENT, NAS, JELLYFIN & WATCH PARTY
+- Phát video magnet & torrent: Phát trực tuyến tuần tự video từ liên kết magnet và tệp .torrent do người dùng cung cấp mà không cần chờ tải xong.
+- Máy chủ mạng & tự lưu trữ: Duyệt và phát an toàn từ SMB v2/v3, FTP, SFTP, WebDAV, thư mục HTTP, Jellyfin, Emby, Navidrome (Subsonic), Audiobookshelf và danh sách phát M3U/IPTV với thông tin đăng nhập mã hóa bằng Android Keystore.
+- Syncplay Watch Party: Xem video đồng bộ cùng bạn bè với trò chuyện trực tiếp trong phòng, thông báo chat nổi, biểu cảm nhanh, mã QR quét được và liên kết mời mpvx://syncplay.
+
+PHÒNG NHẠC, CROSSFADE, CHẾ ĐỘ LÁI XE & SÁCH NÓI
+- Trình phát nhạc Hi-Res: Duyệt bài hát, album, nghệ sĩ, danh sách phát và thư mục với chuyển bài crossfade mượt 0-8 giây, bộ cân bằng 10 băng tần, tăng âm trầm, tăng độ lớn âm thanh, đổi cao độ, visualizer, lời bài hát LRC đồng bộ và hẹn giờ tắt giảm dần âm lượng.
+- Chế độ Lái xe ít phân tâm: Nút bấm lớn, độ tương phản cao giúp điều khiển an toàn, dễ dàng khi ở trên xe.
+- Tiện ích Audiobookshelf: Ghi nhớ tốc độ phát theo từng sách (0.75x-3.0x) và lưu dấu trang kèm mốc thời gian.
+
+KÉT RIÊNG TƯ, PIN MỒI & SAO LƯU ĐÁM MÂY MÃ HÓA
+- Bảo mật kín đáo: Bảo vệ video cá nhân bằng Két riêng tư khóa PIN/sinh trắc học kèm mã PIN mồi (Decoy Vault PIN) tùy chọn để tăng quyền riêng tư.
+- Hồ sơ theo thư mục & phân tích: Tự động áp dụng tốc độ, ưu tiên bộ giải mã, preset HDR và tự động dịch cho từng thư mục, đồng thời xem Watch Insights & Library Health.
+- Đồng bộ & sao lưu WebDAV mã hóa: Xuất và khôi phục cài đặt an toàn bằng tệp .mpvxbackup mã hóa AES-256-GCM hoặc đồng bộ trực tiếp qua WebDAV.
+- Nhanh và tiện nghi: 43 giao diện Material 3 (Dynamic Material You & AMOLED Black), tìm kiếm trong hơn 135 cài đặt và hỗ trợ 18 ngôn ngữ, hoàn toàn không quảng cáo và không theo dõi.
+
+LƯU Ý QUAN TRỌNG: MPVX Player chỉ là công cụ phát phương tiện ngoại tuyến và qua mạng để phát tệp cục bộ của bạn, máy chủ do người dùng cấu hình và liên kết do người dùng cung cấp. Ứng dụng không lưu trữ, cung cấp hay đi kèm bất kỳ nội dung video hoặc âm thanh bên thứ ba nào.

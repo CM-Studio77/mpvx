@@ -49,7 +49,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -89,6 +91,9 @@ fun CleanHomeScreen(
     val showExtensionField by AppSettings.showExtensionField.collectAsState()
     val showProgressBar by AppSettings.showProgressBar.collectAsState()
     val mediaServers by AppSettings.mediaServers.collectAsState()
+    val showQuickPlayFab by AppSettings.showQuickPlayFab.collectAsState()
+    val quickPlayFabDirect by AppSettings.quickPlayFabDirect.collectAsState()
+    var quickPlayExpanded by remember { mutableStateOf(false) }
 
     val hero = continueWatchingVideos.firstOrNull()
     val extraResumeItems = remember(continueWatchingVideos) {
@@ -109,11 +114,15 @@ fun CleanHomeScreen(
     val dockClearance = (if (hasFloatingNavBar) 92.dp else 14.dp) +
         (if (isMiniPlayerActive) 74.dp else 0.dp) + bottomNavInset
 
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 156.dp),
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(if (com.cmstudio.player.ui.theme.LocalHasCustomWallpaper.current) Color.Transparent else MaterialTheme.colorScheme.background)
+    ) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 156.dp),
+        modifier = Modifier
+            .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = dockClearance),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -439,6 +448,30 @@ fun CleanHomeScreen(
                 }
             }
         }
+    }
+    if (showQuickPlayFab) {
+        val lastVideo = hero ?: gridItems.firstOrNull() ?: allVideos.firstOrNull()
+        ExpandableQuickPlayFab(
+            expanded = quickPlayExpanded,
+            directMode = quickPlayFabDirect,
+            onToggleExpand = { quickPlayExpanded = !quickPlayExpanded },
+            onDirectPlay = {
+                quickPlayExpanded = false
+                if (lastVideo != null) {
+                    onVideoQueuePlay(lastVideo, continueWatchingVideos.ifEmpty { allVideos })
+                } else {
+                    onNavigateTab("LIBRARY")
+                }
+            },
+            onOpenFile = { quickPlayExpanded = false; onNavigateTab("LIBRARY:ALL_VIDEOS") },
+            onOpenRecents = { quickPlayExpanded = false; onNavigateTab("RECENTS") },
+            onPlayLink = { quickPlayExpanded = false; onNavigateTab("STREAMS") },
+            onOpenNetwork = { quickPlayExpanded = false; onNavigateTab("NETWORK") },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = dockClearance + 4.dp)
+        )
+    }
     }
 }
 

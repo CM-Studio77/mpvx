@@ -333,13 +333,16 @@ fun SegmentedSeekBar(
 
         // Line-based styles: STANDARD, SLIM, THICK, WAVY, EXPRESSIVE, DUAL_GLOW, PULSE_BAR
         if (normStyle == "PULSE_BAR") {
+            if (w <= 0f || h <= 0f) return@Canvas
             val barCount = 44
             val step = w / barCount.toFloat()
             val barW = (step * 0.56f).coerceAtLeast(2f)
+            val maxBarH = (h * 0.85f).coerceAtLeast(1f)
+            val minBarH = 4f.coerceAtMost(maxBarH)
             for (i in 0 until barCount) {
                 val frac = i / barCount.toFloat()
                 val amp = 0.32f + 0.65f * kotlin.math.abs(kotlin.math.sin(frac * 14f + wavePhase * 0.45f))
-                val barH = (h * 0.72f * amp).coerceIn(4f, h * 0.85f)
+                val barH = (h * 0.72f * amp).coerceIn(minBarH, maxBarH)
                 val x = i * step + (step - barW) / 2f
                 val c = when {
                     x <= activeEndX -> playedColorTop

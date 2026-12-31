@@ -525,7 +525,7 @@ fun PlayerHudAppearanceCard() {
     SettingsCard {
         Text("HUD Visual Style", fontWeight = FontWeight.Bold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("CLASSIC" to "Classic", "GLASS" to "Glass", "GLOSSY" to "Glossy").forEach { (id, label) ->
+            listOf("CLASSIC" to "Classic", "GLASS" to "Glass", "GLOSSY" to "Glossy", "DOCK" to "Unified Dock").forEach { (id, label) ->
                 FilterChip(selected = hudTheme == id, onClick = { AppSettings.setPlayerControlsTheme(id) }, label = { Text(label) })
             }
         }
@@ -1338,22 +1338,27 @@ fun ControlLayoutEditorCard(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DragIndicator,
-                                contentDescription = "Drag",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(18.dp)
+                                    .size(30.dp)
                                     .draggableHandle()
-                            )
-                            Spacer(Modifier.width(4.dp))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DragIndicator,
+                                    contentDescription = "Drag",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(2.dp))
                             Icon(
                                 imageVector = playerControlIconFor(token),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(15.dp)
                             )
-                            Spacer(Modifier.width(5.dp))
+                            Spacer(Modifier.width(4.dp))
                             Text(
                                 text = spec?.shortLabel ?: token,
                                 style = MaterialTheme.typography.labelMedium,
@@ -1363,9 +1368,37 @@ fun ControlLayoutEditorCard(
                                 modifier = Modifier.weight(1f)
                             )
                             IconButton(
+                                onClick = {
+                                    if (idx > 0) {
+                                        val list = activeTokens.toMutableList()
+                                        val moved = list.removeAt(idx)
+                                        list.add(idx - 1, moved)
+                                        AppSettings.assignHudSlotControls(resolvedSlot, list, enforceLandscapeExclusivity = true)
+                                    }
+                                },
+                                enabled = idx > 0,
+                                modifier = Modifier.size(22.dp)
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Move Left", modifier = Modifier.size(13.dp))
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (idx < activeTokens.lastIndex) {
+                                        val list = activeTokens.toMutableList()
+                                        val moved = list.removeAt(idx)
+                                        list.add(idx + 1, moved)
+                                        AppSettings.assignHudSlotControls(resolvedSlot, list, enforceLandscapeExclusivity = true)
+                                    }
+                                },
+                                enabled = idx < activeTokens.lastIndex,
+                                modifier = Modifier.size(22.dp)
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Move Right", modifier = Modifier.size(13.dp))
+                            }
+                            IconButton(
                                 onClick = { AppSettings.toggleHudControlToken(resolvedSlot, token) },
                                 enabled = activeTokens.size > 1,
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(22.dp)
                             ) {
                                 Icon(Icons.Rounded.Close, contentDescription = "Remove", modifier = Modifier.size(14.dp))
                             }
@@ -1444,6 +1477,9 @@ fun OverlayAndScreenshotSettingsCards() {
     val showLoop by AppSettings.showLoopOverlay.collectAsState()
     val showPip by AppSettings.showPipOverlay.collectAsState()
     val showShot by AppSettings.showScreenshotOverlay.collectAsState()
+    val showBgPlay by AppSettings.showBackgroundPlayOverlay.collectAsState()
+    val showClock by AppSettings.showPlayerClock.collectAsState()
+    val showRemainingDefault by AppSettings.showRemainingTimeByDefault.collectAsState()
     val controlsDrawerEnabled by AppSettings.controlsDrawerEnabled.collectAsState()
     val showSeekRipple by AppSettings.showSeekRipple.collectAsState()
     val showSeekTimeInHud by AppSettings.showSeekTimeInHud.collectAsState()
@@ -1470,6 +1506,8 @@ fun OverlayAndScreenshotSettingsCards() {
         SettingsSwitchRow("Edge Controls Drawer Handle", "Show clickable & swipeable < drawer handle on right side", controlsDrawerEnabled) { AppSettings.setControlsDrawerEnabled(it) }
         SettingsSwitchRow("Double-Tap Seek Ripple Arc", "Animate circular arc ripple & counter when seeking", showSeekRipple) { AppSettings.setShowSeekRipple(it) }
         SettingsSwitchRow("Show Seek Timestamps", "Display elapsed & remaining timestamps flanking seekbar", showSeekTimeInHud) { AppSettings.setShowSeekTimeInHud(it) }
+        SettingsSwitchRow("Show Clock While Playing", "Display current local time next to player timestamps", showClock) { AppSettings.setShowPlayerClock(it) }
+        SettingsSwitchRow("Remaining Time by Default", "Show countdown (-00:45) instead of total video duration", showRemainingDefault) { AppSettings.setShowRemainingTimeByDefault(it) }
         SettingsSwitchRow("Buffered Range on Seekbar", "Render cached/buffered progress segment on seekbar", showBufferedRange) { AppSettings.setShowBufferedRangeOnSeekbar(it) }
         SettingsSwitchRow("Chapter Marks on Seekbar", "Draw chapter notches along timeline", showChapters) { AppSettings.setShowChaptersOnSeekbar(it) }
         SettingsSwitchRow("Reduce Player Animations", "Minimize HUD and ripple motion during playback", reducePlayerAnim) { AppSettings.setReducePlayerAnimation(it) }
@@ -1482,6 +1520,7 @@ fun OverlayAndScreenshotSettingsCards() {
         SettingsSwitchRow("Repeat / Loop Overlay", "Show Repeat One/All/A-B toggle button", showLoop) { AppSettings.setShowLoopOverlay(it) }
         SettingsSwitchRow("Picture-in-Picture Button", "Show floating PiP trigger on HUD", showPip) { AppSettings.setShowPipOverlay(it) }
         SettingsSwitchRow("Screenshot Camera Trigger", "Show instant frame capture button", showShot) { AppSettings.setShowScreenshotOverlay(it) }
+        SettingsSwitchRow("Background Play Button", "Show headphones background-audio icon on player HUD", showBgPlay) { AppSettings.setShowBackgroundPlayOverlay(it) }
         HorizontalDivider(color = MaterialTheme.extendedColors.cardBorder)
         SettingsSwitchRow("Hold Speed Feedback Pill", "Display speed pill during long-press fast forward", showHoldSpeedOv) { AppSettings.setShowHoldSpeedOverlay(it) }
         SettingsSwitchRow("Aspect Ratio Feedback Pill", "Display banner feedback when cycling aspect ratios", showAspectOv) { AppSettings.setShowAspectFeedbackOverlay(it) }

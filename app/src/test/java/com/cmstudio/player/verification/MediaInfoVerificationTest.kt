@@ -219,6 +219,22 @@ class MediaInfoVerificationTest {
         assertTrue(screenSrc.contains("Analyzing media file..."))
         assertTrue(screenSrc.contains("MediaInfoAnalyzer.analyze"))
         assertTrue(screenSrc.contains("LaunchedEffect(uri,"))
+        // Prevent positionMs/stats ticks from restarting analysis and blinking the entire page
+        assertFalse(screenSrc.contains("liveSnapshot, liveExoTracks, playerChapters"))
+        assertTrue(screenSrc.contains("staticMetadataKey"))
+        assertTrue(screenSrc.contains("if (report == null)"))
+        assertTrue(screenSrc.contains("catch (ce: CancellationException)"))
+        assertTrue(screenSrc.contains("BackHandler(onBack = onDismiss)"))
+    }
+
+    @Test
+    fun t1_f2_01b_videoPlayerAndAnalyzerPreventSnapshotBlinkAndProbeLeak() {
+        val playerSrc = readJavaFile("ui/player/VideoPlayerScreen.kt")
+        assertTrue(playerSrc.contains("staticMpvSnapFlow"))
+        assertTrue(playerSrc.contains("distinctUntilChanged()"))
+        val analyzerSrc = readJavaFile("mediainfo/MediaInfoAnalyzer.kt")
+        assertTrue(analyzerSrc.contains("runInterruptible(Dispatchers.IO)"))
+        assertTrue(analyzerSrc.contains("MAX_CONCURRENT_PROBES"))
     }
 
     @Test

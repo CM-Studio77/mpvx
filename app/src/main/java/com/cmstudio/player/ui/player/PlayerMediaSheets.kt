@@ -1780,6 +1780,8 @@ fun FrostedMoreToolsSheet(
     onOpenSyncplay: () -> Unit = {},
     onOpenCast: () -> Unit = {},
     onDownloadStream: () -> Unit = {},
+    showTorrentSettings: Boolean = false,
+    onOpenTorrentSettings: () -> Unit = {},
     decoderBadgeLabel: String = "",
     onDismiss: () -> Unit
 ) {
@@ -2042,6 +2044,9 @@ fun FrostedMoreToolsSheet(
                     add(Triple(Icons.Rounded.DeveloperBoard, "Telemetry") { onDismiss(); onOpenCodecInspector() })
                     add(Triple(Icons.Rounded.Code, "SyncPlay") { onDismiss(); onOpenSyncplay() })
                     add(Triple(Icons.Rounded.Cast, "Cast / TV") { onDismiss(); onOpenCast() })
+                    if (showTorrentSettings) {
+                        add(Triple(Icons.Rounded.Tune, "Torrent Settings") { onDismiss(); onOpenTorrentSettings() })
+                    }
                     add(Triple(Icons.Rounded.Tune, "Tools Grid") { onDismiss(); onOpenEdgeDrawer() })
                 }
                 Column(

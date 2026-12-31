@@ -556,7 +556,8 @@ class MpvxComprehensiveFixesTest {
         assertTrue(playerSrc.contains("MpvEngineController.muteForTeardown()"))
 
         val proxySrc = VerificationTestSupport.readJavaFile("torrent/MpvxTorrentProxy.kt")
-        assertTrue(proxySrc.contains("((piece - first) * 100).coerceAtMost(10_000)"))
+        assertTrue(proxySrc.contains("setPieceDeadline(piece, deadlineMs)"))
+        assertTrue(proxySrc.contains("isMetadataProbe"))
 
         val engineSrc = VerificationTestSupport.readJavaFile("torrent/MpvxTorrentEngine.kt")
         assertTrue(engineSrc.contains("MAX_TORRENT_BYTES = 16L * 1024L * 1024L"))
@@ -609,7 +610,8 @@ class MpvxComprehensiveFixesTest {
         val torrentEngineSrc = VerificationTestSupport.readJavaFile("torrent/MpvxTorrentEngine.kt")
         assertTrue(torrentEngineSrc.contains("dht_bootstrap_nodes"))
         assertTrue(torrentEngineSrc.contains("enable_upnp"))
-        assertTrue(torrentEngineSrc.contains("it.start(30_000, false)"))
+        assertTrue(torrentEngineSrc.contains("it.start(PROXY_SOCKET_TIMEOUT_MS, false)"))
+        assertTrue(torrentEngineSrc.contains("PROXY_SOCKET_TIMEOUT_MS = 150_000"))
         val torrentProxySrc = VerificationTestSupport.readJavaFile("torrent/MpvxTorrentProxy.kt")
         assertTrue(torrentProxySrc.contains("override fun useGzipWhenAccepted"))
     }
@@ -1005,5 +1007,68 @@ class MpvxComprehensiveFixesTest {
         // 4. Mute re-applied synchronously on audio session change, first frame, and playing state
         assertTrue(playerSrc.contains("if (isPlaying && isSystemOrBoostMuted())"))
         assertTrue(playerSrc.contains("val startMuted = isSystemOrBoostMuted()"))
+    }
+
+    @Test
+    fun edgeToEdge_allActivitiesEnableBeforeSuperOnCreateAndAvoidDeprecatedBarApis() {
+        val homeSrc = VerificationTestSupport.readJavaFile("ui/ModernHomeActivity.kt")
+        val settingsSrc = VerificationTestSupport.readJavaFile("ui/settings/ModernSettingsActivity.kt")
+        val playerSrc = VerificationTestSupport.readJavaFile("ui/player/ModernPlayerActivity.kt")
+        val codecSrc = VerificationTestSupport.readJavaFile("codec/CodecCapabilitiesActivity.java")
+
+        for ((name, src, call) in listOf(
+            Triple("ModernHomeActivity", homeSrc, "enableEdgeToEdge("),
+            Triple("ModernSettingsActivity", settingsSrc, "enableEdgeToEdge("),
+            Triple("ModernPlayerActivity", playerSrc, "enableEdgeToEdge("),
+            Triple("CodecCapabilitiesActivity", codecSrc, "EdgeToEdge.enable("),
+        )) {
+            val edgeIdx = src.indexOf(call)
+            val superIdx = src.indexOf("super.onCreate(")
+            assertTrue("$name must call $call before super.onCreate()", edgeIdx in 0 until superIdx)
+            assertFalse("$name must not call setStatusBarColor", src.contains("statusBarColor"))
+            assertFalse("$name must not call setNavigationBarColor", src.contains("navigationBarColor"))
+            assertFalse("$name must not use SHORT_EDGES cutout mode", src.contains("LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES"))
+        }
+        assertTrue(codecSrc.contains("WindowInsetsCompat.Type.displayCutout()"))
+    }
+
+    @Test
+    fun hemayetEmailFeedback_allThreeBugsAndSixFeaturesAreWiredWithToggles() {
+        val themeSrc = VerificationTestSupport.readJavaFile("ui/theme/Theme.kt")
+        val mpvSrc = VerificationTestSupport.readJavaFile("engine/MpvEngineController.kt")
+        val glassHudSrc = VerificationTestSupport.readJavaFile("ui/player/glass/CinematicGlassHud.kt")
+        val classicHudSrc = VerificationTestSupport.readJavaFile("ui/player/PlayerClassicHudOverlay.kt")
+        val videoScreenSrc = VerificationTestSupport.readJavaFile("ui/player/VideoPlayerScreen.kt")
+        val homeSrc = VerificationTestSupport.readJavaFile("ui/library/CleanHomeScreen.kt")
+        val musicSrc = VerificationTestSupport.readJavaFile("ui/music/MusicScreen.kt")
+        val audioMgrSrc = VerificationTestSupport.readJavaFile("ui/music/AudioPlayerManager.kt")
+        val settingsSrc = VerificationTestSupport.readJavaFile("ui/AppSettings.kt")
+
+        // Bug 1: Custom wallpaper no longer covered by opaque overlay + toggle
+        assertTrue(themeSrc.contains("LocalHasCustomWallpaper"))
+        assertTrue(themeSrc.contains("if (hasWallpaper) Color.Transparent else colorScheme.background"))
+        assertTrue(settingsSrc.contains("customWallpaperEnabled"))
+
+        // Bug 2: MPV subtitle background sets BorderStyle=3 + ASS &HAABBGGRR& colors
+        assertTrue(mpvSrc.contains("OutlineColour=\$assBoxColor,BackColour=\$assBoxColor,Shadow=0"))
+
+        // Bug 3: Hidden player control icons (Background Play, Shuffle, Repeat) strictly gated
+        assertTrue(settingsSrc.contains("showBackgroundPlayOverlay"))
+        assertTrue(glassHudSrc.contains("isGlassTokenEnabled"))
+        assertTrue(glassHudSrc.contains("if (showRepeatBtn)"))
+        assertTrue(classicHudSrc.contains("\"BACKGROUND_PLAYBACK\" -> showBackgroundPlayOverlay"))
+        assertTrue(videoScreenSrc.contains("showBgAudioBtn = showBackgroundPlayOverlay"))
+
+        // Features 1–6: Quick Play on Home, Clock/Remaining Time, Dock Style, Widget, Skip Silence + Speed
+        assertTrue(homeSrc.contains("ExpandableQuickPlayFab("))
+        assertTrue(settingsSrc.contains("showPlayerClock"))
+        assertTrue(settingsSrc.contains("showRemainingTimeByDefault"))
+        assertTrue(settingsSrc.contains("\"DOCK\""))
+        assertTrue(videoScreenSrc.contains("dockMode = hudTheme == \"DOCK\""))
+        assertTrue(glassHudSrc.contains("formatLivePlayerClock("))
+        assertTrue(settingsSrc.contains("enableAudioWidgetUpdates"))
+        assertTrue(audioMgrSrc.contains("AudioPlayerWidgetProvider.requestUpdate"))
+        assertTrue(audioMgrSrc.contains("skipSilenceEnabled"))
+        assertTrue(musicSrc.contains("Skip Silence"))
     }
 }

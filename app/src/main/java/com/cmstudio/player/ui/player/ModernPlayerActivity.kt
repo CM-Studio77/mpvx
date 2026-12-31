@@ -50,6 +50,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -63,9 +64,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cmstudio.player.torrent.BuiltInTorrentCatalog
+import com.cmstudio.player.torrent.BuiltInTorrentFile
 import com.cmstudio.player.torrent.BuiltInTorrentStatus
 import com.cmstudio.player.torrent.MpvxTorrentEngine
 import com.cmstudio.player.torrent.MpvxTorrentRangeMath
+import com.cmstudio.player.torrent.TorrentPrefs
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -212,6 +216,7 @@ class ModernPlayerActivity : ComponentActivity() {
     private var activeAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var boundVideoAudioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var intentIoJob: Job? = null
+    private var torrentPrepJob: Job? = null
     private var mpvLoadJob: Job? = null
     private var subtitleFileJob: Job? = null
     private var secondarySubJob: Job? = null
@@ -338,6 +343,16 @@ class ModernPlayerActivity : ComponentActivity() {
     @Volatile
     private var intentHttpHeadersState: Map<String, String> = emptyMap()
     private var probedMimeTypeState by mutableStateOf<String?>(null)
+    private var pendingTorrentSourceState by mutableStateOf<String?>(null)
+    private var pendingTorrentTitleState by mutableStateOf("Torrent Stream")
+    private var pendingTorrentFileIndexState by mutableStateOf<Int?>(null)
+    private var pendingTorrentPrepIdState by mutableStateOf<String?>(null)
+    private var pendingTorrentCatalogState by mutableStateOf<BuiltInTorrentCatalog?>(null)
+    private var pendingTorrentErrorState by mutableStateOf<String?>(null)
+    private var isResolvingTorrentState by mutableStateOf(false)
+    private var showTorrentSettingsSheet by mutableStateOf(false)
+    private var showMeteredTorrentPrompt by mutableStateOf(false)
+    private var meteredApprovedForSource: String? = null
     private var hasExplicitIntentTitleState by mutableStateOf(false)
     private var sourceStreamUrlState by mutableStateOf<String?>(null)
     private var streamArtworkUrlState by mutableStateOf<String?>(null)
@@ -448,6 +463,9 @@ class ModernPlayerActivity : ComponentActivity() {
         private const val ACTION_PIP_PLAY_PAUSE = "com.cmstudio.player.PIP_PLAY_PAUSE"
         private const val ACTION_PIP_REPLAY = "com.cmstudio.player.PIP_REPLAY"
         private const val ACTION_PIP_FORWARD = "com.cmstudio.player.PIP_FORWARD"
+        const val EXTRA_TORRENT_SOURCE = "torrent_source_uri"
+        const val EXTRA_TORRENT_FILE_INDEX = "torrent_file_index"
+        const val EXTRA_TORRENT_PREPARATION_ID = "torrent_preparation_id"
     }
 
     @Volatile
@@ -488,6 +506,10 @@ class ModernPlayerActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         AppSettings.init(this)
+        if (maybeForwardExternalAudioIntent(intent)) {
+            finish()
+            return
+        }
         hideSystemUI()
         val initialOrient = AppSettings.screenOrientation.value
         orientationModeState = if (initialOrient == "Auto") "Auto-Rotate" else initialOrient
@@ -1002,13 +1024,28 @@ class ModernPlayerActivity : ComponentActivity() {
                             mpvSnap.videoHeight,
                             mpvSnap.videoRotate
                         )
+                        val outAspect = MpvEngineController.getVideoOutAspect()?.toFloat()
+                        val resolvedAspect = if (outAspect != null && outAspect.isFinite() && outAspect > 0.05f) {
+                            outAspect
+                        } else {
+                            dispW.toFloat() / dispH.toFloat()
+                        }
+                        val ratioOrSizeChanged = !hasResolvedVideoSize ||
+                            videoWidthPx != dispW ||
+                            videoHeightPx != dispH ||
+                            lastKnownVideoRotation != mpvSnap.videoRotate ||
+                            kotlin.math.abs(naturalVideoAspect - resolvedAspect) > 0.015f
                         videoWidthPx = dispW
                         videoHeightPx = dispH
                         lastKnownVideoRotation = mpvSnap.videoRotate
                         hasResolvedVideoSize = true
-                        val outAspect = MpvEngineController.getVideoOutAspect()?.toFloat()
-                        naturalVideoAspect = if (outAspect != null && outAspect > 0f) outAspect else (dispW.toFloat() / dispH.toFloat())
+                        naturalVideoAspect = resolvedAspect
                         resolutionTextState = "${dispW}x${dispH}"
+                        if (ratioOrSizeChanged) {
+                            updatePipAspectParams()
+                            applyOrientationPreference(if (orientationModeState == "Auto-Rotate") "Auto" else orientationModeState)
+                            applyAspectAndSurfaceZoom()
+                        }
                     }
                     codecNameState = mpvSnap.codecName.ifBlank { "MPV" }
                     activeDecoderNameState = mpvSnap.hwdecCurrent.trim().let { if (it.isBlank() || it.equals("no", ignoreCase = true)) "Software (${mpvSnap.voName.ifBlank { "gpu" }})" else it }
@@ -1473,6 +1510,8 @@ class ModernPlayerActivity : ComponentActivity() {
                         debouncedStreamBuffering = rawStreamBuffering
                     }
 
+                    val torrentStatus by MpvxTorrentEngine.status.collectAsState()
+                    val isBuiltInTorrentPlayback = MpvxTorrentEngine.isBuiltInStreamUrl(currentUriState?.toString())
                     VideoPlayerScreen(
                         mediaUri = currentUriState,
                         videoTitle = videoTitleState,
@@ -1783,8 +1822,6 @@ class ModernPlayerActivity : ComponentActivity() {
                             MpvEngineController.setVideoCrop("")
                     
                             zoomScaleState = 1.0f
-                            if (AppSettings.rememberPinchZoom.value) AppSettings.setSavedPinchZoomScale(1.0f)
-
                             panOffsetXState = 0f
                             panOffsetYState = 0f
                             currentUriState?.let { u -> AppSettings.setVideoAspectOverride(u.toString(), mode) }
@@ -1794,6 +1831,7 @@ class ModernPlayerActivity : ComponentActivity() {
                             zoomScaleState = clampedZoom
                             if (AppSettings.rememberPinchZoom.value) {
                                 pendingZoomPrefValue = clampedZoom
+                                AppSettings.setSavedPinchZoomScale(clampedZoom)
                                 scheduleGesturePrefsFlush()
                             }
                             panOffsetXState = panX
@@ -1821,6 +1859,11 @@ class ModernPlayerActivity : ComponentActivity() {
                         onSwitchToSoftwareAndRetry = { switchDecoderPriorityAndRebuild("SW_PREFER") },
                         autoCropActive = autoCropActiveState,
                         onAutoCropClick = { toggleAutoCrop() },
+                        isBuiltInTorrentPlayback = isBuiltInTorrentPlayback,
+                        onOpenTorrentSettings = {
+                            com.cmstudio.player.diagnostics.MpvxTelemetry.logEvent("torrent_settings_open")
+                            showTorrentSettingsSheet = true
+                        },
                         onRunCustomButton = { btn ->
                             if (activeEngineMode == PlaybackEngineMode.MPV) {
                                 MpvEngineController.executeCustomButtonCommand(btn.title, btn.commandText)
@@ -1852,34 +1895,85 @@ class ModernPlayerActivity : ComponentActivity() {
                         }
                     )
 
-                    val torrentStatus by MpvxTorrentEngine.status.collectAsState()
-                    val isBuiltInTorrentPlayback = MpvxTorrentEngine.isBuiltInStreamUrl(currentUriState?.toString())
-                    val showP2pHud = isBuiltInTorrentPlayback &&
-                        !isInPipState &&
-                        (debouncedStreamBuffering || playerControlsVisibleState)
-                    val streamingTelemetry = torrentStatus as? BuiltInTorrentStatus.Streaming
-                    if (showP2pHud && streamingTelemetry != null) {
-                        val speedLabel = MpvxTorrentRangeMath.formatRateBytesPerSec(streamingTelemetry.downloadRateBytes)
-                        val bufferPct = (streamingTelemetry.bufferProgress * 100f).roundToInt().coerceIn(0, 100)
-                        Surface(
-                            shape = CircleShape,
-                            color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.68f),
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .statusBarsPadding()
-                                .padding(top = 56.dp, end = 16.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "P2P ↓ $speedLabel • ${streamingTelemetry.seeds}/${streamingTelemetry.peers} • $bufferPct%",
-                                    color = androidx.compose.ui.graphics.Color(0xFFE2E8F0),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                    val prefetchBucket = if (isBuiltInTorrentPlayback && durationMsState > 0L && currentPositionMsState > 0L) {
+                        currentPositionMsState / 5000L
+                    } else {
+                        -1L
+                    }
+                    LaunchedEffect(currentUriState, prefetchBucket) {
+                        if (isBuiltInTorrentPlayback && durationMsState > 0L && currentPositionMsState > 0L) {
+                            val frac = (currentPositionMsState.toFloat() / durationMsState.toFloat()).coerceIn(0f, 1f)
+                            if (frac >= 0.85f) {
+                                MpvxTorrentEngine.prefetchNextEpisodeIfReady(frac)
                             }
+                        }
+                    }
+                    // Top-right P2P/Buffering corner overlay removed to keep player clean and normal.
+                    if (!isInPipState && showTorrentSettingsSheet && isBuiltInTorrentPlayback) {
+                        TorrentQuickSettingsSheet(
+                            streamingTelemetry = torrentStatus as? BuiltInTorrentStatus.Streaming,
+                            onDismissRequest = { showTorrentSettingsSheet = false }
+                        )
+                    }
+                    if (!isInPipState && (isResolvingTorrentState || pendingTorrentErrorState != null || pendingTorrentCatalogState != null)) {
+                        InPlayerTorrentOverlay(
+                            title = pendingTorrentTitleState.ifBlank { videoTitleState },
+                            isResolving = isResolvingTorrentState,
+                            errorMessage = pendingTorrentErrorState,
+                            catalog = pendingTorrentCatalogState,
+                            torrentStatus = torrentStatus,
+                            onSelectFile = { catalog, file -> launchCatalogFileInPlayer(catalog, file) },
+                            onRetry = {
+                                val src = pendingTorrentSourceState
+                                if (!src.isNullOrBlank()) {
+                                    startBuiltInTorrentInPlayer(
+                                        rawSource = src,
+                                        preselectedIndex = pendingTorrentFileIndexState,
+                                        preparationId = null,
+                                        explicitTitle = pendingTorrentTitleState
+                                    )
+                                }
+                            },
+                            onClose = {
+                                torrentPrepJob?.cancel()
+                                MpvxTorrentEngine.stopActiveStream()
+                                finish()
+                            }
+                        )
+                    }
+                    if (!isInPipState && showMeteredTorrentPrompt) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 24.dp, vertical = 20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            MeteredDataWarningBanner(
+                                title = pendingTorrentTitleState.ifBlank { videoTitleState },
+                                onStreamAnyway = {
+                                    val src = pendingTorrentSourceState
+                                    showMeteredTorrentPrompt = false
+                                    if (!src.isNullOrBlank()) {
+                                        meteredApprovedForSource = src
+                                        startBuiltInTorrentInPlayer(
+                                            rawSource = src,
+                                            preselectedIndex = pendingTorrentFileIndexState,
+                                            preparationId = pendingTorrentPrepIdState,
+                                            explicitTitle = pendingTorrentTitleState
+                                        )
+                                    }
+                                },
+                                onCancel = {
+                                    showMeteredTorrentPrompt = false
+                                    pendingTorrentErrorState = null
+                                    isResolvingTorrentState = false
+                                    if (currentUriState == null) {
+                                        torrentPrepJob?.cancel()
+                                        MpvxTorrentEngine.stopActiveStream()
+                                        finish()
+                                    }
+                                }
+                            )
                         }
                     }
                 }
@@ -1963,14 +2057,10 @@ class ModernPlayerActivity : ComponentActivity() {
             return
         }
 
-        // Route Syncplay invite links & magnet/torrent links shared via ACTION_SEND cleanly to ModernHomeActivity
+        // Route Syncplay invite links cleanly to ModernHomeActivity; resolve torrents directly inside Player.
         val schemeLower = extractedUri.scheme?.lowercase(Locale.ROOT).orEmpty()
         val isSyncplayInvite = schemeLower == "mpvx" && extractedUri.host.equals("syncplay", ignoreCase = true)
-        val isTorrentLink = com.cmstudio.player.ui.servers.TorrentMagnetParser.isTorrentOrMagnet(
-            extractedUri.toString(),
-            intent.type
-        )
-        if (isSyncplayInvite || isTorrentLink) {
+        if (isSyncplayInvite) {
             val forward = Intent(this, com.cmstudio.player.ui.ModernHomeActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
                 data = extractedUri
@@ -1980,6 +2070,55 @@ class ModernPlayerActivity : ComponentActivity() {
             finish()
             return
         }
+        val explicitTorrentSource = intent.getStringExtra(EXTRA_TORRENT_SOURCE)?.trim()?.takeIf { it.isNotEmpty() }
+        val isTorrentLink = explicitTorrentSource != null ||
+            com.cmstudio.player.ui.servers.TorrentMagnetParser.isTorrentOrMagnet(
+                extractedUri.toString(),
+                intent.type
+            )
+        if (isTorrentLink) {
+            val rawTorrent = explicitTorrentSource ?: extractedUri.toString()
+            val fragmentIdx = MpvxTorrentRangeMath.parseDirectTorrentFileIndex(rawTorrent)
+                ?: MpvxTorrentRangeMath.parseDirectTorrentFileIndex(extractedUri.toString())
+            val extraIdx = intent.getIntExtra(EXTRA_TORRENT_FILE_INDEX, -1).takeIf { it >= 0 }
+            val prepId = intent.getStringExtra(EXTRA_TORRENT_PREPARATION_ID)?.trim()?.takeIf { it.isNotEmpty() }
+            val explicitTitle = listOfNotNull(
+                intent.getStringExtra("video_title"),
+                intent.getStringExtra("title"),
+                intent.getStringExtra("name")
+            ).firstOrNull { it.isNotBlank() }?.trim()
+            val isLocalTorrent = rawTorrent.startsWith("content://", ignoreCase = true) ||
+                rawTorrent.startsWith("file://", ignoreCase = true)
+            if (AppSettings.torrentEngineMode.value == "BUILTIN" || isLocalTorrent || prepId != null) {
+                startBuiltInTorrentInPlayer(
+                    rawSource = rawTorrent,
+                    preselectedIndex = extraIdx ?: fragmentIdx,
+                    preparationId = prepId,
+                    explicitTitle = explicitTitle
+                )
+                return
+            } else {
+                val forward = Intent(this, com.cmstudio.player.ui.ModernHomeActivity::class.java).apply {
+                    action = Intent.ACTION_VIEW
+                    data = extractedUri
+                    addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                runCatching { startActivity(forward) }
+                finish()
+                return
+            }
+        }
+        torrentPrepJob?.cancel()
+        if (!MpvxTorrentEngine.isBuiltInStreamUrl(extractedUri.toString())) {
+            MpvxTorrentEngine.stopActiveStream()
+        }
+        showMeteredTorrentPrompt = false
+        showTorrentSettingsSheet = false
+        isResolvingTorrentState = false
+        pendingTorrentCatalogState = null
+        pendingTorrentErrorState = null
+        pendingTorrentSourceState = null
+        pendingTorrentFileIndexState = null
 
         val queueToken = intent.getStringExtra("queue_token")
         val tokenEntries = queueToken?.let { QueueTransferStore.getQueue(it) }
@@ -2098,14 +2237,9 @@ class ModernPlayerActivity : ComponentActivity() {
         val explicitPos = intent.getLongExtra("start_position_ms", -1L)
         pendingResumePositionMs = explicitPos.coerceAtLeast(0L)
 
-        // Merge local sibling sidecar subtitles + third-party launcher intent subtitles (`subs` / `subs.enable`)
-        val intentSubs = parseLaunchSubtitles(intent.extras)
-        val savedSubConfig = restoreSavedExternalSubtitleConfigFor(extractedUri)
-        addedSubtitles = if (savedSubConfig != null && intentSubs.none { it.uri == savedSubConfig.uri }) {
-            intentSubs + savedSubConfig
-        } else {
-            intentSubs
-        }
+        // Snapshot extras and resolve launch/saved/sidecar subtitles on IO to avoid Main-thread ContentResolver/file I/O
+        val intentExtrasCopy = intent.extras?.let { Bundle(it) }
+        addedSubtitles = emptyList()
 
         val intentExtraAudios = mutableListOf<Uri>()
         intent.getStringExtra("extra_audio_uri")?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
@@ -2135,6 +2269,15 @@ class ModernPlayerActivity : ComponentActivity() {
         val needsRemoteResolution = rawScheme in setOf("smb", "ftp", "sftp")
         resolvingIntentMedia = needsRemoteResolution
         val appCtx = applicationContext
+        data class IntentPrep(
+            val effectiveUri: Uri,
+            val titleFromUri: String,
+            val probedMime: String?,
+            val launchSubs: List<MediaItem.SubtitleConfiguration>,
+            val sidecarSubs: List<MediaItem.SubtitleConfiguration>,
+            val savedResume: Long?,
+            val probedArtwork: String?
+        )
         intentIoJob = lifecycleScope.launch {
             val prep = withContext(Dispatchers.IO) {
                 val rawStr = extractedUri.toString()
@@ -2166,10 +2309,10 @@ class ModernPlayerActivity : ComponentActivity() {
                 } else {
                     null
                 }
-                if (!probe?.icyLogo.isNullOrBlank()) {
-                    streamArtworkUrlState = probe.icyLogo
-                    com.cmstudio.player.net.StreamThumbnailStore.registerArtwork(appCtx, effectiveUri.toString(), probe.icyLogo)
-                    com.cmstudio.player.net.StreamThumbnailStore.registerArtwork(appCtx, extractedUri.toString(), probe.icyLogo)
+                val probedArtwork = probe?.icyLogo?.takeIf { it.isNotBlank() }
+                if (probedArtwork != null) {
+                    com.cmstudio.player.net.StreamThumbnailStore.registerArtwork(appCtx, effectiveUri.toString(), probedArtwork)
+                    com.cmstudio.player.net.StreamThumbnailStore.registerArtwork(appCtx, extractedUri.toString(), probedArtwork)
                 }
                 val titleFromUri = StreamTitleResolver.resolveBestTitle(
                     explicitTitle = rawExplicitTitle?.takeUnless { StreamTitleResolver.isOpaqueStreamToken(it) },
@@ -2178,19 +2321,41 @@ class ModernPlayerActivity : ComponentActivity() {
                     fallback = resolveTitleFromUri(effectiveUri, rawExplicitTitle),
                     icyName = probe?.icyName
                 )
+                val intentSubs = parseLaunchSubtitles(intentExtrasCopy, appCtx)
+                val savedSubConfig = restoreSavedExternalSubtitleConfigFor(extractedUri, appCtx)
+                val launchSubs = if (savedSubConfig != null && intentSubs.none { it.uri == savedSubConfig.uri }) {
+                    intentSubs + savedSubConfig
+                } else {
+                    intentSubs
+                }
                 val sidecarSubs = discoverSidecarSubtitles(effectiveUri)
                 val savedResume = if (explicitPos < 0L && AppSettings.rememberPosition.value) {
                     PlaybackHistoryBridge.savedPositionForAsync(appCtx, effectiveUri)
                 } else {
                     null
                 }
-                Triple(effectiveUri, Pair(titleFromUri, probe?.inferredMimeType), Pair(sidecarSubs, savedResume))
+                IntentPrep(
+                    effectiveUri = effectiveUri,
+                    titleFromUri = titleFromUri,
+                    probedMime = probe?.inferredMimeType,
+                    launchSubs = launchSubs,
+                    sidecarSubs = sidecarSubs,
+                    savedResume = savedResume,
+                    probedArtwork = probedArtwork
+                )
             }
             if (!isActive || prepGen != mediaPrepGeneration) return@launch
-            val (effectiveUri, titleAndMime, subAndPos) = prep
-            val (titleFromUri, probedMime) = titleAndMime
-            val (sidecarSubs, savedResume) = subAndPos
+            val effectiveUri = prep.effectiveUri
+            val titleFromUri = prep.titleFromUri
+            val probedMime = prep.probedMime
+            val launchSubs = prep.launchSubs
+            val sidecarSubs = prep.sidecarSubs
+            val savedResume = prep.savedResume
+            val probedArtwork = prep.probedArtwork
             resolvingIntentMedia = false
+            if (probedArtwork != null) {
+                streamArtworkUrlState = probedArtwork
+            }
             if (probedMime != null) {
                 probedMimeTypeState = probedMime
             }
@@ -2199,12 +2364,13 @@ class ModernPlayerActivity : ComponentActivity() {
             if (queueUrisState.size == 1 && tokenEntries == null && urisExtra.isNullOrEmpty()) {
                 queueTitlesState = listOf(titleFromUri)
             }
-            addedSubtitles = (addedSubtitles + sidecarSubs + intentSubs).distinctBy { it.uri }
+            addedSubtitles = (launchSubs + addedSubtitles + sidecarSubs).distinctBy { it.uri }
             if (savedResume != null) {
                 pendingResumePositionMs = savedResume
             }
             val effectiveMode = resolveEffectiveEngineForCurrentMedia()
-            val needsReloadMedia = effectiveUri != extractedUri || needsRemoteResolution || sidecarSubs.isNotEmpty()
+            val needsReloadMedia = effectiveUri != extractedUri || needsRemoteResolution ||
+                sidecarSubs.isNotEmpty() || launchSubs.isNotEmpty()
             if (rebuildPlayer || effectiveMode != activeEngineMode) {
                 if (effectiveMode != activeEngineMode) {
                     switchEngineInternal(effectiveMode, pendingResumePositionMs.coerceAtLeast(0L), autoPlay = true)
@@ -2213,8 +2379,9 @@ class ModernPlayerActivity : ComponentActivity() {
                     loadCurrentMediaIntoMpv(appCtx, pendingResumePositionMs.coerceAtLeast(0L), autoPlay = true)
                 } else {
                     val pv = playerView
-                    if (exoPlayer != null) {
-                        prepareCurrentMediaOnPlayer(exoPlayer!!, pendingResumePositionMs)
+                    val activeExo = exoPlayer
+                    if (activeExo != null) {
+                        prepareCurrentMediaOnPlayer(activeExo, pendingResumePositionMs)
                     } else if (pv != null) {
                         createAndPreparePlayer(appCtx, pv)
                     }
@@ -2263,6 +2430,161 @@ class ModernPlayerActivity : ComponentActivity() {
             ) {
                 loadedMpvInitial = true
                 loadCurrentMediaIntoMpv(appCtx, pendingResumePositionMs.coerceAtLeast(0L), autoPlay = true)
+            }
+        }
+    }
+
+    private fun startBuiltInTorrentInPlayer(
+        rawSource: String,
+        preselectedIndex: Int?,
+        preparationId: String?,
+        explicitTitle: String?
+    ) {
+        val cleanSource = MpvxTorrentRangeMath.stripTorrentFileIndexFragment(
+            com.cmstudio.player.ui.servers.TorrentMagnetParser.normalizeSource(rawSource) ?: rawSource.trim()
+        )
+        if (cleanSource.isEmpty()) {
+            pendingTorrentErrorState = "Invalid torrent link or file."
+            return
+        }
+        TorrentPrefs.init(applicationContext)
+        val parsed = com.cmstudio.player.ui.servers.TorrentMagnetParser.parse(cleanSource)
+        val initialTitle = explicitTitle?.takeIf { it.isNotBlank() }
+            ?: parsed.displayName?.takeIf { it.isNotBlank() }
+            ?: "Preparing Torrent Stream"
+        pendingTorrentSourceState = cleanSource
+        pendingTorrentFileIndexState = preselectedIndex ?: parsed.fileIndex
+        pendingTorrentPrepIdState = preparationId
+        pendingTorrentTitleState = initialTitle
+        if (TorrentPrefs.wifiOnlyWarning.value &&
+            TorrentPrefs.isMeteredNetwork(this) &&
+            meteredApprovedForSource != cleanSource
+        ) {
+            pendingTorrentErrorState = null
+            isResolvingTorrentState = false
+            showMeteredTorrentPrompt = true
+            return
+        }
+        showMeteredTorrentPrompt = false
+        intentIoJob?.cancel()
+        mpvLoadJob?.cancel()
+        torrentPrepJob?.cancel()
+        runCatching { exoPlayer?.pause() }
+        runCatching { MpvEngineController.pause() }
+
+        videoTitleState = initialTitle
+        pendingTorrentCatalogState = null
+        pendingTorrentErrorState = null
+        activePlaybackError = null
+        activePlaybackErrorDetails = null
+        isResolvingTorrentState = true
+        resolvingIntentMedia = true
+        currentUriState = null
+
+        val appCtx = applicationContext
+        val effectiveIdx = pendingTorrentFileIndexState
+        torrentPrepJob = lifecycleScope.launch {
+            try {
+                if (!preparationId.isNullOrBlank() && effectiveIdx != null) {
+                    val fastUrl = runCatching { MpvxTorrentEngine.startStream(preparationId, effectiveIdx) }.getOrNull()
+                    if (fastUrl != null) {
+                        loadResolvedTorrentStreamIntoPlayer(fastUrl, initialTitle)
+                        return@launch
+                    }
+                }
+                val catalog = MpvxTorrentEngine.prepareTorrent(appCtx, cleanSource)
+                if (!isActive) return@launch
+                AppSettings.recordResolvedTorrentGroup(
+                    canonicalSourceUri = catalog.source,
+                    infoHash = catalog.infoHash,
+                    rawTitle = catalog.title,
+                    files = catalog.files
+                )
+                val target = effectiveIdx?.let { idx -> catalog.files.firstOrNull { it.index == idx } }
+                    ?: catalog.files.singleOrNull()
+                if (target != null) {
+                    pendingTorrentTitleState = target.name
+                    videoTitleState = target.name
+                    val streamUrl = MpvxTorrentEngine.startStream(catalog.preparationId, target.index)
+                    if (!isActive) return@launch
+                    loadResolvedTorrentStreamIntoPlayer(streamUrl, target.name)
+                } else {
+                    pendingTorrentTitleState = catalog.title.ifBlank { initialTitle }
+                    pendingTorrentCatalogState = catalog
+                    isResolvingTorrentState = false
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                if (!isActive) return@launch
+                isResolvingTorrentState = false
+                pendingTorrentErrorState = t.message?.takeIf { it.isNotBlank() } ?: "Unable to open torrent stream."
+            }
+        }
+    }
+
+    private fun launchCatalogFileInPlayer(catalog: BuiltInTorrentCatalog, file: BuiltInTorrentFile) {
+        torrentPrepJob?.cancel()
+        pendingTorrentCatalogState = null
+        pendingTorrentErrorState = null
+        pendingTorrentFileIndexState = file.index
+        pendingTorrentTitleState = file.name
+        videoTitleState = file.name
+        isResolvingTorrentState = true
+        resolvingIntentMedia = true
+        torrentPrepJob = lifecycleScope.launch {
+            try {
+                val streamUrl = MpvxTorrentEngine.startStream(catalog.preparationId, file.index)
+                if (!isActive) return@launch
+                loadResolvedTorrentStreamIntoPlayer(streamUrl, file.name)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                if (!isActive) return@launch
+                isResolvingTorrentState = false
+                pendingTorrentErrorState = t.message?.takeIf { it.isNotBlank() } ?: "Failed to start torrent playback."
+            }
+        }
+    }
+
+    private fun loadResolvedTorrentStreamIntoPlayer(streamUrl: String, fileTitle: String) {
+        val uri = runCatching { Uri.parse(streamUrl) }.getOrNull() ?: run {
+            isResolvingTorrentState = false
+            pendingTorrentErrorState = "Invalid local torrent stream URL."
+            return
+        }
+        val appCtx = applicationContext
+        currentUriState = uri
+        sourceStreamUrlState = streamUrl
+        videoTitleState = fileTitle.ifBlank { "Torrent Video" }
+        queueUrisState = listOf(streamUrl)
+        queueTitlesState = listOf(videoTitleState)
+        currentQueueIndexState = 0
+        probedMimeTypeState = MpvxTorrentRangeMath.inferMimeType(fileTitle)
+        intentHttpHeadersState = emptyMap()
+        hasResolvedVideoSize = false
+        videoWidthPx = 0
+        videoHeightPx = 0
+        pendingResumePositionMs = 0L
+        activePlaybackError = null
+        activePlaybackErrorDetails = null
+        resolvingIntentMedia = false
+        isResolvingTorrentState = false
+        pendingTorrentCatalogState = null
+        pendingTorrentErrorState = null
+        loadedMpvInitial = false
+
+        val effectiveMode = resolveEffectiveEngineForCurrentMedia()
+        if (effectiveMode != activeEngineMode) {
+            switchEngineInternal(effectiveMode, 0L, autoPlay = true)
+        } else if (activeEngineMode == PlaybackEngineMode.MPV) {
+            loadedMpvInitial = true
+            loadCurrentMediaIntoMpv(appCtx, 0L, autoPlay = true)
+        } else {
+            val pv = playerView
+            if (pv != null) {
+                // Rebuild ExoPlayer with torrent-safe extended socket timeout so large pieces never abort early.
+                createAndPreparePlayer(appCtx, pv)
             }
         }
     }
@@ -2627,7 +2949,8 @@ class ModernPlayerActivity : ComponentActivity() {
                 initialAudioUris = audioSnapshot,
                 autoPlay = allowAutoPlayNow,
                 initialVolumePct = initVolPct,
-                initialMuted = initMuted
+                initialMuted = initMuted,
+                subtitlesEnabled = AppSettings.subtitlesEnabled.value
             )
             if (!isActive || currentUriState != targetUri || activeEngineMode != PlaybackEngineMode.MPV) return@launch
             applySubtitleStyling(null)
@@ -2830,8 +3153,12 @@ class ModernPlayerActivity : ComponentActivity() {
             ?.takeIf { it.isNotBlank() }
             ?: AppSettings.ytdlCustomUserAgent.value.takeIf { it.isNotBlank() }
             ?: "MPVX Player/2.0"
+        val effectiveNetTimeoutSec = MpvxTorrentRangeMath.calculateSafeNetworkTimeoutSec(
+            isBuiltInTorrent = MpvxTorrentEngine.isBuiltInStreamUrl(currentUriState?.toString()),
+            userTimeoutSec = AppSettings.networkTimeoutSec.value
+        )
         val httpFactory = MpvxOkHttpDataSource.Factory(
-            callFactory = MpvxOkHttpDataSource.clientForTimeout(AppSettings.networkTimeoutSec.value),
+            callFactory = MpvxOkHttpDataSource.clientForTimeout(effectiveNetTimeoutSec),
             userAgent = baseUa,
             perUriHeadersProvider = { reqUrl ->
                 linkedMapOf<String, String>().apply {
@@ -2935,7 +3262,7 @@ class ModernPlayerActivity : ComponentActivity() {
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
-            .setStuckBufferingDetectionTimeoutMs(60_000)
+            .setStuckBufferingDetectionTimeoutMs(120_000)
             .setSeekParameters(
                 if (AppSettings.fastSeekKeyframes.value) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT
             )
@@ -3683,7 +4010,11 @@ class ModernPlayerActivity : ComponentActivity() {
             return
         }
         val group = exoPlayer?.currentTracks?.groups?.getOrNull(sub.groupIndex)
-        val fmt = group?.getTrackFormat(sub.trackIndex)
+        val fmt = if (group != null && sub.trackIndex in 0 until group.length) {
+            runCatching { group.getTrackFormat(sub.trackIndex) }.getOrNull()
+        } else {
+            null
+        }
         val matchedConfig = addedSubtitles.firstOrNull { cfg ->
             val name = cfg.uri.lastPathSegment.orEmpty()
             (fmt?.label != null && name.contains(fmt.label!!, ignoreCase = true)) ||
@@ -3720,7 +4051,10 @@ class ModernPlayerActivity : ComponentActivity() {
         return list
     }
 
-    private fun parseLaunchSubtitles(extras: Bundle?): List<MediaItem.SubtitleConfiguration> {
+    private fun parseLaunchSubtitles(
+        extras: Bundle?,
+        context: Context = this
+    ): List<MediaItem.SubtitleConfiguration> {
         if (extras == null || !LaunchSubtitles.present(extras)) return emptyList()
         val subs = LaunchSubtitles.urisByPosition(extras, *LaunchSubtitles.FILES)
         val enabled = LaunchSubtitles.uris(extras, *LaunchSubtitles.ENABLE)
@@ -3732,7 +4066,7 @@ class ModernPlayerActivity : ComponentActivity() {
                 val label = names.getOrNull(idx)
                 val lang = langs.getOrNull(idx)
                 val select = enabled.contains(subUri) || (enabled.isEmpty() && idx == 0)
-                out.add(SubtitleUtils.buildSubtitle(this, subUri, label, lang, select))
+                out.add(SubtitleUtils.buildSubtitle(context, subUri, label, lang, select))
             }
         }
         return out
@@ -4038,7 +4372,10 @@ class ModernPlayerActivity : ComponentActivity() {
         }
     }
 
-    private fun restoreSavedExternalSubtitleConfigFor(videoUri: Uri): MediaItem.SubtitleConfiguration? {
+    private fun restoreSavedExternalSubtitleConfigFor(
+        videoUri: Uri,
+        context: Context = applicationContext
+    ): MediaItem.SubtitleConfiguration? {
         val saved = AppSettings.getVideoSubtitleOverride(videoUri.toString()) ?: return null
         if (saved.disabled || saved.uriString.isBlank()) return null
         val subUri = runCatching { Uri.parse(saved.uriString) }.getOrNull() ?: return null
@@ -4046,7 +4383,7 @@ class ModernPlayerActivity : ComponentActivity() {
             return null
         }
         return runCatching {
-            SubtitleUtils.buildSubtitle(applicationContext, subUri, saved.displayName.ifBlank { "Saved Subtitle" }, null, true)
+            SubtitleUtils.buildSubtitle(context, subUri, saved.displayName.ifBlank { "Saved Subtitle" }, null, true)
         }.getOrNull()
     }
 
@@ -4156,7 +4493,9 @@ class ModernPlayerActivity : ComponentActivity() {
                 C.TRACK_TYPE_AUDIO -> MpvEngineController.selectAudioTrack(trackIndex)
                 C.TRACK_TYPE_TEXT -> {
                     MpvEngineController.selectSubtitleTrack(trackIndex)
-                    AppSettings.setSubtitlesEnabled(true)
+                    if (persistOverride) {
+                        AppSettings.setSubtitlesEnabled(true)
+                    }
                 }
             }
             return
@@ -4192,13 +4531,18 @@ class ModernPlayerActivity : ComponentActivity() {
                 }
             }
         }
-        if (trackType == C.TRACK_TYPE_TEXT) {
+        if (persistOverride && trackType == C.TRACK_TYPE_TEXT) {
             AppSettings.setSubtitlesEnabled(true)
         }
     }
 
     private fun disableTrackType(trackType: Int) {
         if (trackType == C.TRACK_TYPE_TEXT) {
+            AppSettings.setSubtitlesEnabled(false)
+            com.cmstudio.player.diagnostics.MpvxTelemetry.logEvent(
+                "subtitle_global_off",
+                mapOf("engine" to activeEngineMode.name)
+            )
             currentUriState?.toString()?.takeIf { it.isNotBlank() }?.let { uriKey ->
                 AppSettings.setVideoSubtitleOverride(videoKey = uriKey, disabled = true)
                 appliedSubtitleOverrideForUri = uriKey
@@ -5117,10 +5461,22 @@ class ModernPlayerActivity : ComponentActivity() {
                 exoPlayer?.pause()
             }
         } else if (!inPip && !isChangingConfigurations && !isFinishing &&
-            AppSettings.backgroundPlayback.value && isPlayingState
+            AppSettings.backgroundPlayback.value && isPlayingState && activePlaybackError == null
         ) {
             // Promote while Activity is still foreground-eligible on Android 12–16 to prevent FGS start crashes
-            activeVideoPlayerForService()?.let { servicePlayer ->
+            val servicePlayer = activeVideoPlayerForService()
+            val activelyPlaying = if (activeEngineMode == PlaybackEngineMode.MPV) {
+                MpvEngineController.snapshot.value.isPlaying
+            } else {
+                exoPlayer?.let { p ->
+                    p.playWhenReady &&
+                        p.playbackState != Player.STATE_ENDED &&
+                        p.playbackState != Player.STATE_IDLE
+                } == true
+            }
+            if (servicePlayer != null && activelyPlaying &&
+                MediaPlaybackService.attachedVideoPlayer !== servicePlayer
+            ) {
                 runCatching {
                     MediaPlaybackService.attachVideoPlayer(this, servicePlayer)
                 }.onFailure { err ->
@@ -5177,9 +5533,78 @@ class ModernPlayerActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (maybeForwardExternalAudioIntent(intent)) {
+            finish()
+            return
+        }
         setIntent(intent)
         persistCurrentPlayback()
         parseAndLoadIntent(intent, rebuildPlayer = true)
+    }
+
+    private fun maybeForwardExternalAudioIntent(intent: Intent?): Boolean {
+        if (intent == null) return false
+        val extractedUri: Uri = when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                streamUri ?: com.cmstudio.player.ui.extractSharedDeepLinkToken(
+                    intent.getStringExtra(Intent.EXTRA_TEXT)
+                )?.let { token -> runCatching { Uri.parse(token) }.getOrNull() }
+            }
+            Intent.ACTION_VIEW -> intent.data
+            else -> null
+        } ?: return false
+
+        val fromHome = intent.getBooleanExtra("from_home", false)
+        val forceVideo = intent.getBooleanExtra(
+            com.cmstudio.player.ui.music.AudioIntentHelper.EXTRA_FORCE_VIDEO_PLAYER,
+            false
+        )
+        val hasQueueOrExtraAudio = !intent.getStringExtra("queue_token").isNullOrBlank() ||
+            !intent.getStringArrayListExtra("queue_uris").isNullOrEmpty() ||
+            !intent.getStringExtra("extra_audio_uri").isNullOrBlank()
+
+        if (!com.cmstudio.player.ui.music.AudioIntentHelper.shouldRouteToMusicPlayer(
+                uriString = extractedUri.toString(),
+                scheme = extractedUri.scheme,
+                mimeType = intent.type,
+                fromHome = fromHome,
+                forceVideoPlayer = forceVideo,
+                hasQueueOrExtraAudio = hasQueueOrExtraAudio
+            )
+        ) {
+            return false
+        }
+
+        if (com.cmstudio.player.ui.isPrivateAppFilePath(extractedUri.toString(), applicationInfo.dataDir)) {
+            Toast.makeText(this, "Blocked access to private app file URI", Toast.LENGTH_SHORT).show()
+            return true
+        }
+
+        val forward = Intent(this, com.cmstudio.player.ui.ModernHomeActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            setDataAndType(extractedUri, intent.type)
+            clipData = intent.clipData ?: android.content.ClipData.newRawUri("audio", extractedUri)
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+            listOf("video_title", "title", "name", "filename", Intent.EXTRA_TITLE, Intent.EXTRA_SUBJECT)
+                .forEach { key ->
+                    intent.getStringExtra(key)?.takeIf { it.isNotBlank() }?.let { putExtra(key, it) }
+                }
+            intent.getStringExtra("artist")?.takeIf { it.isNotBlank() }?.let { putExtra("artist", it) }
+        }
+        return runCatching {
+            startActivity(forward)
+            true
+        }.getOrDefault(false)
     }
 
     private fun persistCurrentPlayback() {
@@ -5350,6 +5775,7 @@ class ModernPlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         intentIoJob?.cancel()
+        torrentPrepJob?.cancel()
         mpvLoadJob?.cancel()
         subtitleFileJob?.cancel()
         secondarySubJob?.cancel()

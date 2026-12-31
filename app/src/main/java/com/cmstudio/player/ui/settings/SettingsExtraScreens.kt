@@ -672,6 +672,33 @@ internal fun AboutAndSystemDetailScreen(
                     Spacer(Modifier.width(6.dp))
                     Text("View & Share Dump Logs")
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            com.cmstudio.player.review.ReviewPromptManager.openPlayStoreListing(context)
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Rate MPVX")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val issuesIntent = android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse("https://github.com/CM-Studio77/mpvx/issues")
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            runCatching { context.startActivity(issuesIntent) }
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Feedback")
+                    }
+                }
             }
         }
 

@@ -236,4 +236,34 @@ class MpvxTorrentAndTranslationTest {
         assertEquals("https://cdn.example/video-sdr.mp4", ranked[1].url)
         assertEquals("magnet:?xt=urn:btih:1111111111111111111111111111111111111111", ranked.last().url)
     }
+
+    @Test
+    fun largeTorrentReadAheadBudgetsTimeoutCacheAndDirectLaunchHelpersWork() {
+        val mib = 1024L * 1024L
+        assertEquals(32L * mib, MpvxTorrentRangeMath.calculateReadAheadBytes(256 * 1024))
+        assertEquals(32L * mib, MpvxTorrentRangeMath.calculateReadAheadBytes(4 * 1024 * 1024))
+        assertEquals(32L * mib, MpvxTorrentRangeMath.calculateReadAheadBytes(8 * 1024 * 1024))
+        assertEquals(64L * mib, MpvxTorrentRangeMath.calculateReadAheadBytes(16 * 1024 * 1024))
+
+        assertEquals(16, MpvxTorrentRangeMath.calculateInitialHeadPieceCount(512 * 1024))
+        assertEquals(6, MpvxTorrentRangeMath.calculateInitialHeadPieceCount(4 * 1024 * 1024))
+        assertEquals(2, MpvxTorrentRangeMath.calculateInitialHeadPieceCount(16 * 1024 * 1024))
+
+        assertEquals(6, MpvxTorrentRangeMath.calculateInitialTailPieceCount(512 * 1024))
+        assertEquals(3, MpvxTorrentRangeMath.calculateInitialTailPieceCount(4 * 1024 * 1024))
+        assertEquals(1, MpvxTorrentRangeMath.calculateInitialTailPieceCount(16 * 1024 * 1024))
+
+        assertEquals(120, MpvxTorrentRangeMath.calculateSafeNetworkTimeoutSec(isBuiltInTorrent = true, userTimeoutSec = 20))
+        assertEquals(25, MpvxTorrentRangeMath.calculateSafeNetworkTimeoutSec(isBuiltInTorrent = false, userTimeoutSec = 25))
+
+        assertTrue(MpvxTorrentRangeMath.shouldPreferExternalCache(internalFreeBytes = 1_000L, externalFreeBytes = 5_000L))
+        assertFalse(MpvxTorrentRangeMath.shouldPreferExternalCache(internalFreeBytes = 5_000L, externalFreeBytes = 1_000L))
+        assertFalse(MpvxTorrentRangeMath.shouldPreferExternalCache(internalFreeBytes = 5_000L, externalFreeBytes = 0L))
+
+        val built = MpvxTorrentRangeMath.buildDirectTorrentLaunchUri("magnet:?xt=urn:btih:abc", fileIndex = 3)
+        assertEquals("magnet:?xt=urn:btih:abc#mpvx_file_idx=3", built)
+        assertEquals(3, MpvxTorrentRangeMath.parseDirectTorrentFileIndex(built))
+        assertEquals("magnet:?xt=urn:btih:abc", MpvxTorrentRangeMath.stripTorrentFileIndexFragment(built))
+        assertNull(MpvxTorrentRangeMath.parseDirectTorrentFileIndex("magnet:?xt=urn:btih:abc"))
+    }
 }

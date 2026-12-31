@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -55,7 +56,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,6 +86,26 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private data class MediaInfoStaticKey(
+    val sizeBytes: Long,
+    val durationSec: Long,
+    val videoWidth: Int,
+    val videoHeight: Int,
+    val codecName: String,
+    val hdrLabel: String,
+    val channelLayout: String,
+    val fpsHundredths: Int,
+    val videoTrackCount: Int,
+    val audioTrackCount: Int,
+    val audioDetailCount: Int,
+    val subtitleTrackCount: Int,
+    val chapterCount: Int,
+    val exoGroupCount: Int,
+    val playerChapterCount: Int,
+    val playerAudioCount: Int,
+    val playerSubtitleCount: Int
+)
+
 /**
  * Full-screen 6-tab Media Info screen (Overview, Video, Audio, Subtitles, Chapters, Raw)
  * with container hero card, flowing premium Dolby/codec spec badges, 2x2 summary cards,
@@ -103,25 +126,84 @@ fun MediaInfoScreen(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var report by remember { mutableStateOf<MediaInfoReport?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
+    var report by remember(uri, displayName) { mutableStateOf<MediaInfoReport?>(null) }
+    var isLoading by remember(uri, displayName) { mutableStateOf(true) }
 
-    LaunchedEffect(uri, displayName, sizeBytes, durationMs, liveSnapshot, liveExoTracks, playerChapters, playerAudioTracks, playerSubtitleTracks) {
-        isLoading = true
-        report = runCatching {
+    BackHandler(onBack = onDismiss)
+
+    val latestDurationMs by rememberUpdatedState(durationMs)
+    val latestLiveSnapshot by rememberUpdatedState(liveSnapshot)
+    val latestLiveExoTracks by rememberUpdatedState(liveExoTracks)
+    val latestChapters by rememberUpdatedState(playerChapters)
+    val latestAudioTracks by rememberUpdatedState(playerAudioTracks)
+    val latestSubtitleTracks by rememberUpdatedState(playerSubtitleTracks)
+
+    // Key only on non-temporal metadata fields so positionMs/bufferedMs/stats ticks never blink or restart analysis.
+    val staticMetadataKey = remember(
+        sizeBytes,
+        durationMs / 1000L,
+        liveSnapshot?.videoWidth ?: 0,
+        liveSnapshot?.videoHeight ?: 0,
+        liveSnapshot?.codecName.orEmpty(),
+        liveSnapshot?.hdrLabel.orEmpty(),
+        liveSnapshot?.channelLayout.orEmpty(),
+        ((liveSnapshot?.detectedFps ?: 0f) * 100f).toInt(),
+        liveSnapshot?.videoTracks?.size ?: 0,
+        liveSnapshot?.audioTracks?.size ?: 0,
+        liveSnapshot?.audioTrackDetails?.size ?: 0,
+        liveSnapshot?.subtitleTracks?.size ?: 0,
+        liveSnapshot?.chapters?.size ?: 0,
+        liveExoTracks?.groups?.size ?: 0,
+        playerChapters.size,
+        playerAudioTracks.size,
+        playerSubtitleTracks.size
+    ) {
+        MediaInfoStaticKey(
+            sizeBytes = sizeBytes,
+            durationSec = durationMs / 1000L,
+            videoWidth = liveSnapshot?.videoWidth ?: 0,
+            videoHeight = liveSnapshot?.videoHeight ?: 0,
+            codecName = liveSnapshot?.codecName.orEmpty(),
+            hdrLabel = liveSnapshot?.hdrLabel.orEmpty(),
+            channelLayout = liveSnapshot?.channelLayout.orEmpty(),
+            fpsHundredths = ((liveSnapshot?.detectedFps ?: 0f) * 100f).toInt(),
+            videoTrackCount = liveSnapshot?.videoTracks?.size ?: 0,
+            audioTrackCount = liveSnapshot?.audioTracks?.size ?: 0,
+            audioDetailCount = liveSnapshot?.audioTrackDetails?.size ?: 0,
+            subtitleTrackCount = liveSnapshot?.subtitleTracks?.size ?: 0,
+            chapterCount = liveSnapshot?.chapters?.size ?: 0,
+            exoGroupCount = liveExoTracks?.groups?.size ?: 0,
+            playerChapterCount = playerChapters.size,
+            playerAudioCount = playerAudioTracks.size,
+            playerSubtitleCount = playerSubtitleTracks.size
+        )
+    }
+
+    LaunchedEffect(uri, displayName, sizeBytes, staticMetadataKey) {
+        if (report == null) {
+            isLoading = true
+        }
+        val analyzed = try {
             MediaInfoAnalyzer.analyze(
                 context = context,
                 uri = uri,
                 displayName = displayName,
                 sizeBytes = sizeBytes,
-                durationMs = durationMs,
-                liveSnapshot = liveSnapshot,
-                liveExoTracks = liveExoTracks,
-                playerChapters = playerChapters,
-                playerAudioTracks = playerAudioTracks,
-                playerSubtitleTracks = playerSubtitleTracks
+                durationMs = latestDurationMs,
+                liveSnapshot = latestLiveSnapshot,
+                liveExoTracks = latestLiveExoTracks,
+                playerChapters = latestChapters,
+                playerAudioTracks = latestAudioTracks,
+                playerSubtitleTracks = latestSubtitleTracks
             )
-        }.getOrNull()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }
+        if (analyzed != null) {
+            report = analyzed
+        }
         isLoading = false
     }
 

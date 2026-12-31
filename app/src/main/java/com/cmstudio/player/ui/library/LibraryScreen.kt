@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -82,6 +83,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -108,6 +110,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.core.content.FileProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -239,6 +242,8 @@ fun LibraryScreen(
     onOpenMenuClick: (() -> Unit)? = null,
     requestedQuickFilter: String? = null,
     requestedQuickFilterSeq: Int = 0,
+    isLoading: Boolean = false,
+    onRequestMediaPermission: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -572,6 +577,15 @@ fun LibraryScreen(
                 } else null,
                 onBackClick = { selectedFolder = null },
                 onOpenSortSheet = { showSortSheet = true },
+                onShuffleFolder = { list ->
+                    if (list.isNotEmpty()) {
+                        val shuffled = list.shuffled()
+                        handleVideoCardClick(shuffled.first(), shuffled)
+                    }
+                },
+                onAddFolderToPlaylist = { list ->
+                    if (list.isNotEmpty()) addToPlaylistVideos = list
+                },
                 onVideoClick = { clicked, folderQueue -> handleVideoCardClick(clicked, folderQueue) },
                 onVideoLongClick = { handleVideoCardLongClick(it) },
                 onVideoMoreClick = { v -> contextMenuVideo = v },
@@ -638,17 +652,20 @@ fun LibraryScreen(
             (if (isMiniPlayerActive && !inSelectionMode) 76.dp else 0.dp) +
             bottomNavInsetDp
 
+        val hasWallpaper = com.cmstudio.player.ui.theme.LocalHasCustomWallpaper.current
+        val libBg = if (hasWallpaper) Color.Transparent else MaterialTheme.colorScheme.background
+        val headerBg = if (hasWallpaper) MaterialTheme.colorScheme.background.copy(alpha = 0.52f) else MaterialTheme.colorScheme.background
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .background(libBg)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // Pinned Sticky Top Header + Expandable Search Bar (never scrolls away with folders)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.background)
+                        .background(headerBg)
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1368,52 +1385,92 @@ fun LibraryScreen(
                 }
 
                 if (sortedVideos.isEmpty() && sortedFolders.isEmpty() && matchingSavedStreams.isEmpty()) {
-                    item(key = "empty_videos_card") {
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 12.dp),
-                            shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-                        ) {
+                    val isInitialHomeScan = isLoading && activeQuickFilter == "NONE" && searchQuery.isBlank()
+                    if (isInitialHomeScan) {
+                        item(key = "loading_videos_placeholder") {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(28.dp),
+                                    .padding(vertical = 28.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Movie,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(44.dp)
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(30.dp),
+                                    strokeWidth = 2.8.dp,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
-                                    text = when {
-                                        activeQuickFilter == "FAVORITES" -> "No Favorite Videos Yet"
-                                        searchQuery.isNotBlank() -> "No Matches Found"
-                                        else -> "No Local Videos Found"
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = when {
-                                        activeQuickFilter == "FAVORITES" -> "Tap the menu on any video to mark it as a favorite."
-                                        searchQuery.isNotBlank() -> "Try a different keyword or paste an http(s):// stream URL."
-                                        else -> "Grant media storage permission or tap Scan to index device videos."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
+                                    text = "Loading your videos...",
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Button(onClick = onRefreshClick) {
-                                        Text("Rescan Library")
-                                    }
-                                    if (activeQuickFilter != "NONE") {
-                                        TextButton(onClick = { activeQuickFilter = "NONE" }) {
-                                            Text("Show All")
+                            }
+                        }
+                    } else {
+                        item(key = "empty_videos_card") {
+                            val needsStoragePerm = remember(activeQuickFilter, searchQuery, allVideos.size) {
+                                val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    Manifest.permission.READ_MEDIA_VIDEO
+                                } else {
+                                    Manifest.permission.READ_EXTERNAL_STORAGE
+                                }
+                                ContextCompat.checkSelfPermission(context, perm) != PackageManager.PERMISSION_GRANTED
+                            }
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 12.dp),
+                                shape = RoundedCornerShape(20.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(28.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Movie,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(44.dp)
+                                    )
+                                    Text(
+                                        text = when {
+                                            activeQuickFilter == "FAVORITES" -> "No Favorite Videos Yet"
+                                            searchQuery.isNotBlank() -> "No Matches Found"
+                                            needsStoragePerm -> "Allow Video Access"
+                                            else -> "No Videos Yet"
+                                        },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = when {
+                                            activeQuickFilter == "FAVORITES" -> "Tap the menu on any video to mark it as a favorite."
+                                            searchQuery.isNotBlank() -> "Try a different keyword or paste an http(s):// stream URL."
+                                            needsStoragePerm -> "Enable media permission so MPVX can show videos stored on this device."
+                                            else -> "Add videos to your device or open a stream link from the Network tab."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        if (needsStoragePerm && activeQuickFilter == "NONE" && searchQuery.isBlank() && onRequestMediaPermission != null) {
+                                            Button(onClick = onRequestMediaPermission) {
+                                                Text("Allow Access")
+                                            }
+                                        } else {
+                                            Button(onClick = onRefreshClick) {
+                                                Text("Rescan Library")
+                                            }
+                                        }
+                                        if (activeQuickFilter != "NONE") {
+                                            TextButton(onClick = { activeQuickFilter = "NONE" }) {
+                                                Text("Show All")
+                                            }
                                         }
                                     }
                                 }
@@ -1450,6 +1507,15 @@ fun LibraryScreen(
                         showHeaderBack = false,
                         onBackClick = {},
                         onOpenSortSheet = { showSortSheet = true },
+                        onShuffleFolder = { list ->
+                            if (list.isNotEmpty()) {
+                                val shuffled = list.shuffled()
+                                handleVideoCardClick(shuffled.first(), shuffled)
+                            }
+                        },
+                        onAddFolderToPlaylist = { list ->
+                            if (list.isNotEmpty()) addToPlaylistVideos = list
+                        },
                         onVideoClick = { clicked, folderQueue -> handleVideoCardClick(clicked, folderQueue) },
                         onVideoLongClick = { handleVideoCardLongClick(it) },
                         onVideoMoreClick = { v -> contextMenuVideo = v },
@@ -1827,6 +1893,7 @@ fun LibraryScreen(
     // Batch / Single Add to Playlist Dialog
     if (addToPlaylistVideos.isNotEmpty()) {
         val targetVideos = addToPlaylistVideos
+        val plScope = androidx.compose.runtime.rememberCoroutineScope()
         var newPlaylistName by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { addToPlaylistVideos = emptyList() },
@@ -1843,12 +1910,17 @@ fun LibraryScreen(
                 ) {
                     if (userPlaylists.isNotEmpty()) {
                         userPlaylists.forEach { pl ->
-                            val allPresent = targetVideos.all { it.id in pl.itemUris }
+                            val plUriSet = remember(pl.itemUris) { pl.itemUris.toHashSet() }
+                            val allPresent = targetVideos.all { it.id in plUriSet }
                             Surface(
                                 onClick = {
-                                    targetVideos.forEach { v ->
-                                        if (allPresent) AppSettings.removeVideoFromPlaylist(pl.id, v.id)
-                                        else AppSettings.addVideoToPlaylist(pl.id, v.id)
+                                    val ids = targetVideos.map { it.id }
+                                    plScope.launch {
+                                        if (allPresent) {
+                                            ids.forEach { AppSettings.removeVideoFromPlaylist(pl.id, it) }
+                                        } else {
+                                            AppSettings.addVideosToPlaylistAsync(pl.id, ids)
+                                        }
                                     }
                                     addToPlaylistVideos = emptyList()
                                     selectedVideoIds = emptySet()
@@ -1882,9 +1954,12 @@ fun LibraryScreen(
                 Button(
                     onClick = {
                         if (newPlaylistName.isNotBlank()) {
-                            val created = AppSettings.createPlaylist(newPlaylistName, targetVideos.first().id)
-                            targetVideos.drop(1).forEach { v ->
-                                AppSettings.addVideoToPlaylist(created.id, v.id)
+                            val ids = targetVideos.map { it.id }
+                            val created = AppSettings.createPlaylist(newPlaylistName, ids.firstOrNull())
+                            if (ids.size > 1) {
+                                plScope.launch {
+                                    AppSettings.addVideosToPlaylistAsync(created.id, ids.drop(1))
+                                }
                             }
                             selectedVideoIds = emptySet()
                         }
@@ -1991,16 +2066,22 @@ private fun shareVideoUris(context: android.content.Context, videos: List<MediaV
         android.widget.Toast.makeText(context, "Unable to share selected file(s)", android.widget.Toast.LENGTH_SHORT).show()
         return
     }
-    val shareIntent = if (shareableUris.size == 1) {
+    val safeShareUris = if (shareableUris.size > 50) {
+        android.widget.Toast.makeText(context, "Sharing first 50 of ${shareableUris.size} files", android.widget.Toast.LENGTH_SHORT).show()
+        shareableUris.take(50)
+    } else {
+        shareableUris
+    }
+    val shareIntent = if (safeShareUris.size == 1) {
         Intent(Intent.ACTION_SEND).apply {
             type = "video/*"
-            putExtra(Intent.EXTRA_STREAM, shareableUris.first())
+            putExtra(Intent.EXTRA_STREAM, safeShareUris.first())
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     } else {
         Intent(Intent.ACTION_SEND_MULTIPLE).apply {
             type = "video/*"
-            putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(shareableUris))
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(safeShareUris))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
@@ -3146,6 +3227,8 @@ private fun FolderVideosDetailView(
     selectionBar: (@Composable () -> Unit)? = null,
     onBackClick: () -> Unit,
     onOpenSortSheet: () -> Unit,
+    onShuffleFolder: (List<MediaVideoItem>) -> Unit = {},
+    onAddFolderToPlaylist: (List<MediaVideoItem>) -> Unit = {},
     onVideoClick: (MediaVideoItem, List<MediaVideoItem>) -> Unit,
     onVideoLongClick: (MediaVideoItem) -> Unit,
     onVideoMoreClick: (MediaVideoItem) -> Unit = onVideoLongClick,
@@ -3216,6 +3299,22 @@ private fun FolderVideosDetailView(
                     )
                 }
 
+                if (folderVideos.isNotEmpty()) {
+                    IconButton(onClick = { onShuffleFolder(folderVideos) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shuffle,
+                            contentDescription = "Shuffle All in Folder",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    IconButton(onClick = { onAddFolderToPlaylist(folderVideos) }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            contentDescription = "Add Folder to Playlist",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 IconButton(onClick = onOpenSortSheet) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.Sort,

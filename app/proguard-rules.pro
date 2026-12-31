@@ -65,3 +65,10 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
+
+# Optional Firebase reflection bridge (MpvxTelemetry) when google-services.json is bundled
+-keep class com.google.firebase.analytics.FirebaseAnalytics { *; }
+-keep class com.google.firebase.crashlytics.FirebaseCrashlytics { *; }
+-keep class com.google.firebase.perf.FirebasePerformance { *; }
+-keep class com.google.firebase.perf.metrics.Trace { *; }
+-dontwarn com.google.firebase.**

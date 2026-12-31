@@ -31,7 +31,10 @@ sealed interface BuiltInTorrentStatus {
         val phase: String,
         val peers: Int = 0,
         val seeds: Int = 0,
-        val downloadRateBytes: Long = 0L
+        val downloadRateBytes: Long = 0L,
+        val downloadedBytes: Long = 0L,
+        val selectedFileName: String? = null,
+        val freeSpaceBytes: Long = 0L
     ) : BuiltInTorrentStatus
 
     data class Streaming(
@@ -43,7 +46,12 @@ sealed interface BuiltInTorrentStatus {
         val downloadRateBytes: Long,
         val bufferProgress: Float,
         val uploadRateBytes: Long = 0L,
-        val downloadedBytes: Long = 0L
+        val downloadedBytes: Long = 0L,
+        val pieceBuckets: List<Float> = emptyList(),
+        val nextEpisodeIndex: Int? = null,
+        val nextEpisodeName: String? = null,
+        val isPrefetchingNext: Boolean = false,
+        val infoHash: String = ""
     ) : BuiltInTorrentStatus
 
     data class Failed(val message: String) : BuiltInTorrentStatus
@@ -148,5 +156,152 @@ object MpvxTorrentRangeMath {
     ): List<String> {
         if (explicitTrackers.any { it.isNotBlank() }) return emptyList()
         return fallbackTrackers.filter { it.isNotBlank() }.distinct()
+    }
+
+    /**
+     * Dynamically scales sequential read-ahead bytes for 2GB-20GB+ torrents whose piece sizes
+     * are commonly 4 MiB - 16 MiB, ensuring at least 4 pieces stay pipelined ahead.
+     */
+    fun calculateReadAheadBytes(pieceLengthBytes: Int): Long {
+        val safePiece = pieceLengthBytes.toLong().coerceAtLeast(16L * 1024L)
+        val minWindow = 32L * 1024L * 1024L
+        val maxWindow = 64L * 1024L * 1024L
+        val fourPieces = if (safePiece > maxWindow / 4L) maxWindow else safePiece * 4L
+        return maxOf(minWindow, fourPieces).coerceAtMost(maxWindow)
+    }
+
+    /**
+     * Byte-budgeted head priority window (~24 MiB) so huge 8-16 MiB pieces don't lock 256 MiB
+     * at TOP_PRIORITY and starve active seeking or tail probes.
+     */
+    fun calculateInitialHeadPieceCount(pieceLengthBytes: Int): Int {
+        val safePiece = pieceLengthBytes.toLong().coerceAtLeast(16L * 1024L)
+        val budget = 24L * 1024L * 1024L
+        val count = ((budget + safePiece - 1L) / safePiece).toInt()
+        return count.coerceIn(2, 16)
+    }
+
+    /**
+     * Byte-budgeted tail priority window (~12 MiB) for MP4 `moov` and MKV `Cues` headers
+     * without locking 128 MiB of tail pieces ahead of piece 0.
+     */
+    fun calculateInitialTailPieceCount(pieceLengthBytes: Int): Int {
+        val safePiece = pieceLengthBytes.toLong().coerceAtLeast(16L * 1024L)
+        val budget = 12L * 1024L * 1024L
+        val count = ((budget + safePiece - 1L) / safePiece).toInt()
+        return count.coerceIn(1, 6)
+    }
+
+    /** Ensures playback engines don't prematurely time out while a large torrent buffers pieces. */
+    fun calculateSafeNetworkTimeoutSec(isBuiltInTorrent: Boolean, userTimeoutSec: Int): Int {
+        val clamped = userTimeoutSec.coerceIn(15, 120)
+        return if (isBuiltInTorrent) maxOf(clamped, 120) else clamped
+    }
+
+    /** Returns true when external cache should be chosen over internal cache for large torrents. */
+    fun shouldPreferExternalCache(internalFreeBytes: Long, externalFreeBytes: Long): Boolean {
+        if (externalFreeBytes <= 0L) return false
+        return externalFreeBytes > internalFreeBytes
+    }
+
+    /** Extracts an optional `#mpvx_file_idx=N` fragment from a direct torrent launch URI. */
+    fun parseDirectTorrentFileIndex(rawSource: String?): Int? {
+        val raw = rawSource?.trim().orEmpty()
+        if ("#mpvx_file_idx=" !in raw) return null
+        return raw.substringAfter("#mpvx_file_idx=").substringBefore('&').substringBefore('#').toIntOrNull()
+            ?.takeIf { it >= 0 }
+    }
+
+    /** Strips `#mpvx_file_idx=N` so libtorrent / parser always receives a clean source URI. */
+    fun stripTorrentFileIndexFragment(rawSource: String): String =
+        rawSource.substringBefore("#mpvx_file_idx=").trim()
+
+    /** Builds a clean launch URI carrying an optional preselected file index for the Player screen. */
+    fun buildDirectTorrentLaunchUri(rawSource: String, fileIndex: Int? = null): String {
+        val clean = stripTorrentFileIndexFragment(rawSource)
+        return if (fileIndex != null && fileIndex >= 0) "$clean#mpvx_file_idx=$fileIndex" else clean
+    }
+
+    /**
+     * Quantizes a contiguous torrent piece range `[firstPiece, lastPiece]` into [bucketCount]
+     * completion fractions in `0f..1f`. Safe for inverted bounds, non-positive [bucketCount],
+     * and very large torrents with 5,000+ pieces.
+     */
+    fun quantizePieceMap(
+        firstPiece: Int,
+        lastPiece: Int,
+        bucketCount: Int = 96,
+        hasPiece: (Int) -> Boolean
+    ): List<Float> {
+        if (bucketCount <= 0 || lastPiece < firstPiece) return emptyList()
+        val totalPieces = lastPiece.toLong() - firstPiece.toLong() + 1L
+        if (totalPieces <= 0L) return emptyList()
+
+        val result = ArrayList<Float>(bucketCount)
+        var lastQueriedPiece = -1
+        var lastQueriedHas = false
+        for (b in 0 until bucketCount) {
+            val startOffset = (b.toLong() * totalPieces) / bucketCount.toLong()
+            val nextOffset = ((b.toLong() + 1L) * totalPieces) / bucketCount.toLong()
+            val endOffset = if (nextOffset > startOffset) nextOffset - 1L else startOffset
+            val startPiece = (firstPiece.toLong() + startOffset).toInt()
+            val endPiece = (firstPiece.toLong() + endOffset).toInt().coerceAtMost(lastPiece)
+            if (startPiece == endPiece) {
+                val present = if (startPiece == lastQueriedPiece) {
+                    lastQueriedHas
+                } else {
+                    hasPiece(startPiece).also {
+                        lastQueriedPiece = startPiece
+                        lastQueriedHas = it
+                    }
+                }
+                result.add(if (present) 1f else 0f)
+            } else {
+                var count = 0
+                var present = 0
+                for (p in startPiece..endPiece) {
+                    count++
+                    val has = hasPiece(p)
+                    lastQueriedPiece = p
+                    lastQueriedHas = has
+                    if (has) present++
+                }
+                val frac = if (count > 0) (present.toFloat() / count.toFloat()).coerceIn(0f, 1f) else 0f
+                result.add(frac)
+            }
+        }
+        return result
+    }
+
+    /** Returns the next playable video/audio file after [currentFileIndex] sorted by `index`, or null. */
+    fun findNextPlayableEpisode(
+        files: List<BuiltInTorrentFile>,
+        currentFileIndex: Int
+    ): BuiltInTorrentFile? {
+        return files
+            .filter { file ->
+                file.index > currentFileIndex &&
+                    file.sizeBytes > 0L &&
+                    (file.mimeType.startsWith("video/", ignoreCase = true) ||
+                        file.mimeType.startsWith("audio/", ignoreCase = true))
+            }
+            .minByOrNull { it.index }
+    }
+
+    /** Returns peer connection cap based on battery-friendly preference (`60` vs `200`). */
+    fun effectiveConnectionLimit(batteryFriendly: Boolean): Int = if (batteryFriendly) 60 else 200
+
+    /** Returns true once playback crosses 85% and next-episode prefetch is eligible. */
+    fun shouldTriggerNextPrefetch(
+        playbackProgress: Float,
+        autoPrefetchEnabled: Boolean,
+        alreadyPrefetched: Boolean,
+        hasNextEpisode: Boolean
+    ): Boolean {
+        return autoPrefetchEnabled &&
+            !alreadyPrefetched &&
+            hasNextEpisode &&
+            playbackProgress.isFinite() &&
+            playbackProgress >= 0.85f
     }
 }
