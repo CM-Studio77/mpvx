@@ -152,7 +152,7 @@ fun SegmentedSeekBar(
     ) {
         val w = size.width
         val h = size.height
-        if (w <= 1f) return@Canvas
+        if (w <= 1f || h <= 1f) return@Canvas
         val centerY = h / 2f
         val normStyle = seekbarStyle.trim().uppercase()
         val dur = progressState.durationMs

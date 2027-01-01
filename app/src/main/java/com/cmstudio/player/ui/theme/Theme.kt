@@ -663,7 +663,11 @@ private fun CustomThemeBackdrop(
                 },
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (blurDp > 0f) Modifier.blur(blurDp.dp) else Modifier)
+                    .then(
+                        if (blurDp > 0f && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                            Modifier.blur(blurDp.dp)
+                        } else Modifier
+                    )
             )
         } else {
             val dm = context.resources.displayMetrics
@@ -690,7 +694,11 @@ private fun CustomThemeBackdrop(
                     colorFilter = colorMatrixFilter,
                     modifier = Modifier
                         .fillMaxSize()
-                        .then(if (blurDp > 0f) Modifier.blur(blurDp.dp) else Modifier)
+                        .then(
+                            if (blurDp > 0f && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                                Modifier.blur(blurDp.dp)
+                            } else Modifier
+                        )
                 )
             }
         }

@@ -236,6 +236,8 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
     @Volatile
     private var pendingRedrawFuture: ScheduledFuture<*>? = null
     @Volatile
+    private var surfaceDetachInProgress: Boolean = false
+    @Volatile
     private var endCallback: (() -> Unit)? = null
     @Volatile
     private var currentMediaIsRemote: Boolean = false
@@ -347,8 +349,9 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
             // Cap decoder threads on low/4GB RAM devices (even 8-core budget SoCs) to prevent avcodec_open2 aborts
             val decodeThreads = if (isLowRam || cores <= 4) 2 else 4
             MPVLib.setOptionString("vd-lavc-threads", decodeThreads.toString())
-            // Mobile HEVC/Main10 frame-drop and thermal-spike prevention defaults
-            MPVLib.setOptionString("vd-lavc-dr", "auto")
+            // Disable direct-rendering plane writes into GPU memory to prevent libavcodec
+            // avcodec_send_packet -> __memcpy_aarch64_simd SIGSEGV on ARM64 buffer reallocations.
+            MPVLib.setOptionString("vd-lavc-dr", "no")
             MPVLib.setOptionString("vd-lavc-queue", "no")
             MPVLib.setOptionString("vd-lavc-film-grain", "auto")
             MPVLib.setOptionString("hls-bitrate", "no")
@@ -581,6 +584,7 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
 
     fun attachSurface(surface: Surface, width: Int = 0, height: Int = 0, context: Context? = null) {
         cancelIdleCoreReap()
+        surfaceDetachInProgress = false
         val appCtx = (context ?: appContext)?.applicationContext
         desiredSurface = surface
         activeSurface = surface
@@ -672,11 +676,13 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
 
     private fun schedulePausedFrameRedraw() {
         pendingRedrawFuture?.cancel(false)
+        if (surfaceDetachInProgress) return
         pendingRedrawFuture = runCatching {
             scheduler.schedule({
+                if (surfaceDetachInProgress) return@schedule
                 engineExecutor.execute {
                     nativeLock.withLock {
-                        if (isInitialized && nativeSurfaceAttached && _snapshot.value.isFileLoaded && !_snapshot.value.isPlaying) {
+                        if (!surfaceDetachInProgress && isInitialized && nativeSurfaceAttached && _snapshot.value.isFileLoaded && !_snapshot.value.isPlaying) {
                             runCatching { MPVLib.command("seek", "0", "relative+exact") }
                         }
                     }
@@ -686,6 +692,7 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
     }
 
     private fun drainPendingMediaLoadOrRedrawLocked(surfaceJustAttached: Boolean) {
+        if (surfaceDetachInProgress) return
         val queued = pendingMediaLoad
         if (queued != null) {
             pendingMediaLoad = null
@@ -721,6 +728,8 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
             return
         }
         if (expectedSurface == null || currentDesired === expectedSurface) {
+            surfaceDetachInProgress = true
+            pendingRedrawFuture?.cancel(false)
             desiredSurface = null
         }
         if (expectedSurface == null || activeSurface === expectedSurface) {
@@ -729,8 +738,10 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
         }
         if (isMainThread()) {
             if (!isInitialized) return
-            // Tight bounded wait prevents EGL_BAD_NATIVE_WINDOW crashes when surfaceDestroyed returns,
-            // while keeping any stall far below Android's 5s Input Dispatching ANR threshold.
+            // Bounded wait gives libmpv time to unbind vo/ANativeWindow before Android frees it
+            // (prevents Android 10 eglSubDriverAndroid RefBase::incStrong SIGSEGV), while staying
+            // well under Android's 5s Input Dispatching ANR threshold.
+            val detachWaitMs = if (android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.Q) 500L else 250L
             val done = java.util.concurrent.CountDownLatch(1)
             engineExecutor.execute {
                 try {
@@ -739,7 +750,7 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
                     done.countDown()
                 }
             }
-            runCatching { done.await(120L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            runCatching { done.await(detachWaitMs, java.util.concurrent.TimeUnit.MILLISECONDS) }
             return
         }
         detachSurfaceLocked(expectedSurface)

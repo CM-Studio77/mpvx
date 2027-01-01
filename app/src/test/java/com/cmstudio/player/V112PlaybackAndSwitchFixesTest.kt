@@ -140,4 +140,22 @@ class V112PlaybackAndSwitchFixesTest {
         assertTrue(sw.contains("Role.Switch"))
         assertTrue(sw.contains("Icons.Rounded.Check"))
     }
+
+    @Test
+    fun v111VitalsCrashAndAnrFixesPresent() {
+        val mpv = readProjectFile("app/src/main/java/com/cmstudio/player/engine/MpvEngineController.kt")
+        assertTrue("Expected vd-lavc-dr=no to guard avcodec_send_packet SIGSEGV", mpv.contains("\"vd-lavc-dr\", \"no\""))
+        assertTrue("Expected surfaceDetachInProgress guard for Android 10 EGL SIGSEGV", mpv.contains("surfaceDetachInProgress"))
+        assertTrue("Expected extended 500ms detach wait on Android <= 10", mpv.contains("500L else 250L"))
+
+        val theme = readProjectFile("app/src/main/java/com/cmstudio/player/ui/theme/Theme.kt")
+        val blurGuardCount = Regex("""Build\.VERSION_CODES\.S\)\s*\{\s*Modifier\.blur""").findAll(theme).count()
+        assertEquals("Expected both wallpaper blur modifiers guarded to API 31+", 2, blurGuardCount)
+
+        val seekBar = readProjectFile("app/src/main/java/com/cmstudio/player/ui/player/glass/SegmentedSeekBar.kt")
+        assertTrue("Expected h <= 1f guard in SegmentedSeekBar", seekBar.contains("if (w <= 1f || h <= 1f) return@Canvas"))
+
+        val player = readProjectFile("app/src/main/java/com/cmstudio/player/ui/player/ModernPlayerActivity.kt")
+        assertTrue("Expected Android 11+ guard on automatic ambient SurfaceView PixelCopy", player.contains("Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && sv.holder.surface.isValid"))
+    }
 }

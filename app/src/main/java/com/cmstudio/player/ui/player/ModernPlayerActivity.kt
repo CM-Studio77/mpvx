@@ -4326,7 +4326,8 @@ class ModernPlayerActivity : ComponentActivity() {
             return
         }
         val sv = pv.videoSurfaceView as? SurfaceView ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && sv.holder.surface.isValid && sv.width > 0 && sv.height > 0) {
+        // Automatic SurfaceView PixelCopy can trigger SkiaOpenGLPipeline GL errors on Android <= 10 (e.g., Galaxy J6 Mali)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && sv.holder.surface.isValid && sv.width > 0 && sv.height > 0) {
             val bmp = try {
                 Bitmap.createBitmap(24, 14, Bitmap.Config.ARGB_8888)
             } catch (_: Throwable) {
