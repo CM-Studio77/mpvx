@@ -31,17 +31,26 @@ object LocalClipTrimmer {
         val message: String
     )
 
-    private val MUXABLE_MIME_PREFIXES = setOf(
+    private val MP4_MUXABLE_MIME_TYPES = setOf(
         "video/avc",
         "video/hevc",
         "video/mp4v-es",
         "video/3gpp",
+        "video/av01",
         "audio/mp4a-latm",
         "audio/mpeg",
         "audio/ac3",
         "audio/eac3",
         "audio/3gpp",
         "audio/amr-wb"
+    )
+
+    private val WEBM_MUXABLE_MIME_TYPES = setOf(
+        "video/x-vnd.on2.vp8",
+        "video/x-vnd.on2.vp9",
+        "video/av01",
+        "audio/opus",
+        "audio/vorbis"
     )
 
     internal fun validateTrimRequest(
@@ -60,7 +69,7 @@ object LocalClipTrimmer {
         return null
     }
 
-    internal fun buildClipFileName(videoTitle: String?): String {
+    internal fun buildClipFileName(videoTitle: String?, extension: String = "mp4"): String {
         val base = (videoTitle ?: "Clip")
             .substringBeforeLast('.')
             .replace(Regex("""[^A-Za-z0-9._-]+"""), "_")
@@ -68,7 +77,35 @@ object LocalClipTrimmer {
             .take(36)
             .ifBlank { "MPVX_Clip" }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        return "${base}_${stamp}.mp4"
+        val ext = extension.trim('.').lowercase(Locale.ROOT).ifBlank { "mp4" }
+        return "${base}_${stamp}.$ext"
+    }
+
+    internal fun selectMuxPlan(
+        trackMimes: List<String>,
+        includeAudio: Boolean,
+        sdkInt: Int
+    ): Pair<Boolean, List<Int>>? {
+        val normalized = trackMimes.map { it.lowercase(Locale.ROOT) }
+        val mp4Indices = normalized.mapIndexedNotNull { idx, mime ->
+            val want = mime.startsWith("video/") || (includeAudio && mime.startsWith("audio/"))
+            val av1Allowed = mime != "video/av01" || sdkInt >= Build.VERSION_CODES.Q
+            if (want && mime in MP4_MUXABLE_MIME_TYPES && av1Allowed) idx else null
+        }
+        if (mp4Indices.any { normalized[it].startsWith("video/") }) {
+            return false to mp4Indices // false = MP4
+        }
+        if (sdkInt >= Build.VERSION_CODES.O) {
+            val webmIndices = normalized.mapIndexedNotNull { idx, mime ->
+                val want = mime.startsWith("video/") || (includeAudio && mime.startsWith("audio/"))
+                val av1Allowed = mime != "video/av01" || sdkInt >= Build.VERSION_CODES.Q
+                if (want && mime in WEBM_MUXABLE_MIME_TYPES && av1Allowed) idx else null
+            }
+            if (webmIndices.any { normalized[it].startsWith("video/") }) {
+                return true to webmIndices // true = WebM
+            }
+        }
+        return null
     }
 
     @JvmOverloads
@@ -86,7 +123,6 @@ object LocalClipTrimmer {
         }
 
         val appCtx = context.applicationContext
-        val fileName = buildClipFileName(videoTitle)
         val extractor = MediaExtractor()
         var muxer: MediaMuxer? = null
         var muxerStarted = false
@@ -96,26 +132,28 @@ object LocalClipTrimmer {
         try {
             extractor.setDataSource(appCtx, sourceUri, null)
             val trackCount = extractor.trackCount
-            val selectedTracks = mutableListOf<Pair<Int, MediaFormat>>()
-            for (i in 0 until trackCount) {
-                val fmt = extractor.getTrackFormat(i)
-                val mime = fmt.getString(MediaFormat.KEY_MIME)?.lowercase(Locale.ROOT).orEmpty()
-                val wantTrack = mime.startsWith("video/") || (includeAudio && mime.startsWith("audio/"))
-                if (wantTrack && mime in MUXABLE_MIME_PREFIXES) {
-                    selectedTracks += i to fmt
-                }
-            }
-            if (selectedTracks.none { it.second.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }) {
-                return@withContext ClipExportResult(
+            val formats = (0 until trackCount).map { extractor.getTrackFormat(it) }
+            val mimes = formats.map { it.getString(MediaFormat.KEY_MIME).orEmpty() }
+            val muxPlan = selectMuxPlan(mimes, includeAudio, Build.VERSION.SDK_INT)
+                ?: return@withContext ClipExportResult(
                     success = false,
-                    message = "Container/codec requires transcoding (not MP4/AVC/HEVC); local keyframe trim supports MP4/M4V files."
+                    message = "Container/codec requires transcoding; local keyframe trim supports MP4 (AVC/HEVC/MPEG-4/AV1) & WebM (VP8/VP9/AV1/Opus/Vorbis)."
                 )
+            val useWebm = muxPlan.first
+            val selectedTracks = muxPlan.second.map { idx -> idx to formats[idx] }
+            val outExt = if (useWebm) "webm" else "mp4"
+            val outMime = if (useWebm) "video/webm" else "video/mp4"
+            val muxFormat = if (useWebm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM
+            } else {
+                MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
             }
+            val fileName = buildClipFileName(videoTitle, outExt)
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
                     put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                    put(MediaStore.Downloads.MIME_TYPE, "video/mp4")
+                    put(MediaStore.Downloads.MIME_TYPE, outMime)
                     put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/MPVX Clips")
                     put(MediaStore.Downloads.IS_PENDING, 1)
                 }
@@ -126,7 +164,7 @@ object LocalClipTrimmer {
                 val pfd = resolver.openFileDescriptor(destUri, "w")
                     ?: throw IllegalStateException("Unable to open output clip descriptor.")
                 pfd.use { fd ->
-                    muxer = MediaMuxer(fd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                    muxer = MediaMuxer(fd.fileDescriptor, muxFormat)
                     val wrote = muxTracks(extractor, muxer!!, selectedTracks, startMs, endMs) {
                         muxerStarted = true
                     }
@@ -149,7 +187,7 @@ object LocalClipTrimmer {
                 if (!dir.exists()) dir.mkdirs()
                 val outFile = File(dir, fileName)
                 legacyOutFile = outFile
-                muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                muxer = MediaMuxer(outFile.absolutePath, muxFormat)
                 val wrote = muxTracks(extractor, muxer!!, selectedTracks, startMs, endMs) {
                     muxerStarted = true
                 }

@@ -96,6 +96,7 @@ import com.cmstudio.player.ui.theme.extendedColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import com.cmstudio.player.ui.theme.MpvxSwitch
 
 @Composable
 fun VaultScreen(
@@ -391,7 +392,7 @@ fun VaultScreen(
                                 ) {
                                     Text("Biometric Unlock")
                                     Spacer(modifier = Modifier.weight(1f))
-                                    Switch(
+                                    MpvxSwitch(
                                         checked = vaultBiometricEnabled,
                                         onCheckedChange = null
                                     )

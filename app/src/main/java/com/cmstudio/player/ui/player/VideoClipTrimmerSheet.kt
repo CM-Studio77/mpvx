@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.cmstudio.player.player.LocalClipTrimmer
 import kotlinx.coroutines.launch
 import kotlin.math.roundToLong
+import com.cmstudio.player.ui.theme.MpvxSwitch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -186,7 +187,13 @@ internal fun VideoClipTrimmerSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Include Audio Track", color = Color.White, style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = includeAudio, onCheckedChange = { includeAudio = it })
+                MpvxSwitch(
+                    checked = includeAudio,
+                    onCheckedChange = { includeAudio = it },
+                    uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                    uncheckedThumbColor = Color(0xFFE2E8F0),
+                    uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
+                )
             }
 
             if (validationIssue != null) {

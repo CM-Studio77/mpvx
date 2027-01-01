@@ -45,8 +45,8 @@ android {
         applicationId "com.cmstudio.player"
         minSdkVersion 25
         targetSdkVersion 36
-        versionCode 5
-        versionName "1.1.1"
+        versionCode 6
+        versionName "1.1.2"
         buildConfigField "boolean", "ENABLE_YTDLP_SELF_UPDATE", "false"
         buildConfigField "boolean", "ENABLE_LUA_SCRIPTING", "false"
         buildConfigField "boolean", "FIREBASE_ENABLED", hasGoogleServices ? "true" : "false"

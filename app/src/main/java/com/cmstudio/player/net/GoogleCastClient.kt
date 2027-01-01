@@ -161,12 +161,17 @@ object GoogleCastClient {
             clean.endsWith(".webm") -> "video/webm"
             clean.endsWith(".mkv") -> "video/x-matroska"
             clean.endsWith(".mov") -> "video/quicktime"
-            clean.endsWith(".ts") -> "video/mp2t"
+            clean.endsWith(".ts") || clean.endsWith(".m2ts") || clean.endsWith(".mts") -> "video/mp2t"
+            clean.endsWith(".mpg") || clean.endsWith(".mpeg") || clean.endsWith(".vob") -> "video/mpeg"
+            clean.endsWith(".3gp") || clean.endsWith(".3g2") -> "video/3gpp"
+            clean.endsWith(".ogv") -> "video/ogg"
             clean.endsWith(".mp3") -> "audio/mpeg"
-            clean.endsWith(".m4a") || clean.endsWith(".aac") -> "audio/mp4"
+            clean.endsWith(".m4a") || clean.endsWith(".m4b") || clean.endsWith(".aac") || clean.endsWith(".alac") -> "audio/mp4"
             clean.endsWith(".flac") -> "audio/flac"
-            clean.endsWith(".ogg") || clean.endsWith(".opus") -> "audio/ogg"
+            clean.endsWith(".ogg") || clean.endsWith(".oga") || clean.endsWith(".opus") -> "audio/ogg"
             clean.endsWith(".wav") -> "audio/wav"
+            clean.endsWith(".aiff") -> "audio/aiff"
+            clean.endsWith(".wma") -> "audio/x-ms-wma"
             else -> fallback
         }
     }

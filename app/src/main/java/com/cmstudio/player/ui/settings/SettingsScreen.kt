@@ -165,6 +165,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.cmstudio.player.ui.theme.MpvxSwitch
 
 enum class SettingsDestinationPage {
     DASHBOARD,
@@ -1053,7 +1054,7 @@ private fun NavigationDetailScreen(onBack: () -> Unit) {
                         ) {
                             Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move Down")
                         }
-                        Switch(
+                        MpvxSwitch(
                             checked = isEnabled,
                             enabled = canDisable,
                             onCheckedChange = { AppSettings.setNavTabEnabled(tabId, it) }
@@ -1092,7 +1093,7 @@ private fun NavigationDetailScreen(onBack: () -> Unit) {
                         ) {
                             Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move Down")
                         }
-                        Switch(
+                        MpvxSwitch(
                             checked = visible,
                             enabled = mTab != "SONGS",
                             onCheckedChange = { AppSettings.toggleMusicTabVisibility(mTab) }
@@ -1759,7 +1760,7 @@ private fun DecoderEngineDetailScreen(onBack: () -> Unit) {
                             }
                         )
                     }
-                    Switch(
+                    MpvxSwitch(
                         checked = useVulkan && vulkanReport.supported,
                         enabled = vulkanReport.supported && "gpu-api" !in ownedMpvKeys && "gpu-context" !in ownedMpvKeys,
                         onCheckedChange = { enabled ->
@@ -3427,7 +3428,7 @@ internal fun SwitchPreferenceRow(
             Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        MpvxSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

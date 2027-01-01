@@ -69,6 +69,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import com.cmstudio.player.ui.theme.MpvxSwitch
 
 private val TorrentSheetBackground = Color(0xFF0D121B)
 private val TorrentCardBackground = Color(0xFF141B29)
@@ -593,16 +594,14 @@ private fun TorrentSettingSwitchRow(
                 )
             }
         }
-        Switch(
+        MpvxSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = accent,
-                uncheckedThumbColor = Color(0xFFCBD5E1),
-                uncheckedTrackColor = Color(0xFF283244),
-                uncheckedBorderColor = Color.Transparent
-            )
+            checkedThumbColor = Color.White,
+            checkedTrackColor = accent,
+            uncheckedThumbColor = Color(0xFFCBD5E1),
+            uncheckedTrackColor = Color(0xFF283244),
+            uncheckedBorderColor = Color.White.copy(alpha = 0.22f)
         )
     }
 }

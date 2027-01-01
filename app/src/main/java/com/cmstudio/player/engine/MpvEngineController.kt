@@ -224,6 +224,18 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
     @Volatile
     private var pendingMediaLoad: Runnable? = null
     @Volatile
+    private var currentSourceUri: Uri? = null
+    @Volatile
+    private var currentLoadAutoPlay: Boolean = true
+    @Volatile
+    private var currentLoadStartSec: Double = 0.0
+    @Volatile
+    private var swRetryAttemptedForGen: Long = -1L
+    @Volatile
+    private var lastLoadedWasHwdecNo: Boolean = false
+    @Volatile
+    private var pendingRedrawFuture: ScheduledFuture<*>? = null
+    @Volatile
     private var endCallback: (() -> Unit)? = null
     @Volatile
     private var currentMediaIsRemote: Boolean = false
@@ -322,6 +334,7 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
             MPVLib.setOptionString("gpu-api", gpuApi)
             MPVLib.setOptionString("gpu-context", gpuContext)
             MPVLib.setOptionString("hwdec", MpvBackendOptions.preferredHwdecMode(config.decoderPriority, avoidZeroCopy = legacyAndroid10))
+            MPVLib.setOptionString("hwdec-codecs", MpvBackendOptions.safeHwdecCodecs())
             if (config.useYuv420p) {
                 MPVLib.setOptionString("vf", "format=yuv420p")
             }
@@ -563,11 +576,36 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
         }
     }
 
+    fun isSameSurfaceAttached(surface: Surface): Boolean =
+        nativeSurfaceAttached && attachedNativeSurface === surface && desiredSurface === surface && surface.isValid
+
     fun attachSurface(surface: Surface, width: Int = 0, height: Int = 0, context: Context? = null) {
         cancelIdleCoreReap()
         val appCtx = (context ?: appContext)?.applicationContext
         desiredSurface = surface
         activeSurface = surface
+        if (isSameSurfaceAttached(surface)) {
+            if (isMainThread()) {
+                engineExecutor.execute {
+                    nativeLock.withLock {
+                        if (!isInitialized || desiredSurface !== surface || !surface.isValid) return@withLock
+                        if (width > 0 && height > 0) {
+                            MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
+                        }
+                        drainPendingMediaLoadOrRedrawLocked(surfaceJustAttached = false)
+                    }
+                }
+            } else {
+                nativeLock.withLock {
+                    if (!isInitialized || desiredSurface !== surface || !surface.isValid) return@withLock
+                    if (width > 0 && height > 0) {
+                        MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
+                    }
+                    drainPendingMediaLoadOrRedrawLocked(surfaceJustAttached = false)
+                }
+            }
+            return
+        }
         if (isMainThread()) {
             nativeSurfaceAttached = false
             engineExecutor.execute {
@@ -593,45 +631,68 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
                 }
                 if (!isInitialized) return
             }
-            val currentNative = attachedNativeSurface
-            if (currentNative != null && currentNative !== surface && nativeSurfaceAttached) {
-                detachSurfaceLocked(currentNative)
+            val alreadySameNative = attachedNativeSurface === surface && nativeSurfaceAttached
+            if (!alreadySameNative) {
+                val currentNative = attachedNativeSurface
+                if (currentNative != null && currentNative !== surface && nativeSurfaceAttached) {
+                    detachSurfaceLocked(currentNative)
+                }
+                activeSurface = surface
+                if (!surface.isValid || desiredSurface !== surface) {
+                    nativeSurfaceAttached = false
+                    return
+                }
+                MPVLib.attachSurface(surface)
+                attachedNativeSurface = surface
+                nativeSurfaceAttached = true
             }
-            activeSurface = surface
-            if (!surface.isValid || desiredSurface !== surface) {
-                nativeSurfaceAttached = false
-                return
-            }
-
-            MPVLib.attachSurface(surface)
-            attachedNativeSurface = surface
-            nativeSurfaceAttached = true
             if (width > 0 && height > 0) {
                 MPVLib.setPropertyString("android-surface-size", "${width}x${height}")
             }
-            MPVLib.setPropertyString("vo", activeVoInUse)
-            MPVLib.setPropertyString("force-window", "yes")
-
-            // Restore video track after surface reattachment (black screen prevention)
-            val suspendedVid = suspendedVideoTrackId
-            if (suspendedVid > 0) {
-                runCatching { MPVLib.setPropertyInt("vid", suspendedVid) }
-                suspendedVideoTrackId = -1
-            } else {
-                runCatching { MPVLib.setPropertyString("vid", "auto") }
-            }
-
-            // If media was loaded before the surface was created, start playback now
-            val queued = pendingMediaLoad
-            if (queued != null) {
-                pendingMediaLoad = null
-                queued.run()
-            } else if (_snapshot.value.isFileLoaded) {
-                // Redraw current frame after surface reconnection (e.g. rotation / resume / engine switch)
-                runCatching {
-                    MPVLib.command("seek", "0", "relative+exact")
+            if (!alreadySameNative) {
+                // Enable window before VO and restore video track after VO so the new ANativeWindow
+                // is bound before MediaCodec/FFmpeg emits frames (prevents blank screen on resume).
+                MPVLib.setPropertyString("force-window", "yes")
+                MPVLib.setPropertyString("vo", activeVoInUse)
+                val suspendedVid = suspendedVideoTrackId
+                if (suspendedVid > 0) {
+                    runCatching { MPVLib.setPropertyInt("vid", suspendedVid) }
+                    suspendedVideoTrackId = -1
+                } else {
+                    val vidStr = runCatching { MPVLib.getPropertyString("vid")?.trim() }.getOrNull().orEmpty()
+                    val currentVid = vidStr.toIntOrNull() ?: -1
+                    if (vidStr != "auto" && currentVid <= 0) {
+                        runCatching { MPVLib.setPropertyString("vid", "auto") }
+                    }
                 }
             }
+            drainPendingMediaLoadOrRedrawLocked(surfaceJustAttached = !alreadySameNative)
+        }
+    }
+
+    private fun schedulePausedFrameRedraw() {
+        pendingRedrawFuture?.cancel(false)
+        pendingRedrawFuture = runCatching {
+            scheduler.schedule({
+                engineExecutor.execute {
+                    nativeLock.withLock {
+                        if (isInitialized && nativeSurfaceAttached && _snapshot.value.isFileLoaded && !_snapshot.value.isPlaying) {
+                            runCatching { MPVLib.command("seek", "0", "relative+exact") }
+                        }
+                    }
+                }
+            }, 120L, TimeUnit.MILLISECONDS)
+        }.getOrNull()
+    }
+
+    private fun drainPendingMediaLoadOrRedrawLocked(surfaceJustAttached: Boolean) {
+        val queued = pendingMediaLoad
+        if (queued != null) {
+            pendingMediaLoad = null
+            queued.run()
+        } else if (surfaceJustAttached && _snapshot.value.isFileLoaded && !_snapshot.value.isPlaying && _snapshot.value.videoWidth > 0) {
+            // Defer paused frame redraw slightly so newly bound VO/ANativeWindow settles before seek
+            schedulePausedFrameRedraw()
         }
     }
 
@@ -881,13 +942,22 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
                 MPVLib.setOptionString("secondary-sid", "no")
             }
 
+            val legacyAndroid10 = android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.Q
+            val configuredHwdec = MpvBackendOptions.preferredHwdecMode(activeRenderConfig.decoderPriority, avoidZeroCopy = legacyAndroid10)
+            runCatching { MPVLib.setPropertyString("hwdec", configuredHwdec) }
+            runCatching { MPVLib.setOptionString("hwdec-codecs", MpvBackendOptions.safeHwdecCodecs()) }
+            lastLoadedWasHwdecNo = configuredHwdec == "no"
+            currentSourceUri = uri
+            currentLoadAutoPlay = autoPlay
+            currentLoadStartSec = if (startPositionMs > 0L) startPositionMs / 1000.0 else 0.0
             pendingAutoPlay = autoPlay
             pendingStartSeconds = if (startPositionMs > 0L) startPositionMs / 1000.0 else null
             pendingPlayableUri = playable
             pendingInitialSubtitles = resolvedSubs
             pendingInitialAudioUris = resolvedAudio
             pendingSubtitlesEnabled = subtitlesEnabled
-            loadGeneration.incrementAndGet()
+            val newGen = loadGeneration.incrementAndGet()
+            swRetryAttemptedForGen = if (lastLoadedWasHwdecNo) newGen else -1L
 
             lastNativeLogError = null
             lastPausedForCache = false
@@ -2210,8 +2280,9 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
                             runCatching { scheduler.schedule({ refreshTrackLists() }, 300L, TimeUnit.MILLISECONDS) }
                         }
                         MPVLib.setPropertyBoolean("pause", !pendingAutoPlay)
-                        runCatching {
-                            MPVLib.command("seek", "0", "relative+exact")
+                        if (!pendingAutoPlay && nativeSurfaceAttached) {
+                            // Draw the initial frame only when starting paused so autoplay isn't stalled by an extra seek
+                            schedulePausedFrameRedraw()
                         }
                     }
                     refreshTrackLists()
@@ -2224,6 +2295,60 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
             MPVLib.MpvEvent.MPV_EVENT_END_FILE -> {
                 val reason = runCatching { data.get("reason")?.asInt()?.toInt() }.getOrNull()
                 if (reason == 4 /* error */) {
+                    val eventGen = loadGeneration.get()
+                    val retryUri = currentSourceUri
+                    val appCtx = appContext
+                    val canRetrySoftware = !lastLoadedWasHwdecNo &&
+                        swRetryAttemptedForGen != eventGen &&
+                        retryUri != null &&
+                        appCtx != null
+                    if (canRetrySoftware && retryUri != null && appCtx != null) {
+                        swRetryAttemptedForGen = eventGen
+                        lastLoadedWasHwdecNo = true
+                        val resumeSec = maxOf(_snapshot.value.positionMs / 1000.0, currentLoadStartSec)
+                        val autoPlayRetry = currentLoadAutoPlay
+                        PlaybackDiagnosticsLog.warn(
+                            engine = "MPV",
+                            category = "HWDEC_RETRY",
+                            message = "Hardware decode failed (${lastNativeLogError ?: "reason=$reason"}); retrying cleanly with software decode (hwdec=no)"
+                        )
+                        engineExecutor.execute {
+                            val resolvedRetry = Utils.resolvePlayableUriForMpv(appCtx, retryUri) ?: retryUri.toString()
+                            nativeLock.withLock {
+                                if (!isInitialized || loadGeneration.get() != eventGen) {
+                                    Utils.closeDetachedFdIfNeeded(resolvedRetry)
+                                    return@withLock
+                                }
+                                closePendingFdsLocked()
+                                lastNativeLogError = null
+                                runCatching { MPVLib.setPropertyString("hwdec", "no") }
+                                pendingAutoPlay = autoPlayRetry
+                                pendingStartSeconds = resumeSec.takeIf { it > 0.0 }
+                                pendingPlayableUri = resolvedRetry
+                                _snapshot.update { it.copy(hwdecCurrent = "no", lastError = null, isBuffering = true) }
+                                val surf = activeSurface
+                                val retryRun = Runnable {
+                                    pendingPlayableUri = null
+                                    try {
+                                        MPVLib.setPropertyString("vid", "auto")
+                                        MPVLib.setPropertyString("force-window", "yes")
+                                        MPVLib.setPropertyString("vo", activeVoInUse)
+                                        MPVLib.setPropertyBoolean("pause", !autoPlayRetry)
+                                        MPVLib.command("loadfile", resolvedRetry, "replace")
+                                    } catch (t: Throwable) {
+                                        Utils.closeDetachedFdIfNeeded(resolvedRetry)
+                                        Log.w(TAG, "MPV SW retry loadfile failed: ${t.message}")
+                                    }
+                                }
+                                if (nativeSurfaceAttached && surf != null && surf.isValid) {
+                                    retryRun.run()
+                                } else {
+                                    pendingMediaLoad = retryRun
+                                }
+                            }
+                        }
+                        return
+                    }
                     val detail = lastNativeLogError?.takeIf { it.isNotBlank() }
                     PlaybackDiagnosticsLog.error("MPV", "ERROR", "MPV could not decode or open this media source (reason=$reason${if (detail != null) ", $detail" else ""})")
                     _snapshot.update { it.copy(
@@ -2246,7 +2371,7 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
             // dithering blur, or black screen frame starvation on Mali GPUs / Redmi devices).
             holder.setFormat(android.graphics.PixelFormat.RGBA_8888)
             setZOrderMediaOverlay(false)
-            holder.addCallback(object : SurfaceHolder.Callback {
+            holder.addCallback(object : SurfaceHolder.Callback2 {
                 override fun surfaceCreated(holder: SurfaceHolder) {
                     val w = width
                     val h = height
@@ -2268,8 +2393,9 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
                     activeSurface = holder.surface
                     runEngineLockedOrEnqueue {
                         if (!isInitialized || desiredSurface !== holder.surface || !holder.surface.isValid) return@runEngineLockedOrEnqueue
-                        if (attachedNativeSurface !== holder.surface) {
-                            if (attachedNativeSurface != null) {
+                        val wasReattached = attachedNativeSurface !== holder.surface || !nativeSurfaceAttached
+                        if (wasReattached) {
+                            if (attachedNativeSurface != null && attachedNativeSurface !== holder.surface) {
                                 runCatching { MPVLib.setPropertyString("vo", "null") }
                                 runCatching { MPVLib.detachSurface() }
                                 attachedNativeSurface = null
@@ -2280,8 +2406,10 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
                         }
                         nativeSurfaceAttached = true
                         MPVLib.setPropertyString("android-surface-size", "${w}x${h}")
-                        MPVLib.setPropertyString("vo", activeVoInUse)
-                        MPVLib.setPropertyString("force-window", "yes")
+                        if (wasReattached) {
+                            MPVLib.setPropertyString("force-window", "yes")
+                            MPVLib.setPropertyString("vo", activeVoInUse)
+                        }
                         val suspendedVid = suspendedVideoTrackId
                         if (suspendedVid > 0) {
                             runCatching { MPVLib.setPropertyInt("vid", suspendedVid) }
@@ -2293,9 +2421,7 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
                                 runCatching { MPVLib.setPropertyString("vid", "auto") }
                             }
                         }
-                        if (_snapshot.value.isFileLoaded) {
-                            runCatching { MPVLib.command("seek", "0", "relative+exact") }
-                        }
+                        drainPendingMediaLoadOrRedrawLocked(surfaceJustAttached = wasReattached)
                         lastSubtitleStyle?.let { style ->
                             runCatching { applySubtitleStyleLocked(style, controlsVisibleForSubMargin) }
                         }
@@ -2305,7 +2431,17 @@ object MpvEngineController : MPVLib.EventObserver, MPVLib.LogObserver {
                     }
                 }
 
+                override fun surfaceRedrawNeeded(holder: SurfaceHolder) {
+                    if (!holder.surface.isValid || desiredSurface !== holder.surface) return
+                    runEngineLockedOrEnqueue {
+                        if (isInitialized && nativeSurfaceAttached && _snapshot.value.isFileLoaded && !_snapshot.value.isPlaying) {
+                            schedulePausedFrameRedraw()
+                        }
+                    }
+                }
+
                 override fun surfaceDestroyed(holder: SurfaceHolder) {
+                    pendingRedrawFuture?.cancel(false)
                     detachSurface(holder.surface)
                 }
             })

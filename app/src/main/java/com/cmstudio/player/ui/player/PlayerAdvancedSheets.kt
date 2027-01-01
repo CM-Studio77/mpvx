@@ -116,6 +116,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.cmstudio.player.ui.theme.MpvxSwitch
 
 /**
  * Live clock, network type, and battery pill supporting System / 12H / 24H formats.
@@ -673,7 +674,13 @@ fun SubtitleAdvancedControlsSection(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Switch(checked = dualEnabled, onCheckedChange = { AppSettings.setDualSubtitles(it) })
+            MpvxSwitch(
+                checked = dualEnabled,
+                onCheckedChange = { AppSettings.setDualSubtitles(it) },
+                uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                uncheckedThumbColor = Color(0xFFE2E8F0),
+                uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
@@ -691,7 +698,13 @@ fun SubtitleAdvancedControlsSection(
         HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("Italic Subtitles", color = Color.White, fontWeight = FontWeight.SemiBold)
-            Switch(checked = subItalic, onCheckedChange = { AppSettings.setSubtitleItalic(it) })
+            MpvxSwitch(
+                checked = subItalic,
+                onCheckedChange = { AppSettings.setSubtitleItalic(it) },
+                uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                uncheckedThumbColor = Color(0xFFE2E8F0),
+                uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
+            )
         }
         Text("Alignment", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

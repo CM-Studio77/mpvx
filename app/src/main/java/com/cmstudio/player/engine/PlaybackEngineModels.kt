@@ -219,11 +219,28 @@ object PlaybackEngineResolver {
             "webm" -> "video/webm"
             "ts", "m2ts", "mts" -> "video/mp2t"
             "mov", "qt" -> "video/quicktime"
-            "avi" -> "video/avi"
-            "flv" -> "video/x-flv"
+            "avi", "divx", "xvid" -> "video/avi"
+            "flv", "f4v" -> "video/x-flv"
             "3gp", "3g2" -> "video/3gpp"
-            "mpg", "mpeg" -> "video/mpeg"
-            "ogv" -> "video/ogg"
+            "mpg", "mpeg", "vob", "m2v", "dat" -> "video/mpeg"
+            "wmv", "asf", "wtv", "dvr-ms" -> "video/x-ms-wmv"
+            "rm", "rmvb" -> "application/vnd.rn-realmedia-vbr"
+            "mxf" -> "application/mxf"
+            "ogv", "ogm" -> "video/ogg"
+            "nsv" -> "video/x-nsv"
+            "nut" -> "video/x-nut"
+            "mp3" -> "audio/mpeg"
+            "m4a", "m4b", "aac", "alac" -> "audio/mp4"
+            "flac" -> "audio/flac"
+            "ogg", "oga", "opus" -> "audio/ogg"
+            "wav" -> "audio/wav"
+            "wma" -> "audio/x-ms-wma"
+            "amr" -> "audio/amr"
+            "aiff" -> "audio/aiff"
+            "ape" -> "audio/ape"
+            "wv" -> "audio/wavpack"
+            "dsf", "dff" -> "audio/dsd"
+            "mid", "midi" -> "audio/midi"
             else -> null
         }
     }
@@ -311,6 +328,13 @@ object MpvBackendOptions {
             else -> if (avoidZeroCopy) "mediacodec-copy,no" else "mediacodec-copy,mediacodec,no"
         }
     }
+
+    /**
+     * Limits hardware decoding to well-supported modern codecs so legacy MPEG-4 Part 2
+     * (mp4v-es / XviD / DivX), MPEG-1/2, WMV3, and VC-1 decode cleanly in FFmpeg software
+     * rather than stalling or rendering a blank screen on buggy vendor MediaCodec drivers.
+     */
+    fun safeHwdecCodecs(): String = "h264,hevc,vp8,vp9,av1"
 
     /** Maps UI/ISO language preference values into libmpv `alang` / `slang` fallback lists. */
     fun mapPreferredLanguageToMpvCodes(rawLang: String?): String {

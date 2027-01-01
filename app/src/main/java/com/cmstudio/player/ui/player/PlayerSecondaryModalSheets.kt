@@ -79,6 +79,7 @@ import com.cmstudio.player.ui.AppSettings
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.cmstudio.player.ui.theme.MpvxSwitch
 
 /**
  * Frosted translucent 3-tab ("Auto | MPV | Native") Decoder, Shader, Debanding & Engine Sheet.
@@ -546,13 +547,14 @@ internal fun FrostedEngineDecoderSheet(
                         Text("Vulkan GPU Backend", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = frostedDarkText)
                         Text("Auto-falls back to OpenGL if unsupported", style = MaterialTheme.typography.bodySmall, color = frostedMutedText)
                     }
-                    Switch(
+                    MpvxSwitch(
                         checked = vulkanEnabled,
                         onCheckedChange = { AppSettings.setUseVulkan(it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = frostedPrimary
-                        )
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = frostedPrimary,
+                        uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                        uncheckedThumbColor = Color(0xFFE2E8F0),
+                        uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
                     )
                 }
             }
@@ -573,13 +575,14 @@ internal fun FrostedEngineDecoderSheet(
                         color = frostedMutedText
                     )
                 }
-                Switch(
+                MpvxSwitch(
                     checked = smoothMotionEnabled,
                     onCheckedChange = { onToggleSmoothMotion() },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = frostedPrimary
-                    )
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = frostedPrimary,
+                    uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                    uncheckedThumbColor = Color(0xFFE2E8F0),
+                    uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
                 )
             }
             Spacer(modifier = Modifier.height(18.dp))
@@ -786,13 +789,17 @@ internal fun VideoPlayerUtilitySheets(
                     Text("Remember Zoom Across Videos", style = MaterialTheme.typography.bodyMedium, color = Color.White)
                     Text("Keep this zoom level on next video", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.65f))
                 }
-                Switch(
+                MpvxSwitch(
                     checked = rememberZoom,
                     onCheckedChange = {
                         AppSettings.setRememberPinchZoom(it)
                         if (it) AppSettings.setSavedPinchZoomScale(zoomScale)
                     },
-                    colors = SwitchDefaults.colors(checkedThumbColor = sheetAccent, checkedTrackColor = sheetAccent.copy(alpha = 0.5f))
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = sheetAccent,
+                    uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                    uncheckedThumbColor = Color(0xFFE2E8F0),
+                    uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
                 )
             }
 
@@ -889,13 +896,17 @@ internal fun VideoPlayerUtilitySheets(
                     Text("Audio Pitch Correction", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
                     Text("Keep natural vocal pitch at fast/slow speeds", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f))
                 }
-                Switch(
+                MpvxSwitch(
                     checked = audioPitchCorrection,
                     onCheckedChange = {
                         AppSettings.setAudioPitchCorrection(it)
                         onSpeedChange(currentSpeed)
                     },
-                    colors = SwitchDefaults.colors(checkedThumbColor = onSheetAccent, checkedTrackColor = sheetAccent)
+                    checkedThumbColor = onSheetAccent,
+                    checkedTrackColor = sheetAccent,
+                    uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                    uncheckedThumbColor = Color(0xFFE2E8F0),
+                    uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))

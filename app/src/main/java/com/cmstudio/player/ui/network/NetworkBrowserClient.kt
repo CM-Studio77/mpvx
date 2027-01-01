@@ -186,11 +186,30 @@ object NetworkBrowserClient {
     private fun guessMime(nameOrUrl: String): String {
         val lower = nameOrUrl.substringBefore('?').lowercase(Locale.ROOT)
         return when {
-            lower.endsWith(".mkv") -> "video/x-matroska"
+            lower.endsWith(".mkv") || lower.endsWith(".mka") -> "video/x-matroska"
             lower.endsWith(".webm") -> "video/webm"
+            lower.endsWith(".avi") || lower.endsWith(".divx") || lower.endsWith(".xvid") -> "video/avi"
+            lower.endsWith(".mov") -> "video/quicktime"
+            lower.endsWith(".ts") || lower.endsWith(".m2ts") || lower.endsWith(".mts") -> "video/mp2t"
+            lower.endsWith(".mpg") || lower.endsWith(".mpeg") || lower.endsWith(".vob") -> "video/mpeg"
+            lower.endsWith(".wmv") || lower.endsWith(".asf") -> "video/x-ms-wmv"
+            lower.endsWith(".flv") || lower.endsWith(".f4v") -> "video/x-flv"
+            lower.endsWith(".3gp") || lower.endsWith(".3g2") -> "video/3gpp"
+            lower.endsWith(".rm") || lower.endsWith(".rmvb") -> "application/vnd.rn-realmedia-vbr"
+            lower.endsWith(".ogv") || lower.endsWith(".ogm") -> "video/ogg"
+            lower.endsWith(".mxf") -> "application/mxf"
             lower.endsWith(".mp3") -> "audio/mpeg"
             lower.endsWith(".flac") -> "audio/flac"
-            lower.endsWith(".m4a") || lower.endsWith(".aac") -> "audio/mp4"
+            lower.endsWith(".m4a") || lower.endsWith(".m4b") || lower.endsWith(".aac") || lower.endsWith(".alac") -> "audio/mp4"
+            lower.endsWith(".ogg") || lower.endsWith(".oga") || lower.endsWith(".opus") -> "audio/ogg"
+            lower.endsWith(".wav") -> "audio/wav"
+            lower.endsWith(".wma") -> "audio/x-ms-wma"
+            lower.endsWith(".amr") -> "audio/amr"
+            lower.endsWith(".aiff") -> "audio/aiff"
+            lower.endsWith(".ape") -> "audio/ape"
+            lower.endsWith(".wv") -> "audio/wavpack"
+            lower.endsWith(".dsf") || lower.endsWith(".dff") -> "audio/dsd"
+            lower.endsWith(".mid") || lower.endsWith(".midi") -> "audio/midi"
             else -> "video/mp4"
         }
     }
@@ -650,14 +669,18 @@ object NetworkBrowserClient {
         }
     }
 
+    private val supportedMediaExtensions = setOf(
+        "mp4", "mkv", "webm", "mov", "avi", "m4v", "ts", "m2ts", "mts", "m2v",
+        "mpg", "mpeg", "vob", "wmv", "asf", "flv", "f4v", "3gp", "3g2",
+        "divx", "xvid", "rm", "rmvb", "mxf", "ogv", "ogm", "dat", "wtv", "dvr-ms",
+        "nsv", "nut", "m3u8", "mpd", "m3u",
+        "mp3", "flac", "aac", "ogg", "oga", "opus", "wav", "m4a", "m4b",
+        "mka", "wma", "amr", "alac", "ape", "wv", "aiff", "dsf", "dff", "mid", "midi"
+    )
+
     internal fun isMediaOrDirectory(name: String): Boolean {
-        val lower = name.substringBefore('?').lowercase()
-        return lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") ||
-            lower.endsWith(".mov") || lower.endsWith(".avi") || lower.endsWith(".m4v") ||
-            lower.endsWith(".ts") || lower.endsWith(".m3u8") || lower.endsWith(".mpd") ||
-            lower.endsWith(".mp3") || lower.endsWith(".flac") || lower.endsWith(".aac") ||
-            lower.endsWith(".ogg") || lower.endsWith(".opus") || lower.endsWith(".wav") ||
-            lower.endsWith(".m4b") || lower.endsWith(".m3u")
+        val ext = name.substringBefore('?').substringBefore('#').substringAfterLast('.', "").lowercase(Locale.ROOT)
+        return ext in supportedMediaExtensions
     }
 
     fun buildPlaybackHeaders(

@@ -1087,7 +1087,8 @@ object MediaInfoAnalyzer {
         return when {
             mime.contains("av01") || mime.contains("av1")                       -> "AV1"
             mime.contains("hevc") || mime.contains("h265")                      -> "H.265"
-            mime.contains("avc") || mime.contains("h264") || mime.contains("mp4v-es") -> "H.264"
+            mime.contains("avc") || mime.contains("h264")                       -> "H.264"
+            mime.contains("mp4v-es") || mime.contains("mpeg4")                  -> "MPEG-4"
             mime.contains("vp9")                                                -> "VP9"
             mime.contains("vp8")                                                -> "VP8"
             mime.contains("mpeg2")                                              -> "MPEG-2"

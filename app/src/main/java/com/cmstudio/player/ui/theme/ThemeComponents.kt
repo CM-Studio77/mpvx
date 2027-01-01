@@ -926,7 +926,7 @@ fun CustomThemeWallpaperSection(
                     Text("Enable Custom Wallpaper", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     Text("Toggle backdrop on or off without removing it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                androidx.compose.material3.Switch(
+                MpvxSwitch(
                     checked = wallpaperEnabled,
                     onCheckedChange = { AppSettings.setCustomWallpaperEnabled(it) }
                 )

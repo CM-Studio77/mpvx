@@ -122,6 +122,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.cmstudio.player.ui.theme.MpvxSwitch
 
 /**
  * Clean frosted Subtitles sheet featuring external track picker, live online search trigger,
@@ -316,7 +317,7 @@ fun FrostedSubtitlesSheet(
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White
                         )
-                        Switch(
+                        MpvxSwitch(
                             checked = subsEnabledDefault && !subtitlesDisabled,
                             onCheckedChange = { enable ->
                                 if (!enable) {
@@ -329,7 +330,11 @@ fun FrostedSubtitlesSheet(
                                     }
                                 }
                             },
-                            colors = SwitchDefaults.colors(checkedThumbColor = onAccent, checkedTrackColor = accent)
+                            checkedThumbColor = onAccent,
+                            checkedTrackColor = accent,
+                            uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                            uncheckedThumbColor = Color(0xFFE2E8F0),
+                            uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
                         )
                     }
                     Row(
@@ -389,13 +394,17 @@ fun FrostedSubtitlesSheet(
                                 )
                             }
                         }
-                        Switch(
+                        MpvxSwitch(
                             checked = autoDownloadSubs,
                             onCheckedChange = {
                                 AppSettings.setAutoDownloadOnlineSubtitles(it)
                                 if (it) AppSettings.setAutoFetchStreamSubtitles(true)
                             },
-                            colors = SwitchDefaults.colors(checkedThumbColor = onAccent, checkedTrackColor = accent)
+                            checkedThumbColor = onAccent,
+                            checkedTrackColor = accent,
+                            uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                            uncheckedThumbColor = Color(0xFFE2E8F0),
+                            uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
                         )
                     }
 
@@ -418,10 +427,14 @@ fun FrostedSubtitlesSheet(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Switch(
+                        MpvxSwitch(
                             checked = autoFetchStreamSubs,
                             onCheckedChange = { AppSettings.setAutoFetchStreamSubtitles(it) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = onAccent, checkedTrackColor = accent)
+                            checkedThumbColor = onAccent,
+                            checkedTrackColor = accent,
+                            uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                            uncheckedThumbColor = Color(0xFFE2E8F0),
+                            uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
                         )
                     }
 
@@ -456,10 +469,14 @@ fun FrostedSubtitlesSheet(
                                 )
                             }
                         }
-                        Switch(
+                        MpvxSwitch(
                             checked = translateEnabled,
                             onCheckedChange = { AppSettings.setTranslateSubtitlesEnabled(it) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = onAccent, checkedTrackColor = accent)
+                            checkedThumbColor = onAccent,
+                            checkedTrackColor = accent,
+                            uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                            uncheckedThumbColor = Color(0xFFE2E8F0),
+                            uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
                         )
                     }
 
@@ -507,10 +524,14 @@ fun FrostedSubtitlesSheet(
                                 color = Color.White.copy(alpha = 0.62f)
                             )
                         }
-                        Switch(
+                        MpvxSwitch(
                             checked = tapLookupEnabled,
                             onCheckedChange = { AppSettings.setSubtitleTapLookupEnabled(it) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = onAccent, checkedTrackColor = accent)
+                            checkedThumbColor = onAccent,
+                            checkedTrackColor = accent,
+                            uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                            uncheckedThumbColor = Color(0xFFE2E8F0),
+                            uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
                         )
                     }
 
@@ -804,10 +825,14 @@ fun FrostedSubtitlesSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Bold Text", color = Color.White, style = MaterialTheme.typography.bodyMedium)
-                        Switch(
+                        MpvxSwitch(
                             checked = subtitleBold,
                             onCheckedChange = { AppSettings.setSubtitleBold(it) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = onAccent, checkedTrackColor = accent)
+                            checkedThumbColor = onAccent,
+                            checkedTrackColor = accent,
+                            uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                            uncheckedThumbColor = Color(0xFFE2E8F0),
+                            uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
                         )
                     }
 
@@ -817,10 +842,14 @@ fun FrostedSubtitlesSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Italic Text", color = Color.White, style = MaterialTheme.typography.bodyMedium)
-                        Switch(
+                        MpvxSwitch(
                             checked = subtitleItalic,
                             onCheckedChange = { AppSettings.setSubtitleItalic(it) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = onAccent, checkedTrackColor = accent)
+                            checkedThumbColor = onAccent,
+                            checkedTrackColor = accent,
+                            uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                            uncheckedThumbColor = Color(0xFFE2E8F0),
+                            uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
                         )
                     }
 
@@ -930,10 +959,14 @@ fun FrostedSubtitlesSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Scale by Window Size", color = Color.White, style = MaterialTheme.typography.bodyMedium)
-                        Switch(
+                        MpvxSwitch(
                             checked = scaleByWindow,
                             onCheckedChange = { AppSettings.setSubScaleByWindow(it) },
-                            colors = SwitchDefaults.colors(checkedThumbColor = onAccent, checkedTrackColor = accent)
+                            checkedThumbColor = onAccent,
+                            checkedTrackColor = accent,
+                            uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                            uncheckedThumbColor = Color(0xFFE2E8F0),
+                            uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
                         )
                     }
 

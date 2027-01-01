@@ -1,0 +1,5 @@
+• Fixed blank screen when minimizing & resuming video playback (MPV & Native surface lifecycle hardening).
+• Fixed MPEG-4 & legacy codecs (safe SW decode + auto SW retry) & added 16+ missing formats (.rm, .alac, .ape, .wv, .aiff, .dsf, .wtv, .m4b, .ogm, etc.) across Manifest, NAS & Streams.
+• Added WebM (VP8/VP9/AV1/Opus/Vorbis) local clip trimming.
+• Refreshed animated pill toggle switches with check badge & haptics.
+• Fixed Music player nav bar padding.

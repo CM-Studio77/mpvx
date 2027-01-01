@@ -48,9 +48,12 @@ object StreamTitleResolver {
     )
 
     private val knownMediaExts = setOf(
-        "mp4", "mkv", "webm", "avi", "mov", "flv", "ts", "m2ts", "mpg", "mpeg",
-        "3gp", "wmv", "m4v", "mp3", "aac", "flac", "opus", "ogg", "wav", "m4a",
-        "m3u8", "mpd"
+        "mp4", "mkv", "webm", "avi", "mov", "flv", "f4v", "ts", "m2ts", "mts", "m2v",
+        "mpg", "mpeg", "vob", "3gp", "3g2", "wmv", "asf", "m4v", "divx", "xvid",
+        "rm", "rmvb", "mxf", "ogv", "ogm", "dat", "wtv", "dvr-ms", "nsv", "nut",
+        "mp3", "aac", "flac", "opus", "ogg", "oga", "wav", "m4a", "m4b",
+        "mka", "wma", "amr", "alac", "ape", "wv", "aiff", "dsf", "dff", "mid", "midi",
+        "m3u8", "mpd", "m3u"
     )
 
     fun decodeUrlComponent(raw: String): String {

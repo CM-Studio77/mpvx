@@ -132,6 +132,7 @@ import com.cmstudio.player.ui.theme.extendedColors
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.roundToInt
+import com.cmstudio.player.ui.theme.MpvxSwitch
 
 /**
  * Cinema-grade interactive seekbar preview stage with live scrubbing, animated playback simulation,
@@ -1793,6 +1794,6 @@ private fun SettingsSwitchRow(
             Text(title, fontWeight = FontWeight.SemiBold)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        MpvxSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

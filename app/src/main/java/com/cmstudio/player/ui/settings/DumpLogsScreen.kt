@@ -105,6 +105,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.cmstudio.player.ui.theme.MpvxSwitch
 
 private enum class DumpLogSourceFilter(val label: String) {
     COMBINED("Combined"),
@@ -489,7 +490,7 @@ internal fun DumpLogsDetailScreen(
                                 )
                             }
                         }
-                        Switch(
+                        MpvxSwitch(
                             checked = verboseLogging,
                             onCheckedChange = { next ->
                                 AppSettings.setVerboseLogging(next)

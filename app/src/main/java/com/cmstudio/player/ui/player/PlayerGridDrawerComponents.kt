@@ -107,6 +107,7 @@ import com.cmstudio.player.ui.AppSettings
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.cmstudio.player.ui.theme.MpvxSwitch
 
 /**
  * Clickable and swipe-inward `<` mid-right edge handle pill to summon the 3-column drawer.
@@ -508,10 +509,14 @@ private fun GridDrawerSwitchRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f))
-        Switch(
+        MpvxSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = accent)
+            checkedTrackColor = accent,
+            checkedThumbColor = Color.White,
+            uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+            uncheckedThumbColor = Color(0xFFE2E8F0),
+            uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
         )
     }
 }

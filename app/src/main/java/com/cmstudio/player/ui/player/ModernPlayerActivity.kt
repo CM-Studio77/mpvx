@@ -241,6 +241,8 @@ class ModernPlayerActivity : ComponentActivity() {
     private var pendingAutoPlayOnSwitch: Boolean = true
     @Volatile
     private var isActivityInForeground: Boolean = true
+    @Volatile
+    private var nativeWasStopped: Boolean = false
     private var lastKnownVideoRotation by mutableIntStateOf(0)
     private var orientationModeState by mutableStateOf("Auto-Rotate")
 
@@ -5463,15 +5465,33 @@ class ModernPlayerActivity : ComponentActivity() {
         MediaPlaybackService.detachVideoPlayer(this, activeVideoPlayerForService())
         hideSystemUI()
         if (activeEngineMode == PlaybackEngineMode.NATIVE) {
-            playerView?.onResume()
+            playerView?.let { pv ->
+                pv.onResume()
+                val p = exoPlayer
+                if (p != null) {
+                    if (pv.player !== p) {
+                        pv.player = p
+                    }
+                    if (nativeWasStopped && p.playbackState == Player.STATE_READY && !p.isPlaying) {
+                        p.seekTo(p.currentPosition)
+                    }
+                }
+            }
         } else {
             mpvSurfaceView?.let { sv ->
                 val surf = sv.holder.surface
                 if (surf.isValid) {
-                    MpvEngineController.attachSurface(surf, sv.width, sv.height, this)
+                    if (MpvEngineController.isSameSurfaceAttached(surf)) {
+                        if (sv.width > 0 && sv.height > 0) {
+                            MpvEngineController.resizeSurface(sv.width, sv.height)
+                        }
+                    } else {
+                        MpvEngineController.attachSurface(surf, sv.width, sv.height, this)
+                    }
                 }
             }
         }
+        nativeWasStopped = false
     }
 
     override fun onPause() {
@@ -5537,6 +5557,7 @@ class ModernPlayerActivity : ComponentActivity() {
         val servicePlayer = activeVideoPlayerForService()
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
         if (!inPip && !isChangingConfigurations) {
+            nativeWasStopped = true
             isActivityInForeground = false
             if (isFinishing || !AppSettings.backgroundPlayback.value) {
                 MpvEngineController.pause()

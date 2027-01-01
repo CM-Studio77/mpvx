@@ -90,6 +90,7 @@ import com.cmstudio.player.ui.AppSettings
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.cmstudio.player.ui.theme.MpvxSwitch
 
 /**
  * 4 Primary Tab categories in the Unified Quick Settings Sheet.
@@ -638,13 +639,17 @@ private fun SubtitlesTabContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Switch(
+                MpvxSwitch(
                     checked = autoDownloadSubs,
                     onCheckedChange = {
                         AppSettings.setAutoDownloadOnlineSubtitles(it)
                         if (it) AppSettings.setAutoFetchStreamSubtitles(true)
                     },
-                    colors = SwitchDefaults.colors(checkedThumbColor = onAccentColor, checkedTrackColor = accentColor)
+                    checkedThumbColor = onAccentColor,
+                    checkedTrackColor = accentColor,
+                    uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                    uncheckedThumbColor = Color(0xFFE2E8F0),
+                    uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
                 )
             }
             Row(
@@ -660,10 +665,14 @@ private fun SubtitlesTabContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Switch(
+                MpvxSwitch(
                     checked = autoFetchStreamSubs,
                     onCheckedChange = { AppSettings.setAutoFetchStreamSubtitles(it) },
-                    colors = SwitchDefaults.colors(checkedThumbColor = onAccentColor, checkedTrackColor = accentColor)
+                    checkedThumbColor = onAccentColor,
+                    checkedTrackColor = accentColor,
+                    uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                    uncheckedThumbColor = Color(0xFFE2E8F0),
+                    uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
                 )
             }
         }
@@ -925,10 +934,14 @@ private fun VideoTabContent(
                     color = Color.White.copy(alpha = 0.7f)
                 )
             }
-            Switch(
+            MpvxSwitch(
                 checked = isHwDecoder,
                 onCheckedChange = { onToggleDecoder() },
-                colors = SwitchDefaults.colors(checkedTrackColor = accentColor)
+                checkedThumbColor = onAccentColor,
+                checkedTrackColor = accentColor,
+                uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+                uncheckedThumbColor = Color(0xFFE2E8F0),
+                uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
             )
         }
 
@@ -1225,10 +1238,14 @@ private fun SheetToggleRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = Color.White)
-        Switch(
+        MpvxSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = accentColor)
+            checkedThumbColor = Color.White,
+            checkedTrackColor = accentColor,
+            uncheckedTrackColor = Color.White.copy(alpha = 0.16f),
+            uncheckedThumbColor = Color(0xFFE2E8F0),
+            uncheckedBorderColor = Color.White.copy(alpha = 0.28f)
         )
     }
 }

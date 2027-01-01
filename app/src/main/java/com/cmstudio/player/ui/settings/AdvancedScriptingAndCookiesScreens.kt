@@ -76,6 +76,7 @@ import com.cmstudio.player.ui.theme.extendedColors
 import java.io.File
 import java.net.URI
 import java.util.UUID
+import com.cmstudio.player.ui.theme.MpvxSwitch
 
 object NetscapeCookiesFormatter {
     private fun sanitizeToken(raw: String): String =
@@ -192,7 +193,7 @@ internal fun LuaScriptsManagerScreen(onBack: () -> Unit) {
                                 )
                             }
                         }
-                        Switch(
+                        MpvxSwitch(
                             checked = item.enabled && scriptsEnabled,
                             enabled = scriptsEnabled,
                             onCheckedChange = { AppSettings.toggleEnabledLuaScript(item.name) }
@@ -367,7 +368,7 @@ internal fun CustomPlayerButtonsScreen(onBack: () -> Unit) {
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Switch(
+                    MpvxSwitch(
                         checked = btn.enabled,
                         onCheckedChange = { checked ->
                             saveButtons(buttons.map { if (it.id == btn.id) it.copy(enabled = checked) else it })

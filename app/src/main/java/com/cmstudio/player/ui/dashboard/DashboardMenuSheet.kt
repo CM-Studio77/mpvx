@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cmstudio.player.BuildConfig
 import com.cmstudio.player.R
+import com.cmstudio.player.ui.theme.MpvxSwitch
 
 /**
  * Modern Dashboard Menu Sheet for MPVX Player.
@@ -455,7 +456,7 @@ private fun MenuBarSwitchRow(
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        MpvxSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

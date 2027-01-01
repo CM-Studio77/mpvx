@@ -1819,7 +1819,7 @@ fun FullNowPlayingContent(
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.navigationBarsPadding().height(20.dp))
     }
 
     if (showLyricsDialog) {

@@ -71,6 +71,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.cmstudio.player.library.MediaQualityFilterType
 import com.cmstudio.player.library.SmartCollectionsAndStats
 import com.cmstudio.player.ui.AppSettings
+import com.cmstudio.player.ui.theme.MpvxSwitch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -399,7 +400,7 @@ fun SortViewOptionsSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Switch(
+                MpvxSwitch(
                     checked = draftOnlyShowFolders,
                     onCheckedChange = { draftOnlyShowFolders = it }
                 )
@@ -424,7 +425,7 @@ fun SortViewOptionsSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
+                MpvxSwitch(
                     checked = draftFolderThumbs,
                     onCheckedChange = { draftFolderThumbs = it }
                 )
@@ -488,7 +489,7 @@ fun SortViewOptionsSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Switch(
+                MpvxSwitch(
                     checked = draftSeparateFolderVideo,
                     onCheckedChange = { draftSeparateFolderVideo = it }
                 )

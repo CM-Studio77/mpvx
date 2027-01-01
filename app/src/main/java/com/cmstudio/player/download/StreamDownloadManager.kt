@@ -183,7 +183,11 @@ object StreamDownloadManager {
             .take(120)
             .ifEmpty { "video_${System.currentTimeMillis() / 1000L}" }
         val existingExt = safeBase.substringAfterLast('.', "").lowercase(Locale.ROOT)
-        val known = setOf("mp4", "mkv", "webm", "mov", "m4v", "ts", "avi", "mp3", "m4a", "opus", "flac", "aac", "ogg")
+        val known = setOf(
+            "mp4", "mkv", "webm", "mov", "m4v", "ts", "m2ts", "mts", "avi", "divx", "xvid",
+            "mpg", "mpeg", "vob", "wmv", "asf", "flv", "f4v", "3gp", "3g2", "rmvb", "ogv", "mxf",
+            "mp3", "m4a", "m4b", "opus", "flac", "aac", "ogg", "oga", "wav", "wma", "alac", "aiff", "ape", "wv", "mka"
+        )
         return if (existingExt in known && safeBase.contains('.')) {
             safeBase
         } else {
@@ -222,7 +226,11 @@ object StreamDownloadManager {
             when {
                 audioOnly -> "m4a"
                 engine == StreamDownloadEngine.YTDLP -> "mp4"
-                pathExt in setOf("mp4", "mkv", "webm", "mov", "m4v", "ts", "avi", "mp3", "m4a", "flac", "opus") -> pathExt
+                pathExt in setOf(
+                    "mp4", "mkv", "webm", "mov", "m4v", "ts", "m2ts", "mts", "avi",
+                    "mpg", "mpeg", "wmv", "flv", "3gp", "vob", "divx", "xvid", "ogv",
+                    "mp3", "m4a", "m4b", "flac", "opus", "ogg", "wav", "wma", "alac", "aiff"
+                ) -> pathExt
                 else -> "mp4"
             }
         }

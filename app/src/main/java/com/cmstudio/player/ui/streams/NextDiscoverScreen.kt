@@ -111,6 +111,7 @@ import com.cmstudio.player.ui.AppSettings
 import com.cmstudio.player.ui.servers.TorrentMagnetParser
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.cmstudio.player.ui.theme.MpvxSwitch
 
 /**
  * Clean Discover & Manifest Stream Hub.
@@ -1443,7 +1444,7 @@ private fun ManifestSourcesSetupSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(checked = autoBestStream, onCheckedChange = onToggleAutoBest)
+                MpvxSwitch(checked = autoBestStream, onCheckedChange = onToggleAutoBest)
             }
 
             HorizontalDivider()
@@ -1462,7 +1463,7 @@ private fun ManifestSourcesSetupSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Switch(
+                        MpvxSwitch(
                             checked = src.isEnabled,
                             onCheckedChange = { checked ->
                                 onSaveSources(sources.map { if (it.id == src.id) it.copy(isEnabled = checked) else it })
