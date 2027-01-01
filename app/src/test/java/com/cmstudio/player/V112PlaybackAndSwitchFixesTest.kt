@@ -94,6 +94,11 @@ class V112PlaybackAndSwitchFixesTest {
             .forEach { ext ->
                 assertTrue("Missing manifest pathPattern for .$ext", manifest.contains(".*\\.$ext\""))
             }
+        assertTrue(manifest.contains("com.google.android.gms.permission.AD_ID\" tools:node=\"remove\""))
+        assertTrue(manifest.contains("android.permission.ACCESS_ADSERVICES_AD_ID\" tools:node=\"remove\""))
+        assertTrue(manifest.contains("android.permission.ACCESS_ADSERVICES_ATTRIBUTION\" tools:node=\"remove\""))
+        assertTrue(manifest.contains("google_analytics_adid_collection_enabled"))
+        assertTrue(manifest.contains("google_analytics_default_allow_ad_personalization_signals"))
     }
 
     @Test
